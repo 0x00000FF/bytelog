@@ -206,6 +206,28 @@ check("edit without category clears it", anon.get(f"{API}/api/entries/{c_pub}").
 check("admin deletes category", admin.delete(f"{API}/api/categories/trips").status_code == 204)
 check("its posts become uncategorized", anon.get(f"{API}/api/entries/{c_prot}").json()["entry"]["category"] is None)
 
+# search --------------------------------------------------------------------------------------
+def search(q, s=anon):
+    return s.get(f"{API}/api/search", params={"q": q}).json()
+
+hits = search("부산")
+check("search finds a post by body", c_pub in [h["id"] for h in hits["items"]], hits)
+h = search("대댓글")["items"]
+check("search finds replies, with their thread", any(x["id"] == r1a and x["isReply"] and x["rootId"] == pub for x in h), h)
+check("search skips private replies", search("앨리스만")["total"] == 0)
+check("search skips unlisted entries", search("링크로만")["total"] == 0)
+check("search skips entries under an unlisted ancestor", search("링크공개 댓글의 답")["total"] == 0)
+check("search skips private posts", search("나만")["total"] == 0)
+check("protected post found by its plain title", prot in [x["id"] for x in search("보호된 글")["items"]])
+check("search matches tags", pub in [x["id"] for x in search("csharp")["items"]])
+check("all terms must match", search("부산 존재하지않는말")["total"] == 0)
+pct = create(admin, title="퍼센트", body="정확도 100% 보장").json()["id"]
+check("LIKE wildcards are literal: '100%' matches", pct in [x["id"] for x in search("100%")["items"]])
+check("LIKE wildcards are literal: '_' matches nothing here", search("_")["total"] == 0)
+snip = next(x for x in search("보장")["items"] if x["id"] == pct)["snippet"]
+check("snippet comes from the body", "보장" in snip, snip)
+check("empty query returns nothing", search("   ")["total"] == 0)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

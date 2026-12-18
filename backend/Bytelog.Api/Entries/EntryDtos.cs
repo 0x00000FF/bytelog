@@ -28,6 +28,11 @@ public sealed record EntrySummaryDto(
     string Id, string Visibility, CategoryRefDto? Category, string Title, string Excerpt, AuthorDto Author,
     IReadOnlyList<string> Tags, long ReplyCount, DateTime CreatedAt, DateTime UpdatedAt);
 
+/// <summary>A post or reply matching a search. For replies, Title is the thread's title.</summary>
+public sealed record SearchHitDto(
+    string Id, string? RootId, bool IsReply, string Visibility, CategoryRefDto? Category, string Title,
+    string Snippet, AuthorDto Author, IReadOnlyList<string> Tags, DateTime CreatedAt);
+
 public sealed record BacklinkDto(string Id, string? RootId, string? Title);
 
 /// <param name="Ancestors">Root first; context for a reply opened by its permalink.</param>

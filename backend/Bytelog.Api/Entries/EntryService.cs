@@ -35,6 +35,44 @@ public sealed class EntryService(EntryRepository entries)
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
     }
 
+    public const int MaxSearchTerms = 5;
+    public const int MaxSearchTermLength = 50;
+    /// <summary>Search looks at this many newest matches; pages are cut from them.</summary>
+    public const int MaxSearchCandidates = 500;
+
+    /// <summary>Whitespace-separated terms; an entry must contain all of them.</summary>
+    public static IReadOnlyList<string> SearchTerms(string? q) =>
+        Text.PlainText.Normalize(q, singleLine: true)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(t => t.Length > MaxSearchTermLength ? t[..MaxSearchTermLength] : t)
+            .DistinctBy(t => t.ToLowerInvariant())
+            .Take(MaxSearchTerms)
+            .ToList();
+
+    /// <summary>
+    /// Searches what is listed: public and protected entries whose thread contains nothing unlisted
+    /// or private. Protected entries match on their plain title, tags and category only.
+    /// </summary>
+    public async Task<PageDto<SearchHitDto>> SearchAsync(string? q, int page, int pageSize)
+    {
+        var terms = SearchTerms(q);
+        if (terms.Count == 0) return new PageDto<SearchHitDto>([], page, pageSize, 0);
+
+        var candidates = await entries.SearchAsync(terms, MaxSearchCandidates);
+        var access = await entries.GetChainAccessAsync(candidates.Select(c => c.Id).ToList(), viewerId: null);
+        var listed = candidates
+            .Where(c => access.GetValueOrDefault(c.Id, ChainAccess.Missing) is { PrivateBlocked: false, Unlisted: false })
+            .ToList();
+
+        var pageRows = listed.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+        var parts = await entries.GetPartsAsync(pageRows.Select(r => r.Id).ToList(), includeReferences: false);
+        var hits = pageRows.Select(r => new SearchHitDto(
+            r.PublicId, r.RootPublicId, r.ParentId is not null, r.Visibility, CategoryOf(r),
+            r.Title ?? r.RootTitle ?? "", r.Body, new AuthorDto(r.AuthorUsername),
+            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.CreatedAt)).ToList();
+        return new PageDto<SearchHitDto>(hits, page, pageSize, listed.Count);
+    }
+
     public async Task<IReadOnlyList<TagDto>> ListTagsAsync() =>
         (await entries.ListTagsAsync()).Select(t => new TagDto(t.Name, t.Count)).ToList();
 

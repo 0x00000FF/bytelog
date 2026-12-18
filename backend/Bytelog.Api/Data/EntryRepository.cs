@@ -279,6 +279,51 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         return rows.AsList();
     }
 
+    /// <summary>
+    /// Entries (posts and replies alike) matching every term in title, body, tags or category name,
+    /// newest first, at most <paramref name="limit"/>. Only public and protected entries in listed
+    /// threads qualify here; the caller still drops those under an unlisted or private ancestor.
+    /// The snippet is a window of the body around the first term.
+    /// </summary>
+    public async Task<IReadOnlyList<EntryRow>> SearchAsync(IReadOnlyList<string> terms, int limit)
+    {
+        var args = new DynamicParameters(new { limit, first = terms[0] });
+        var conditions = new List<string>();
+        for (var i = 0; i < terms.Count; i++)
+        {
+            args.Add($"p{i}", "%" + EscapeLike(terms[i]) + "%");
+            conditions.Add($"""
+                ((coalesce(e.title, '') || ' ' || e.body) ILIKE @p{i}
+                 OR c.name ILIKE @p{i}
+                 OR EXISTS (SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
+                            WHERE et.entry_id = e.id AND t.name ILIKE @p{i}))
+                """);
+        }
+
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<EntryRow>($"""
+            SELECT e.id, e.public_id, e.parent_id, e.root_id, r.public_id AS root_public_id, r.title AS root_title,
+                   e.depth, e.author_id, u.username AS author_username, e.visibility,
+                   coalesce(c.slug, rc.slug) AS category_slug, coalesce(c.name, rc.name) AS category_name, e.title,
+                   substring(e.body FROM greatest(strpos(lower(e.body), lower(@first)) - 80, 1) FOR 260) AS body,
+                   e.created_at, e.updated_at
+            FROM entries e
+            JOIN users u ON u.id = e.author_id
+            LEFT JOIN entries r ON r.id = e.root_id
+            LEFT JOIN categories c ON c.id = e.category_id
+            LEFT JOIN categories rc ON rc.id = r.category_id
+            WHERE e.deleted_at IS NULL
+              AND e.visibility IN ('public', 'protected')
+              AND (e.root_id IS NULL OR (r.deleted_at IS NULL AND r.visibility IN ('public', 'protected')))
+              AND {string.Join(" AND ", conditions)}
+            ORDER BY e.created_at DESC, e.id DESC
+            LIMIT @limit
+            """, args);
+        return rows.AsList();
+    }
+
+    private static string EscapeLike(string s) => s.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+
     public async Task<IReadOnlyList<(string Name, long Count)>> ListTagsAsync()
     {
         await using var conn = await db.OpenConnectionAsync();

@@ -29,6 +29,7 @@ public static class EntryEndpoints
         g.MapDelete("/{id}", Delete).RequireAuthorization();
 
         app.MapGet("/api/tags", async (EntryService svc) => TypedResults.Ok(await svc.ListTagsAsync())).WithTags("Entries");
+        app.MapGet("/api/search", Search).WithTags("Entries").RequireRateLimiting("search");
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> List(
@@ -41,6 +42,15 @@ public static class EntryEndpoints
         if (!string.IsNullOrWhiteSpace(category) && !EntryRules.TryNormalizeSlug(category, out normCategory!))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["Invalid category."] });
         return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null));
+    }
+
+    private static async Task<Results<Ok<PageDto<SearchHitDto>>, ValidationProblem>> Search(
+        EntryService svc, string? q, int? page, int? pageSize)
+    {
+        if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
+        if (q is { Length: > 200 })
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Query is too long."] });
+        return TypedResults.Ok(await svc.SearchAsync(q, p, s));
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> ListMine(
