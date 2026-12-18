@@ -1,0 +1,185 @@
+/**
+ * Client-side encryption for protected entries. Everything happens in the browser with WebCrypto
+ * (async); the server only ever sees salt, iterations, IV and ciphertext — never the password,
+ * the keys or the plaintext.
+ *
+ *   entry key = PBKDF2-HMAC-SHA256(password, salt[16], 600 000 iterations) → AES-256-GCM key
+ *   payload   = AES-256-GCM(entry key, iv[12], JSON(EntryPayload), aad = "bytelog:entry:v1")
+ *
+ * Attachments are encrypted with their own random AES-256-GCM key, kept inside the payload.
+ * Changing the password therefore only re-encrypts the payload, never the files.
+ */
+
+export const KDF_ITERATIONS = 600_000;
+const SALT_BYTES = 16;
+const IV_BYTES = 12;
+const ENTRY_AAD = new TextEncoder().encode("bytelog:entry:v1");
+const FILE_AAD = new TextEncoder().encode("bytelog:file:v1");
+
+export interface EncryptedFileRef {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  /** base64 raw AES-256 key for this file */
+  key: string;
+  /** base64 IV */
+  iv: string;
+}
+
+export interface PayloadReference {
+  entryId?: string;
+  url?: string;
+  label?: string;
+}
+
+/** What lives inside a protected entry's ciphertext. */
+export interface EntryPayload {
+  v: 1;
+  /** Replies keep their title here; roots keep theirs in the clear for listing. */
+  title?: string;
+  body: string;
+  references: PayloadReference[];
+  files: EncryptedFileRef[];
+}
+
+export interface Sealed {
+  iterations: number;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export class WrongPasswordError extends Error {
+  constructor() {
+    super("비밀번호가 맞지 않습니다.");
+  }
+}
+
+// ---- base64 ------------------------------------------------------------------------------------
+
+export function toBase64(bytes: ArrayBuffer | Uint8Array): string {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export function fromBase64(b64: string): Uint8Array<ArrayBuffer> {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+
+// ---- keys --------------------------------------------------------------------------------------
+
+export async function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+// ---- entry payload -----------------------------------------------------------------------------
+
+/** Encrypts a payload under a password with a fresh salt and IV. */
+export async function sealPayload(password: string, payload: EntryPayload): Promise<Sealed> {
+  const salt = random(SALT_BYTES);
+  const iv = random(IV_BYTES);
+  const key = await deriveEntryKey(password, salt, KDF_ITERATIONS);
+  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: ENTRY_AAD }, key, plaintext);
+  return { iterations: KDF_ITERATIONS, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(ciphertext) };
+}
+
+/** Decrypts a protected entry. Throws WrongPasswordError when the GCM tag does not verify. */
+export async function openPayload(password: string, sealed: Sealed): Promise<EntryPayload> {
+  const key = await deriveEntryKey(password, fromBase64(sealed.salt), sealed.iterations);
+  let plaintext: ArrayBuffer;
+  try {
+    plaintext = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: fromBase64(sealed.iv), additionalData: ENTRY_AAD },
+      key,
+      fromBase64(sealed.ciphertext),
+    );
+  } catch {
+    throw new WrongPasswordError();
+  }
+  return sanitizePayload(JSON.parse(new TextDecoder().decode(plaintext)));
+}
+
+/**
+ * The server cannot validate what it cannot read, so the browser does: anyone who knows the
+ * password could have written this payload. Keep only well-formed fields and http(s) URLs.
+ */
+function sanitizePayload(raw: unknown): EntryPayload {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+  const refs = Array.isArray(o.references) ? o.references : [];
+  const files = Array.isArray(o.files) ? o.files : [];
+  return {
+    v: 1,
+    title: str(o.title, 200),
+    body: str(o.body, 100_000) ?? "",
+    references: refs.slice(0, 20).flatMap((r): PayloadReference[] => {
+      const x = (r ?? {}) as Record<string, unknown>;
+      const label = str(x.label, 200);
+      if (typeof x.entryId === "string" && /^[A-Za-z0-9]{12}$/.test(x.entryId)) return [{ entryId: x.entryId, label }];
+      const url = typeof x.url === "string" ? safeHttpUrl(x.url) : null;
+      return url ? [{ url, label }] : [];
+    }),
+    files: files.slice(0, 10).flatMap((f): EncryptedFileRef[] => {
+      const x = (f ?? {}) as Record<string, unknown>;
+      if (typeof x.id !== "string" || typeof x.key !== "string" || typeof x.iv !== "string") return [];
+      return [{
+        id: x.id,
+        key: x.key,
+        iv: x.iv,
+        name: str(x.name, 200) || "file",
+        type: str(x.type, 100) || "application/octet-stream",
+        size: typeof x.size === "number" ? x.size : 0,
+      }];
+    }),
+  };
+}
+
+export function safeHttpUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    return (u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---- files -------------------------------------------------------------------------------------
+
+/** Encrypts a file with a new random key. Upload `blob`; keep `key`/`iv` in the payload. */
+export async function encryptFile(file: File): Promise<{ blob: Blob; key: string; iv: string }> {
+  const rawKey = random(32);
+  const iv = random(IV_BYTES);
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv, additionalData: FILE_AAD }, key, await file.arrayBuffer());
+  return { blob: new Blob([ciphertext], { type: "application/octet-stream" }), key: toBase64(rawKey), iv: toBase64(iv) };
+}
+
+/** Fetches and decrypts an attachment of a protected entry. */
+export async function decryptFile(ref: EncryptedFileRef): Promise<Blob> {
+  const res = await fetch(`/api/files/${encodeURIComponent(ref.id)}`, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(`파일을 받지 못했습니다 (${res.status}).`);
+  const key = await crypto.subtle.importKey("raw", fromBase64(ref.key), "AES-GCM", false, ["decrypt"]);
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(ref.iv), additionalData: FILE_AAD }, key, await res.arrayBuffer());
+  return new Blob([plaintext], { type: SAFE_INLINE_TYPES.has(ref.type) ? ref.type : "application/octet-stream" });
+}
+
+/** Types we are willing to render inline after decryption (mirrors the server's rule). */
+export const SAFE_INLINE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
