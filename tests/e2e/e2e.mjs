@@ -36,7 +36,14 @@ check("login via UI", await page.locator(`text=${USER}`).first().isVisible());
 await page.goto(`${WEB}/write`);
 await page.fill(".title-input", "평문 테스트 <b>굵게?</b>");
 await page.fill(".body-input", "<script>alert('xss')</script>\n\n  들여쓰기와\n줄바꿈이 그대로 보여야 합니다.");
-await page.fill('input[placeholder="태그 (쉼표로 구분)"]', "테스트, E2E");
+const tagField = page.locator(".tag-input input");
+await tagField.type("임시, ");
+await tagField.press("Backspace");            // empty field: removes the last badge
+await tagField.type("#테스트, E2E,테스트");
+await tagField.press("Enter");
+const chips = await page.locator(".tag-chip").allInnerTexts();
+check("tags become badges on ',' / Enter, normalized and deduplicated",
+  JSON.stringify(chips.map((c) => c.trim())) === JSON.stringify(["테스트", "e2e"]), JSON.stringify(chips));
 await page.click("text=레퍼런스 추가");
 await page.fill('input[placeholder="URL 또는 엔트리 퍼멀링크/ID"]', "https://learn.microsoft.com/aspnet/core");
 await page.fill('input[placeholder="설명 (선택)"]', "ASP.NET Core 문서");

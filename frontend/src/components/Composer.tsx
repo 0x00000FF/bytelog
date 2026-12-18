@@ -5,6 +5,7 @@ import { ApiError, api, uploadFile } from "@/lib/api-client";
 import { formatBytes } from "@/lib/format";
 import { encryptFile, sealPayload, type EncryptedFileRef, type EntryPayload } from "@/lib/protected-crypto";
 import type { EntryInput, FileInfo, ReferenceInput, Visibility } from "@/lib/types";
+import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
 import { Icon, faCircleExclamation, faPaperclip, faPlus, faSpinner, faXmark } from "./icons";
 
@@ -66,7 +67,7 @@ export function Composer({
     allowed.includes(initial.visibility) ? initial.visibility : allowed[0]);
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
-  const [tagsText, setTagsText] = useState(initial.tags.join(", "));
+  const [tags, setTags] = useState<string[]>(initial.tags);
   const [refs, setRefs] = useState<RefRow[]>(initial.references.map(toRow));
   const [plainFiles, setPlainFiles] = useState(initial.plainFiles);
   const [encryptedFiles, setEncryptedFiles] = useState(initial.encryptedFiles);
@@ -87,7 +88,6 @@ export function Composer({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrors([]);
-    const tags = tagsText.split(/[,\n]/).map((t) => t.trim()).filter(Boolean);
     const references = refs.map((r) => {
       const p = parseTarget(r.target);
       return p ? { ...p, ...(r.label.trim() ? { label: r.label.trim() } : {}) } : null;
@@ -179,11 +179,7 @@ export function Composer({
         rows={compact ? 4 : 14}
       />
 
-      <input
-        placeholder="태그 (쉼표로 구분)"
-        value={tagsText}
-        onChange={(e) => setTagsText(e.target.value)}
-      />
+      <TagInput value={tags} onChange={setTags} />
 
       <div className="refs-editor">
         {refs.map((r, i) => (

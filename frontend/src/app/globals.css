@@ -194,6 +194,17 @@ button.secondary { background: transparent; color: var(--text); border-color: va
 .visibility-picker input { position: absolute; opacity: 0; pointer-events: none; }
 .visibility-picker label:has(input:focus-visible) { outline: 2px solid var(--accent); }
 
+.tag-input { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 0.4rem 0.5rem; }
+.tag-input:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tag-input-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.tag-chip { display: inline-flex; align-items: center; gap: 0.3rem; padding-right: 0.25rem; }
+.chip-remove { background: none; border: none; padding: 0 0.2rem; color: inherit; opacity: 0.6; font-size: 0.85em; }
+.chip-remove:hover { opacity: 1; }
+.tag-input-field { flex: 1; min-width: 8rem; }
+.tag-input-field input:not([type]) { border: none; background: transparent; padding: 0.2rem 0.25rem; width: 100%; }
+.tag-input-field input:focus-visible { outline: none; }
+.tag-input .error { margin-top: 0.35rem; }
+
 .refs-editor, .files-editor { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
 .refs-editor .row { width: 100%; }
 .files-editor .files { margin: 0; width: 100%; }
