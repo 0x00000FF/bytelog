@@ -11,7 +11,8 @@
   --danger: #b3261e;
   --warn: #8a6100;
   --radius: 8px;
-  --measure: 44rem;
+  --page-max: 1300px;
+  --sidebar: 280px;
   color-scheme: light;
 }
 
@@ -49,8 +50,25 @@ body {
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
-.container { max-width: var(--measure); margin: 0 auto; padding: 0 1.25rem; }
-.main { padding-top: 2rem; padding-bottom: 4rem; }
+/* Desktop view area: at most 1300px wide. */
+.container { max-width: var(--page-max); margin: 0 auto; padding: 0 1.5rem; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: 2rem; padding-bottom: 4rem; }
+.content { min-width: 0; }
+@media (min-width: 1024px) {
+  .layout { grid-template-columns: minmax(0, 1fr) var(--sidebar); gap: 3.5rem; }
+  .sidebar { position: sticky; top: 1.5rem; align-self: start; }
+}
+@media (max-width: 1023px) {
+  .sidebar { border-top: 1px solid var(--line); padding-top: 1.5rem; }
+}
+
+/* ---- sidebar --------------------------------------------------------------------------------- */
+
+.side-section + .side-section { margin-top: 2rem; }
+.side-title { font-size: 0.85rem; font-weight: 700; color: var(--muted); margin: 0 0 0.75rem; letter-spacing: 0.02em; }
+.side-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.count { color: var(--muted); font-size: 0.78em; margin-left: 0.15rem; }
 .muted { color: var(--muted); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .empty { color: var(--muted); text-align: center; padding: 3rem 0; }
@@ -193,4 +211,5 @@ button.secondary { background: transparent; color: var(--text); border-color: va
   .entry-page .entry-title { font-size: 1.6rem; }
   .row { flex-wrap: wrap; }
   .reply-tree .reply-tree { margin-left: 0.4rem; padding-left: 0.75rem; }
+  .container { padding: 0 1.1rem; }
 }

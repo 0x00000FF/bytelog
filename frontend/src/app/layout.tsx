@@ -5,6 +5,7 @@ import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
+import { Sidebar } from "@/components/Sidebar";
 import { Icon, faFeather } from "@/components/icons";
 
 export const metadata: Metadata = {
@@ -26,7 +27,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </Suspense>
           </div>
         </header>
-        <main className="container main">{children}</main>
+        <div className="container layout">
+          <main className="content">{children}</main>
+          <aside className="sidebar" aria-label="둘러보기">
+            <Suspense fallback={null}>
+              <Sidebar />
+            </Suspense>
+          </aside>
+        </div>
       </body>
     </html>
   );
