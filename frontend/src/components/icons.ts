@@ -15,6 +15,7 @@ export {
   faGlobe,
   faLink,
   faLock,
+  faMagnifyingGlass,
   faPaperclip,
   faPen,
   faPenToSquare,

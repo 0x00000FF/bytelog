@@ -5,6 +5,7 @@ import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
+import { SearchBox, SearchBoxFallback } from "@/components/SearchBox";
 import { Sidebar } from "@/components/Sidebar";
 import { Icon, faFeather } from "@/components/icons";
 
@@ -22,6 +23,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/" className="brand">
               <Icon icon={faFeather} /> bytelog
             </Link>
+            <Suspense fallback={<SearchBoxFallback />}>
+              <SearchBox />
+            </Suspense>
             <Suspense fallback={<nav className="nav" />}>
               <HeaderNav />
             </Suspense>

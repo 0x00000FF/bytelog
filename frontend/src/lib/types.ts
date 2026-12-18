@@ -67,6 +67,25 @@ export interface EntrySummary {
   updatedAt: string;
 }
 
+export interface CategoryRef {
+  slug: string;
+  name: string;
+}
+
+export interface SearchHit {
+  id: string;
+  rootId: string | null;
+  isReply: boolean;
+  visibility: Visibility;
+  category: CategoryRef | null;
+  /** The entry's title, or the thread's title for a reply. */
+  title: string;
+  snippet: string;
+  author: Author;
+  tags: string[];
+  createdAt: string;
+}
+
 export interface Backlink {
   id: string;
   rootId: string | null;

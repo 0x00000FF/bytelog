@@ -27,7 +27,7 @@ page.on("pageerror", (e) => consoleErrors.push(String(e)));
 await page.goto(`${WEB}/login`);
 await page.fill('input[autocomplete="username"]', USER);
 await page.fill('input[type="password"]', PASSWORD);
-await page.click('button[type="submit"]');
+await page.click('.auth-form button[type="submit"]');
 await page.waitForURL(`${WEB}/`);
 check("login via UI", await page.locator(`text=${USER}`).first().isVisible());
 
@@ -161,6 +161,20 @@ const robots = await ap.locator('meta[name="robots"]').count();
 check("public entry is indexable", robots === 0);
 await ap.goto(protectedUrl);
 check("protected entry marked noindex", (await ap.locator('meta[name="robots"]').getAttribute("content"))?.includes("noindex"));
+
+// search (anonymous)
+await ap.fill('header input[name="q"]', "보호된 여행");
+await ap.press('header input[name="q"]', "Enter");
+await ap.waitForSelector(".search-summary", { state: "visible" });
+check("header search finds protected post by its title", (await ap.locator(".entry-list").innerText()).includes("보호된 여행 기록"));
+check("search terms are highlighted", (await ap.locator("mark").count()) > 0);
+check("header keeps the query on the results page", (await ap.inputValue('header input[name="q"]')) === "보호된 여행");
+await ap.goto(`${WEB}/search?q=${encodeURIComponent("비공개 메모")}`);
+await ap.waitForSelector(".search-summary", { state: "visible" });
+check("search does not reveal private posts", !(await ap.content()).includes("나만 보는 메모"));
+await ap.goto(`${WEB}/search?q=${encodeURIComponent("서버는 평문을")}`);
+await ap.waitForSelector(".search-summary", { state: "visible" });
+check("search cannot see protected bodies", (await ap.locator(".search-summary").innerText()).startsWith("0"));
 
 // mobile layout
 const mobile = await browser.newContext({ locale: "ko-KR", viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });

@@ -83,6 +83,14 @@ a:hover { text-decoration: underline; }
 .nav-link { color: var(--muted); font-size: 0.92rem; }
 .nav-link:hover { color: var(--text); text-decoration: none; }
 
+.search-box { display: flex; align-items: center; flex: 1; max-width: 24rem; margin-left: auto; position: relative; }
+.search-box input[type="search"] { padding-right: 2.4rem; height: 2.25rem; border-radius: 999px; }
+.search-box button { position: absolute; right: 0.25rem; background: none; border: none; color: var(--muted); padding: 0.35rem 0.6rem; }
+.search-box button:hover { color: var(--text); }
+.search-box input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.search-summary { margin: 0 0 1rem; font-size: 0.9rem; }
+mark { background: var(--accent-soft); color: inherit; padding: 0 0.1em; border-radius: 2px; }
+
 .page-title { font-size: 1.5rem; margin: 0 0 1.5rem; }
 
 /* ---- plain text ------------------------------------------------------------------------------ */
