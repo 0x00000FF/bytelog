@@ -24,13 +24,13 @@ public sealed class EntryService(EntryRepository entries)
     public const string Cipher = "AES-256-GCM";
 
     public async Task<PageDto<EntrySummaryDto>> ListAsync(
-        int page, int pageSize, string? tag, string? category, long? onlyAuthorId)
+        int page, int pageSize, string? tag, string? category, long? onlyAuthorId, string? authorName = null)
     {
         var (rows, total) = await entries.ListRootsAsync(
-            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId);
+            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName);
         var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
         var items = rows.Select(r => new EntrySummaryDto(
-            r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "", r.Body, new AuthorDto(r.AuthorUsername),
+            r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "", r.Body, AuthorDto.Of(r.AuthorUsername, r.AuthorDisplayName, r.AuthorAvatarFileId),
             parts.Tags[r.Id].Select(t => t.Name).ToList(), r.ReplyCount, r.CreatedAt, r.UpdatedAt)).ToList();
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
     }
@@ -68,7 +68,7 @@ public sealed class EntryService(EntryRepository entries)
         var parts = await entries.GetPartsAsync(pageRows.Select(r => r.Id).ToList(), includeReferences: false);
         var hits = pageRows.Select(r => new SearchHitDto(
             r.PublicId, r.RootPublicId, r.ParentId is not null, r.Visibility, CategoryOf(r),
-            r.Title ?? r.RootTitle ?? "", r.Body, new AuthorDto(r.AuthorUsername),
+            r.Title ?? r.RootTitle ?? "", r.Body, AuthorDto.Of(r.AuthorUsername, r.AuthorDisplayName, r.AuthorAvatarFileId),
             parts.Tags[r.Id].Select(t => t.Name).ToList(), r.CreatedAt)).ToList();
         return new PageDto<SearchHitDto>(hits, page, pageSize, listed.Count);
     }
@@ -169,7 +169,7 @@ public sealed class EntryService(EntryRepository entries)
 
         return new EntryDto(
             e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, CategoryOf(e),
-            e.Title, e.Body, new AuthorDto(e.AuthorUsername),
+            e.Title, e.Body, AuthorDto.Of(e.AuthorUsername, e.AuthorDisplayName, e.AuthorAvatarFileId),
             parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
             Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt);
     }

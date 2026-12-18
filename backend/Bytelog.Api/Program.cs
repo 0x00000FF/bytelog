@@ -34,6 +34,7 @@ builder.Services.AddSingleton<FileRepository>();
 builder.Services.AddSingleton<CategoryRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Revisions.RevisionRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Drafts.DraftRepository>();
+builder.Services.AddSingleton<Bytelog.Api.Users.ProfileRepository>();
 builder.Services.AddSingleton<EntryService>();
 builder.Services.AddSingleton<FileStorage>();
 
@@ -121,6 +122,7 @@ app.MapEntryEndpoints();
 app.MapCategoryEndpoints();
 app.MapRevisionEndpoints();
 Bytelog.Api.Drafts.DraftEndpoints.MapDraftEndpoints(app);
+Bytelog.Api.Users.ProfileEndpoints.MapProfileEndpoints(app);
 app.MapFileEndpoints();
 
 app.Run();

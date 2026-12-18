@@ -18,6 +18,8 @@ public sealed class EntryRow
     public int Depth { get; init; }
     public long AuthorId { get; init; }
     public string AuthorUsername { get; init; } = "";
+    public string? AuthorDisplayName { get; init; }
+    public Guid? AuthorAvatarFileId { get; init; }
     public string Visibility { get; init; } = "public";
     public string? CategorySlug { get; init; }
     public string? CategoryName { get; init; }
@@ -112,7 +114,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 {
     private const string EntryColumns = """
         e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
-        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, e.visibility,
+        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id, e.visibility,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.created_at, e.updated_at, e.deleted_at
         """;
@@ -132,7 +134,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
     /// With it: that author's own entries of every visibility.
     /// </summary>
     public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListRootsAsync(
-        int offset, int limit, int excerptLength, string? tag, string? category, long? authorId)
+        int offset, int limit, int excerptLength, string? tag, string? category, long? authorId, string? authorName = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         const string filter = """
@@ -143,10 +145,11 @@ public sealed class EntryRepository(NpgsqlDataSource db)
                 SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
                 WHERE et.entry_id = e.id AND t.name = @tag::text))
             AND (@category::text IS NULL OR e.category_id = (SELECT id FROM categories WHERE slug = @category::text))
+            AND (@authorName::text IS NULL OR e.author_id = (SELECT id FROM users WHERE lower(username) = lower(@authorName::text)))
             """;
-        var args = new { offset, limit, excerptLength, tag, category, authorId };
+        var args = new { offset, limit, excerptLength, tag, category, authorId, authorName };
         var items = await conn.QueryAsync<EntryRow>($"""
-            SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, e.visibility,
+            SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id, e.visibility,
                    c.slug AS category_slug, c.name AS category_name,
                    e.title, left(e.body, @excerptLength) AS body, e.created_at, e.updated_at,
                    (SELECT count(*) FROM entries c
@@ -315,7 +318,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         await using var conn = await db.OpenConnectionAsync();
         var rows = await conn.QueryAsync<EntryRow>($"""
             SELECT e.id, e.public_id, e.parent_id, e.root_id, r.public_id AS root_public_id, r.title AS root_title,
-                   e.depth, e.author_id, u.username AS author_username, e.visibility,
+                   e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id, e.visibility,
                    coalesce(c.slug, rc.slug) AS category_slug, coalesce(c.name, rc.name) AS category_name, e.title,
                    substring(e.body FROM greatest(strpos(lower(e.body), lower(@first)) - 80, 1) FOR 260) AS body,
                    e.created_at, e.updated_at

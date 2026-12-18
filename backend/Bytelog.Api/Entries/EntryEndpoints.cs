@@ -33,7 +33,7 @@ public static class EntryEndpoints
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> List(
-        EntryService svc, int? page, int? pageSize, string? tag, string? category)
+        EntryService svc, int? page, int? pageSize, string? tag, string? category, string? author)
     {
         if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
         string? normTag = null, normCategory = null;
@@ -41,7 +41,9 @@ public static class EntryEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["tag"] = ["Invalid tag."] });
         if (!string.IsNullOrWhiteSpace(category) && !EntryRules.TryNormalizeSlug(category, out normCategory!))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["Invalid category."] });
-        return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null));
+        if (author is { Length: > 32 })
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["author"] = ["Invalid author."] });
+        return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null, authorName: author));
     }
 
     private static async Task<Results<Ok<PageDto<SearchHitDto>>, ValidationProblem>> Search(

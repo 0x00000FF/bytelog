@@ -1,6 +1,12 @@
 namespace Bytelog.Api.Entries;
 
-public sealed record AuthorDto(string Username);
+/// <param name="Name">What to show: the display name, or the username when there is none.</param>
+public sealed record AuthorDto(string Username, string Name, string? AvatarUrl)
+{
+    public static AuthorDto Of(string username, string? displayName, Guid? avatarFileId) =>
+        new(username, string.IsNullOrWhiteSpace(displayName) ? username : displayName,
+            avatarFileId is { } f ? EntryService.FileUrl(f) : null);
+}
 
 public sealed record CategoryRefDto(string Slug, string Name);
 

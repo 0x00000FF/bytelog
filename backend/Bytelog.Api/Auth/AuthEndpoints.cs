@@ -19,7 +19,8 @@ public sealed class AuthOptions
 }
 
 public sealed record Credentials(string? Username, string? Password);
-public sealed record MeDto(string Username, bool IsAdmin);
+/// <param name="Name">Display name, or the username.</param>
+public sealed record MeDto(string Username, bool IsAdmin, string? Name = null, string? AvatarUrl = null);
 public sealed record AuthStateDto(bool SetupRequired, bool RegistrationOpen, MeDto? User);
 
 public static partial class AuthEndpoints
@@ -38,10 +39,16 @@ public static partial class AuthEndpoints
     }
 
     private static async Task<Ok<AuthStateDto>> State(
-        ClaimsPrincipal principal, UserRepository users, IOptions<AuthOptions> opt)
+        ClaimsPrincipal principal, UserRepository users, Users.ProfileRepository profiles, IOptions<AuthOptions> opt)
     {
         var any = await users.AnyAsync();
-        return TypedResults.Ok(new AuthStateDto(!any, !any || opt.Value.AllowRegistration, ToMe(principal)));
+        var me = ToMe(principal);
+        if (me is not null && principal.Id() is { } id && await profiles.GetAsync(id) is { } p)
+        {
+            var author = Entries.AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId);
+            me = me with { Name = author.Name, AvatarUrl = author.AvatarUrl };
+        }
+        return TypedResults.Ok(new AuthStateDto(!any, !any || opt.Value.AllowRegistration, me));
     }
 
     private static Ok<MeDto> Me(ClaimsPrincipal principal) => TypedResults.Ok(ToMe(principal)!);

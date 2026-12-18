@@ -293,6 +293,28 @@ check("draft data must be an object", admin.post(f"{API}/api/drafts", json={"tar
 check("oversized draft -> 413", admin.post(f"{API}/api/drafts", json={"target": "new", "sealed": False, "data": {"b": "가" * 400_000}}).status_code == 413)
 check("delete draft", admin.delete(f"{API}/api/drafts/{did}").status_code == 204 and admin.get(f"{API}/api/drafts/{did}").status_code == 404)
 
+# profiles ------------------------------------------------------------------------------------
+avatar = admin.post(f"{API}/api/files", files={"file": ("me.png", png, "image/png")}).json()
+r = admin.put(f"{API}/api/me/profile", json={"displayName": " 블로그 주인 ", "bio": "안녕하세요.\r\n둘째 줄", "avatarFileId": avatar["id"]})
+check("profile update", r.status_code == 200 and r.json()["name"] == "블로그 주인" and r.json()["bio"] == "안녕하세요.\n둘째 줄", r.text)
+pr = anon.get(f"{API}/api/users/owner").json()
+check("public profile", pr["displayName"] == "블로그 주인" and pr["avatarUrl"] == avatar["url"])
+check("profile picture is public", anon.get(f"{API}{avatar['url']}").status_code == 200)
+au = anon.get(f"{API}/api/entries/{c_pub}").json()["entry"]["author"]
+check("entries show display name and picture", au == {"username": "owner", "name": "블로그 주인", "avatarUrl": avatar["url"]}, au)
+check("auth state carries the profile", admin.get(f"{API}/api/auth/state").json()["user"]["avatarUrl"] == avatar["url"])
+check("picture must be an image", admin.put(f"{API}/api/me/profile", json={"avatarFileId": html["id"]}).status_code == 400)
+alice_png = alice.post(f"{API}/api/files", files={"file": ("a.png", png, "image/png")}).json()
+check("picture must be your own upload", admin.put(f"{API}/api/me/profile", json={"avatarFileId": alice_png["id"]}).status_code == 400)
+check("bio length is limited", admin.put(f"{API}/api/me/profile", json={"bio": "가" * 501}).status_code == 400)
+check("unknown user -> 404", anon.get(f"{API}/api/users/nobody_here").status_code == 404)
+by_owner = anon.get(f"{API}/api/entries", params={"author": "OWNER", "pageSize": 50}).json()
+check("posts by author (listed only, case-insensitive)", by_owner["total"] > 0 and all(e["author"]["username"] == "owner" for e in by_owner["items"])
+      and all(e["visibility"] in ("public", "protected") for e in by_owner["items"]))
+check("posts by unknown author: none", anon.get(f"{API}/api/entries", params={"author": "nobody_here"}).json()["total"] == 0)
+r = alice.put(f"{API}/api/me/profile", json={"displayName": "앨리스"})
+check("users without a picture", r.json()["avatarUrl"] is None and anon.get(f"{API}/api/users/alice").json()["name"] == "앨리스")
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

@@ -70,17 +70,19 @@ public static class FileEndpoints
     }
 
     /// <summary>
-    /// Serves a file to its uploader, or to anyone who can see an entry it is attached to.
+    /// Serves a file to its uploader, to anyone who can see an entry it is attached to, and to
+    /// everyone when it is a profile picture.
     /// Files of protected entries are ciphertext, so they are served like any other.
     /// </summary>
     private static async Task<Results<FileStreamHttpResult, NotFound>> Download(
-        Guid id, HttpContext ctx, FileRepository files, EntryRepository entries, FileStorage storage, ClaimsPrincipal user)
+        Guid id, HttpContext ctx, FileRepository files, EntryRepository entries, FileStorage storage, ClaimsPrincipal user,
+        Bytelog.Api.Users.ProfileRepository profiles)
     {
         var row = await files.GetAsync(id);
         if (row is null) return TypedResults.NotFound();
 
         var viewerId = user.Id();
-        if (row.UploaderId != viewerId)
+        if (row.UploaderId != viewerId && !await profiles.IsAvatarAsync(id))
         {
             var attached = await files.GetAttachedEntryIdsAsync(id);
             var access = await entries.GetChainAccessAsync(attached, viewerId);
