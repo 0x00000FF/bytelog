@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
@@ -29,7 +30,10 @@ async function Mine({ searchParams }: { searchParams: PageProps<"/me">["searchPa
 export default function Page({ searchParams }: PageProps<"/me">) {
   return (
     <>
-      <h1 className="page-title">내 글</h1>
+      <div className="page-head">
+        <h1 className="page-title">내 글</h1>
+        <Link href="/me/profile" className="link-button">프로필 편집</Link>
+      </div>
       <Suspense fallback={<p className="muted">불러오는 중…</p>}>
         <Mine searchParams={searchParams} />
       </Suspense>

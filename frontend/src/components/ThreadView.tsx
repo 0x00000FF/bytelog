@@ -10,6 +10,7 @@ import { Composer } from "./Composer";
 import { TagList } from "./EntryList";
 import { Files, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
+import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { Icon, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
 
@@ -36,7 +37,7 @@ function ThreadInner({ thread, me }: { thread: Thread; me: Me | null }) {
         <nav className="ancestors">
           {ancestors.map((a) => (
             <Link key={a.id} href={entryHref(a.id)} className="ancestor">
-              <Icon icon={faReply} flip="horizontal" /> {a.deleted ? "삭제된 엔트리" : a.title ?? `${a.author?.username ?? ""}의 글`}
+              <Icon icon={faReply} flip="horizontal" /> {a.deleted ? "삭제된 엔트리" : a.title ?? `${a.author?.name ?? ""}의 글`}
             </Link>
           ))}
         </nav>
@@ -144,7 +145,7 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
             <Icon icon={faFolder} /> {entry.category.name}
           </Link>
         )}
-        <span className="author">{entry.author?.username}</span>
+        {entry.author && <AuthorLink author={entry.author} withAvatar />}
         <Link href={entryHref(entry.id)} className="permalink">
           <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
         </Link>

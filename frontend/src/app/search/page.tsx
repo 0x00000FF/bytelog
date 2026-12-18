@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { AuthorLink } from "@/components/Avatar";
 import { TagList } from "@/components/EntryList";
 import { Highlight } from "@/components/Highlight";
 import { VisibilityBadge } from "@/components/VisibilityBadge";
@@ -38,7 +39,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/search">["s
               </h2>
               {h.snippet && <p className="excerpt plain"><Highlight text={h.snippet} terms={terms} /></p>}
               <div className="meta">
-                <span>{h.author.username}</span>
+                <AuthorLink author={h.author} />
                 <time dateTime={h.createdAt}>{formatDateTime(h.createdAt)}</time>
                 {h.category && <Link href={categoryHref(h.category.slug)} className="category-link">{h.category.name}</Link>}
               </div>

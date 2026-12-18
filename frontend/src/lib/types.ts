@@ -4,6 +4,18 @@ export type Visibility = "public" | "unlisted" | "protected" | "private";
 
 export interface Author {
   username: string;
+  /** Display name, or the username. */
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface Profile {
+  username: string;
+  name: string;
+  displayName: string | null;
+  bio: string | null;
+  avatarUrl: string | null;
+  joinedAt: string;
 }
 
 export interface FileInfo {
@@ -150,6 +162,8 @@ export interface Page<T> {
 export interface Me {
   username: string;
   isAdmin: boolean;
+  name?: string | null;
+  avatarUrl?: string | null;
 }
 
 export interface AuthState {

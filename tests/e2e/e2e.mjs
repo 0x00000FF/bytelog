@@ -195,6 +195,26 @@ check("edited content decrypts", (await page.locator(".entry-page .body-text").i
 await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
 check("attachment survives re-encryption (per-file key)", true);
 
+// profile: picture, name and bio
+await page.goto(`${WEB}/me/profile`);
+await page.waitForSelector(".profile-form");
+await page.setInputFiles('.avatar-edit input[type="file"]', PIXEL);
+await page.fill('.profile-form input[maxlength="40"]', "E2E 주인장");
+await page.fill(".profile-form textarea", "순수 텍스트 소개입니다.\n<b>태그</b>도 글자로.");
+await page.click('.profile-form button[type="submit"]');
+await page.waitForSelector('.profile-form a:has-text("프로필 보기")');
+await page.goto(publicUrl);
+await page.waitForSelector(".entry-page .author");
+check("entry shows the author's picture and name",
+  (await page.locator(".entry-page .author").innerText()).includes("E2E 주인장")
+  && (await page.locator(".entry-page .author img.avatar").count()) === 1);
+check("header shows the profile", (await page.locator("header .nav-me").innerText()).includes("E2E 주인장"));
+await page.click(".entry-page .author");
+await page.waitForSelector(".profile-bio", { state: "visible" });
+check("profile page shows the bio as text", (await page.locator(".profile-bio >> visible=true").innerText()) === "순수 텍스트 소개입니다.\n<b>태그</b>도 글자로.");
+check("profile page lists the author's posts", (await page.locator(".entry-list >> visible=true").innerText()).includes("평문 테스트"));
+await page.screenshot({ path: `${SHOTS}/7-profile.png`, fullPage: true });
+
 // drafts: autosave, resume from "내 글", publish removes the draft
 const draftsOf = async () => (await (await page.request.get(`${WEB}/api/drafts`)).json());
 await page.goto(`${WEB}/write`);

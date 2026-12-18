@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { categoryHref, formatDateTime } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
+import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { Icon, faChevronLeft, faChevronRight, faFolder, faReply, faTag } from "./icons";
 
@@ -44,7 +45,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
                   <Icon icon={faFolder} /> {e.category.name}
                 </Link>
               )}
-              <span>{e.author.username}</span>
+              <AuthorLink author={e.author} />
               <time dateTime={e.createdAt}>{formatDateTime(e.createdAt)}</time>
               {e.replyCount > 0 && (
                 <span>

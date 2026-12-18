@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getAuthState } from "@/lib/session";
 import { LogoutButton } from "./LogoutButton";
-import { Icon, faFolderOpen, faPenToSquare, faRightToBracket, faUser, faUserPlus } from "./icons";
+import { Avatar } from "./Avatar";
+import { Icon, faFolderOpen, faPenToSquare, faRightToBracket, faUserPlus } from "./icons";
 
 export async function HeaderNav() {
   const { user, setupRequired, registrationOpen } = await getAuthState();
@@ -19,8 +20,8 @@ export async function HeaderNav() {
               </Link>
             </>
           )}
-          <Link href="/me" className="nav-link">
-            <Icon icon={faUser} /> {user.username}
+          <Link href="/me" className="nav-link nav-me">
+            <Avatar name={user.name ?? user.username} url={user.avatarUrl ?? null} size={24} /> {user.name ?? user.username}
           </Link>
           <LogoutButton />
         </>
