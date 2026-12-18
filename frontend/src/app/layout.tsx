@@ -7,6 +7,7 @@ import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
 import { SearchBox, SearchBoxFallback } from "@/components/SearchBox";
 import { Sidebar } from "@/components/Sidebar";
+import { VisitTracker } from "@/components/VisitTracker";
 import { Icon, faFeather } from "@/components/icons";
 
 export const metadata: Metadata = {
@@ -18,6 +19,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className={`${dotum.variable} ${batang.variable}`}>
       <body>
+        <Suspense fallback={null}>
+          <VisitTracker />
+        </Suspense>
         <header className="site-header">
           <div className="container header-inner">
             <Link href="/" className="brand">

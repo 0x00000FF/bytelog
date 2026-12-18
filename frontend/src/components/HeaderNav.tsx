@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getAuthState } from "@/lib/session";
 import { LogoutButton } from "./LogoutButton";
 import { Avatar } from "./Avatar";
-import { Icon, faFolderOpen, faPenToSquare, faRightToBracket, faUserPlus } from "./icons";
+import { Icon, faGauge, faPenToSquare, faRightToBracket, faUserPlus } from "./icons";
 
 export async function HeaderNav() {
   const { user, setupRequired, registrationOpen } = await getAuthState();
@@ -15,8 +15,8 @@ export async function HeaderNav() {
               <Link href="/write" className="nav-link">
                 <Icon icon={faPenToSquare} /> 글쓰기
               </Link>
-              <Link href="/admin/categories" className="nav-link">
-                <Icon icon={faFolderOpen} /> 카테고리
+              <Link href="/admin" className="nav-link">
+                <Icon icon={faGauge} /> 관리
               </Link>
             </>
           )}

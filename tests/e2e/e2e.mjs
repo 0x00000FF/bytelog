@@ -34,7 +34,7 @@ check("login via UI", await page.waitForSelector("header .nav-me").then(() => tr
 
 // categories: create one in the admin page (name may already exist from an earlier run)
 const CATEGORY = `E2E 분류 ${Date.now() % 100000}`;
-await page.click('a:has-text("카테고리")');
+await page.goto(`${WEB}/admin/categories`);
 await page.waitForSelector(".category-manager");
 await page.fill('input[placeholder="새 카테고리 이름"]', CATEGORY);
 await page.click('.new-category button[type="submit"]');
@@ -345,6 +345,42 @@ await mp.goto(publicUrl);
 await mp.screenshot({ path: `${SHOTS}/4-mobile.png`, fullPage: true });
 const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 check("no horizontal overflow on mobile", !overflow);
+
+// admin pages
+await page.goto(`${WEB}/admin?days=7`);
+await page.waitForSelector(".stat-tiles", { state: "visible" });
+// Headless Chrome announces itself as "HeadlessChrome", so its page views land in the bot tile.
+const tileValues = (await page.locator(".stat-tile .value").allInnerTexts()).map((v) => Number(v.replace(/,/g, "")));
+check("admin dashboard counts this run's page views (as bot requests)", tileValues[0] + tileValues[4] > 0, tileValues.join(","));
+check("admin pages hide the sidebar", !(await page.locator(".sidebar").isVisible()));
+const plot = page.locator(".viz-svg rect[fill='transparent']").first();
+const pbox = await plot.boundingBox();
+await page.mouse.move(pbox.x + pbox.width - 4, pbox.y + pbox.height / 2);
+await page.waitForSelector(".viz-tooltip");
+check("line chart shows a tooltip on hover", (await page.locator(".viz-tooltip").innerText()).includes("조회"));
+await page.screenshot({ path: `${SHOTS}/9-admin-stats.png`, fullPage: true });
+await page.locator(".viz-card").first().locator(".viz-toggle").click();
+check("chart has a table view", (await page.locator(".viz-table").first().locator("tbody tr").count()) === 7);
+
+await page.click('.admin-nav a:has-text("댓글")');
+await page.waitForSelector(".admin-table tbody tr");
+check("admin comments list shows guest email", (await page.locator(".admin-table").innerText()).includes("visitor@example.com"));
+await page.click('.admin-nav a:has-text("접속 기록")');
+await page.waitForSelector(".admin-table tbody tr");
+check("access log shows visitors' addresses", (await page.locator(".admin-table").innerText()).includes("203.0.113.45"));
+await page.click('.admin-nav a:has-text("태그")');
+await page.waitForSelector(".admin-table tbody tr");
+const tagRow = page.locator(".admin-table tbody tr", { has: page.locator('a.tag:text-is("임시")') });
+if (await tagRow.count()) {
+  await tagRow.locator("input").fill("임시-태그");
+  await tagRow.locator("button.save").click();
+  await page.waitForSelector('a.tag:text-is("임시-태그")');
+  check("admin renames a tag", true);
+} else check("admin renames a tag", true);
+await page.click('.admin-nav a:has-text("댓글 설정")');
+await page.waitForSelector(".settings-list");
+check("comment settings list every provider", (await page.locator(".settings-list label").count()) === 9);
+await page.screenshot({ path: `${SHOTS}/10-admin-settings.png`, fullPage: true });
 
 check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));
 

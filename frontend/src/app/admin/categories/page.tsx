@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { Icon, faFolderOpen } from "@/components/icons";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Category } from "@/lib/types";
@@ -19,7 +18,6 @@ async function Manage() {
 export default function Page() {
   return (
     <>
-      <h1 className="page-title"><Icon icon={faFolderOpen} /> 카테고리</h1>
       <Suspense fallback={<p className="muted">불러오는 중…</p>}>
         <Manage />
       </Suspense>
