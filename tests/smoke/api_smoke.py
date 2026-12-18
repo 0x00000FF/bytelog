@@ -1,0 +1,192 @@
+import base64, os, sys, time, requests
+
+API = os.environ.get("BYTELOG_API", "http://localhost:5080")
+H = {"X-Bytelog-Request": "1"}
+fails = 0
+def check(name, cond, extra=""):
+    global fails
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+    if not cond: fails += 1
+
+def session(user, pw, register=True):
+    s = requests.Session(); s.headers.update(H)
+    r = s.post(f"{API}/api/auth/register" if register else f"{API}/api/auth/login", json={"username": user, "password": pw})
+    assert r.ok, (user, r.status_code, r.text)
+    return s, r.json()
+
+anon = requests.Session()
+check("state: setup required on empty db", anon.get(f"{API}/api/auth/state").json()["setupRequired"] is True)
+
+admin, me = session("owner", "correct horse battery")
+check("first user is admin", me["isAdmin"] is True)
+alice, me2 = session("alice", "alice-password-1")
+check("second user is not admin", me2["isAdmin"] is False)
+
+r = requests.post(f"{API}/api/entries", json={"title": "x", "body": "y"}, cookies=admin.cookies)
+check("CSRF: POST without X-Bytelog-Request -> 403", r.status_code == 403, r.status_code)
+
+r = alice.post(f"{API}/api/entries", json={"title": "x", "body": "y"})
+check("non-admin cannot start a post", r.status_code == 403, r.status_code)
+
+def create(s, **kw):
+    r = s.post(f"{API}/api/entries", json=kw)
+    return r
+
+pub = create(admin, title="공개 글", body="<b>평문</b>\r\n둘째 줄", tags=["#CSharp", "닷넷"],
+             references=[{"url": "https://learn.microsoft.com/aspnet", "label": "문서"}]).json()["id"]
+unl = create(admin, title="링크공개 글", body="링크로만", visibility="unlisted").json()["id"]
+prv = create(admin, title="비공개 글", body="나만", visibility="private").json()["id"]
+prot_payload = {"iterations": 600000, "salt": base64.b64encode(os.urandom(16)).decode(),
+                "iv": base64.b64encode(os.urandom(12)).decode(), "ciphertext": base64.b64encode(os.urandom(64)).decode()}
+r = create(admin, title="보호된 글", visibility="protected", protection=prot_payload, tags=["비밀"])
+check("create protected", r.status_code == 201, r.text)
+prot = r.json()["id"]
+check("public ids are 12 base62 chars", len(pub) == 12 and pub.isalnum())
+
+r = create(admin, title="평문 섞인 보호 글", body="평문", visibility="protected", protection=prot_payload)
+check("protected entry with plaintext body -> 400", r.status_code == 400, r.status_code)
+
+lst = anon.get(f"{API}/api/entries").json()
+ids = [e["id"] for e in lst["items"]]
+check("list shows public and protected", pub in ids and prot in ids, ids)
+check("list hides unlisted and private", unl not in ids and prv not in ids, ids)
+check("list total matches", lst["total"] == 2, lst["total"])
+p = next(e for e in lst["items"] if e["id"] == prot)
+check("protected summary has no excerpt", p["excerpt"] == "" and p["visibility"] == "protected")
+
+mine = admin.get(f"{API}/api/entries/mine").json()
+check("/mine lists every visibility", {pub, unl, prv, prot} <= {e["id"] for e in mine["items"]})
+
+check("unlisted readable by link (anon)", anon.get(f"{API}/api/entries/{unl}").status_code == 200)
+check("private 404 for anon", anon.get(f"{API}/api/entries/{prv}").status_code == 404)
+check("private 404 for other user", alice.get(f"{API}/api/entries/{prv}").status_code == 404)
+check("private readable by author", admin.get(f"{API}/api/entries/{prv}").status_code == 200)
+
+t = anon.get(f"{API}/api/entries/{pub}").json()
+e = t["entry"]
+check("plain text normalized, markup kept as text", e["body"] == "<b>평문</b>\n둘째 줄", repr(e["body"]))
+check("tags normalized", e["tags"] == ["csharp", "닷넷"], e["tags"])
+check("url reference kept", e["references"][0]["url"] == "https://learn.microsoft.com/aspnet")
+check("anon cannot edit", e["canEdit"] is False and e["canDelete"] is False)
+
+pt = anon.get(f"{API}/api/entries/{prot}").json()
+check("protected returns ciphertext + kdf params",
+      pt["entry"]["protection"]["ciphertext"] == prot_payload["ciphertext"] and pt["entry"]["protection"]["iterations"] == 600000)
+check("protected thread flags encrypted replies", pt["replyMustBeProtected"] is True)
+
+# replies -------------------------------------------------------------------------------------
+r1 = create(alice, parentId=pub, body="댓글입니다").json()["id"]
+r1a = create(admin, parentId=r1, body="대댓글").json()["id"]
+rp = create(alice, parentId=pub, body="앨리스만 보는 댓글", visibility="private").json()["id"]
+ru = create(alice, parentId=pub, body="링크공개 댓글", visibility="unlisted").json()["id"]
+ru_child = create(admin, parentId=ru, body="링크공개 댓글의 답").json()["id"]
+
+t = anon.get(f"{API}/api/entries/{pub}").json()
+rids = [x["id"] for x in t["replies"]]
+check("thread shows public replies, nested", r1 in rids and r1a in rids, rids)
+check("thread hides private reply from others", rp not in rids)
+check("thread hides unlisted reply and its subtree", ru not in rids and ru_child not in rids)
+check("reply links to parent and root", next(x for x in t["replies"] if x["id"] == r1a)["parentId"] == r1
+      and next(x for x in t["replies"] if x["id"] == r1a)["rootId"] == pub)
+ta = alice.get(f"{API}/api/entries/{pub}").json()
+check("author sees own private reply in thread", rp in [x["id"] for x in ta["replies"]])
+
+tr = anon.get(f"{API}/api/entries/{r1a}").json()
+check("reply permalink includes ancestors", [a["id"] for a in tr["ancestors"]] == [pub, r1])
+check("unlisted reply reachable by link", anon.get(f"{API}/api/entries/{ru}").status_code == 200)
+
+r = create(alice, parentId=prv, body="비공개에 댓글")
+check("cannot reply to someone else's private entry", r.status_code == 422, r.status_code)
+r = create(alice, parentId=prot, body="평문 댓글")
+check("plain reply in protected thread -> 422", r.status_code == 422, r.status_code)
+r = create(alice, parentId=prot, visibility="protected", protection=prot_payload)
+check("encrypted reply in protected thread ok", r.status_code == 201, r.text)
+
+# references & backlinks ----------------------------------------------------------------------
+r = create(alice, parentId=pub, body="참조", references=[{"entryId": prv}])
+check("cannot reference an entry you cannot see", r.status_code == 422, r.status_code)
+ref_pub = create(admin, title="참조하는 글", body="앞 글 참고", references=[{"entryId": pub, "label": "앞 글"}, {"entryId": r1}]).json()["id"]
+ref_unl = create(admin, title="참조하는 링크공개 글", body="x", visibility="unlisted", references=[{"entryId": pub}]).json()["id"]
+t = anon.get(f"{API}/api/entries/{ref_pub}").json()
+refs = t["entry"]["references"]
+check("entry reference resolves title", refs[0]["title"] == "공개 글" and refs[0]["entryId"] == pub, refs)
+check("reference to a reply carries its root", refs[1]["rootId"] == pub and refs[1]["title"] == "공개 글", refs[1])
+bl = [b["id"] for b in anon.get(f"{API}/api/entries/{pub}").json()["referencedBy"]]
+check("backlinks include public referrer only", ref_pub in bl and ref_unl not in bl, bl)
+ref_prv = create(admin, title="비공개 참조", body="x", visibility="private", references=[{"entryId": prv}]).json()["id"]
+check("author can reference own private entry", ref_prv is not None)
+r = alice.get(f"{API}/api/entries/{ref_pub}")
+
+# files ---------------------------------------------------------------------------------------
+png = bytes.fromhex("89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D4944415478DA63F8FFFF3F0005FE02FEA7D605F20000000049454E44AE426082")
+r = admin.post(f"{API}/api/files", files={"file": ("../../evil name.png", png, "text/html")})
+check("upload png", r.status_code == 201, r.text)
+f = r.json()
+check("content type sniffed, name sanitized", f["contentType"] == "image/png" and "/" not in f["name"], f)
+r = admin.post(f"{API}/api/files", files={"file": ("x.html", b"<script>alert(1)</script>", "text/html")})
+html = r.json()
+check("html upload becomes octet-stream", html["contentType"] == "application/octet-stream", html)
+
+check("unattached file hidden from others", anon.get(f"{API}{f['url']}").status_code == 404)
+check("uploader can fetch own unattached file", admin.get(f"{API}{f['url']}").status_code == 200)
+r = create(alice, parentId=pub, body="남의 파일", fileIds=[f["id"]])
+check("cannot attach someone else's file", r.status_code == 422, r.status_code)
+r = create(admin, title="암호화 안된 파일을 보호 글에", visibility="protected", protection=prot_payload, fileIds=[f["id"]])
+check("protected entry needs encrypted files", r.status_code == 422, r.status_code)
+withfile = create(admin, title="그림 첨부", body="그림", fileIds=[f["id"], html["id"]]).json()["id"]
+d = anon.get(f"{API}{f['url']}")
+check("attached image served inline as image/png", d.status_code == 200 and d.headers["content-type"] == "image/png"
+      and d.headers["content-disposition"].startswith("inline"), dict(d.headers))
+check("file response sandboxed + nosniff", "sandbox" in d.headers.get("content-security-policy", "") and d.headers.get("x-content-type-options") == "nosniff")
+d = anon.get(f"{API}{html['url']}")
+check("html served as attachment octet-stream", d.headers["content-type"] == "application/octet-stream"
+      and d.headers["content-disposition"].startswith("attachment"), dict(d.headers))
+r = admin.post(f"{API}/api/files?encrypted=true", files={"file": ("secret.pdf", os.urandom(100), "application/pdf")})
+ef = r.json()
+check("encrypted upload stores no name/type", ef["name"] == "encrypted.bin" and ef["encrypted"] is True, ef)
+r = create(admin, title="보호 글 + 암호화 파일", visibility="protected", protection=prot_payload, fileIds=[ef["id"]])
+check("protected entry with encrypted file ok", r.status_code == 201, r.text)
+check("protected entry lists no files in clear", anon.get(f"{API}/api/entries/{r.json()['id']}").json()["entry"]["files"] == [])
+privf = admin.post(f"{API}/api/files", files={"file": ("p.png", png, "image/png")}).json()
+create(admin, title="비공개 첨부", body="x", visibility="private", fileIds=[privf["id"]])
+check("file of private entry hidden from others", anon.get(f"{API}{privf['url']}").status_code == 404)
+
+# edit & delete -------------------------------------------------------------------------------
+r = alice.put(f"{API}/api/entries/{pub}", json={"title": "탈취", "body": "x"})
+check("only author can edit", r.status_code == 403, r.status_code)
+r = admin.put(f"{API}/api/entries/{pub}", json={"title": "공개 글 (수정)", "body": "고침", "tags": ["csharp"]})
+check("author edits", r.status_code == 204, r.text)
+r = admin.put(f"{API}/api/entries/{r1}", json={"body": "x"})
+check("admin cannot edit others' entries", r.status_code == 403, r.status_code)
+r = alice.delete(f"{API}/api/entries/{r1}")
+check("author deletes own reply", r.status_code == 204, r.status_code)
+t = anon.get(f"{API}/api/entries/{pub}").json()
+tomb = next((x for x in t["replies"] if x["id"] == r1), None)
+check("deleted reply with children stays as tombstone", tomb is not None and tomb["deleted"] and tomb["body"] == "" and tomb["author"] is None)
+check("child of tombstone still shown", r1a in [x["id"] for x in t["replies"]])
+create(alice, parentId=pub, body="곧 지울 댓글")
+leaf = create(alice, parentId=pub, body="지울 잎").json()["id"]
+alice.delete(f"{API}/api/entries/{leaf}")
+check("deleted leaf disappears", leaf not in [x["id"] for x in anon.get(f"{API}/api/entries/{pub}").json()["replies"]])
+check("tags endpoint counts listed roots", any(t["name"] == "csharp" for t in anon.get(f"{API}/api/tags").json()))
+
+# login throttle ------------------------------------------------------------------------------
+ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
+times = []
+for i in range(5):
+    t0 = time.time()
+    r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "wrong"}, headers={**H, **ip})
+    times.append(round(time.time() - t0, 1))
+    check(f"failed login #{i+1} -> 401", r.status_code == 401, r.status_code)
+print("  delays:", times)
+check("delay grows by 3s per failure", all(abs(times[i] - 3 * i) < 1.5 for i in range(5)), times)
+t0 = time.time()
+r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"}, headers={**H, **ip})
+check("blocked after 5 failures, even with right password -> 429 fast", r.status_code == 429 and time.time() - t0 < 1, (r.status_code, r.text))
+check("Retry-After ~30 min", 1700 < int(r.headers.get("Retry-After", 0)) <= 1800, r.headers.get("Retry-After"))
+r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"},
+                  headers={**H, "X-Forwarded-For": "198.51.100.9"})
+check("other IP unaffected", r.status_code == 200, r.status_code)
+
+print(f"\n{'ALL PASSED' if fails == 0 else f'{fails} FAILED'}")
+sys.exit(1 if fails else 0)

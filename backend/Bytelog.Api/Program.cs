@@ -1,7 +1,110 @@
+using System.Threading.RateLimiting;
+using Bytelog.Api.Auth;
+using Bytelog.Api.Data;
+using Bytelog.Api.Entries;
+using Bytelog.Api.Files;
+using Bytelog.Api.Http;
+using Bytelog.Api.Security;
+using Dapper;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Http.Features;
+using Npgsql;
+using StackExchange.Redis;
+
 var builder = WebApplication.CreateBuilder(args);
+var config = builder.Configuration;
+
+// ---- options -------------------------------------------------------------------------------
+builder.Services.Configure<Argon2idOptions>(config.GetSection(Argon2idOptions.Section));
+builder.Services.Configure<LoginThrottleOptions>(config.GetSection(LoginThrottleOptions.Section));
+builder.Services.Configure<AuthOptions>(config.GetSection(AuthOptions.Section));
+builder.Services.Configure<BlogOptions>(config.GetSection(BlogOptions.Section));
+builder.Services.Configure<FileStorageOptions>(config.GetSection(FileStorageOptions.Section));
+
+// ---- data ----------------------------------------------------------------------------------
+DefaultTypeMap.MatchNamesWithUnderscores = true;
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
+    config.GetConnectionString("Bytelog") ?? throw new InvalidOperationException("ConnectionStrings:Bytelog is not set.")));
+builder.Services.AddSingleton<DatabaseMigrator>();
+builder.Services.AddSingleton<UserRepository>();
+builder.Services.AddSingleton<EntryRepository>();
+builder.Services.AddSingleton<FileRepository>();
+builder.Services.AddSingleton<EntryService>();
+builder.Services.AddSingleton<FileStorage>();
+
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+{
+    var redis = ConfigurationOptions.Parse(
+        config.GetConnectionString("Redis") ?? throw new InvalidOperationException("ConnectionStrings:Redis is not set."));
+    redis.AbortOnConnectFail = false; // keep retrying in the background; login fails closed meanwhile
+    return ConnectionMultiplexer.Connect(redis);
+});
+
+// ---- security ------------------------------------------------------------------------------
+builder.Services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
+builder.Services.AddSingleton<LoginThrottle>();
+
+builder.Services
+    .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(o =>
+    {
+        o.Cookie.Name = "bytelog.auth";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Strict;
+        o.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        o.ExpireTimeSpan = TimeSpan.FromDays(14);
+        o.SlidingExpiration = true;
+        // An API answers with status codes, not redirects to a login page.
+        o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
+        o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+    });
+builder.Services.AddAuthorization();
+
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.AddPolicy("register", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromHours(1) }));
+    o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
+});
+
+// The API sits behind the Next.js server. Only loopback proxies are trusted by default;
+// add KnownProxies/KnownNetworks for other deployments.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.ForwardLimit = 1;
+});
+
+var maxUpload = config.GetValue<long?>($"{FileStorageOptions.Section}:MaxBytes") ?? new FileStorageOptions().MaxBytes;
+builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = maxUpload);
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload + 64 * 1024);
+
+builder.Services.AddProblemDetails();
 
 var app = builder.Build();
 
+if (config.GetValue("Database:MigrateOnStartup", true))
+    await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync();
+
+app.UseForwardedHeaders();
+app.UseExceptionHandler();
+app.UseStatusCodePages();
+app.UseSecurityHeaders();
+app.UseAuthentication();
+app.UseCsrfHeaderGuard();
+app.UseRateLimiter();
+app.UseAuthorization();
+
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
+app.MapAuthEndpoints();
+app.MapEntryEndpoints();
+app.MapFileEndpoints();
 
 app.Run();
+
+public partial class Program;
