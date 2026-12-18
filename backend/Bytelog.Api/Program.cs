@@ -4,6 +4,7 @@ using Bytelog.Api.Data;
 using Bytelog.Api.Entries;
 using Bytelog.Api.Files;
 using Bytelog.Api.Http;
+using Bytelog.Api.Revisions;
 using Bytelog.Api.Security;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -31,6 +32,7 @@ builder.Services.AddSingleton<UserRepository>();
 builder.Services.AddSingleton<EntryRepository>();
 builder.Services.AddSingleton<FileRepository>();
 builder.Services.AddSingleton<CategoryRepository>();
+builder.Services.AddSingleton<Bytelog.Api.Revisions.RevisionRepository>();
 builder.Services.AddSingleton<EntryService>();
 builder.Services.AddSingleton<FileStorage>();
 
@@ -116,6 +118,7 @@ app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
 app.MapEntryEndpoints();
 app.MapCategoryEndpoints();
+app.MapRevisionEndpoints();
 app.MapFileEndpoints();
 
 app.Run();

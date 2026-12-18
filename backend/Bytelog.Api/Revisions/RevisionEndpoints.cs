@@ -1,0 +1,110 @@
+using System.Security.Claims;
+using Bytelog.Api.Auth;
+using Bytelog.Api.Data;
+using Bytelog.Api.Entries;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace Bytelog.Api.Revisions;
+
+public sealed record RevisionSummaryDto(int Revision, DateTime CreatedAt, string Editor, bool Current);
+
+public sealed record RevisionDto(
+    int Revision, DateTime CreatedAt, string Editor, bool Current,
+    string Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
+    IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References, ProtectionDto? Protection);
+
+/// <summary>History of an entry (post or reply alike). Only its author can see or restore it.</summary>
+public static class RevisionEndpoints
+{
+    public static void MapRevisionEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/entries/{id}/revisions").WithTags("Revisions").RequireAuthorization();
+        g.MapGet("/", List);
+        g.MapGet("/{revision:int}", Get);
+        g.MapPost("/{revision:int}/restore", Restore);
+    }
+
+    private static async Task<EntryRow?> OwnEntryAsync(string id, EntryRepository entries, ClaimsPrincipal user)
+    {
+        if (!PublicId.IsValid(id)) return null;
+        var e = await entries.GetAsync(id);
+        return e is { IsDeleted: false } && e.AuthorId == user.Id() ? e : null;
+    }
+
+    private static async Task<Results<Ok<List<RevisionSummaryDto>>, NotFound>> List(
+        string id, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user)
+    {
+        var e = await OwnEntryAsync(id, entries, user);
+        if (e is null) return TypedResults.NotFound();
+        var current = await entries.LoadContentAsync(e.Id);
+        var rows = await revisions.ListAsync(e.Id);
+        // Entries from before history existed have only their current version.
+        var list = rows.Count > 0
+            ? rows.Select(r => new RevisionSummaryDto(r.Revision, r.CreatedAt, r.Editor, r.Revision == current!.Revision)).ToList()
+            : [new RevisionSummaryDto(current!.Revision, current.UpdatedAt, e.AuthorUsername, true)];
+        return TypedResults.Ok(list);
+    }
+
+    private static async Task<Results<Ok<RevisionDto>, NotFound>> Get(
+        string id, int revision, EntryRepository entries, RevisionRepository revisions, FileRepository files, ClaimsPrincipal user)
+    {
+        var e = await OwnEntryAsync(id, entries, user);
+        if (e is null) return TypedResults.NotFound();
+        var current = (await entries.LoadContentAsync(e.Id))!;
+
+        RevisionContent content;
+        DateTime at;
+        string editor;
+        if (revision == current.Revision)
+        {
+            // The latest version is the entry itself: no replay.
+            (content, at, editor) = (current.Content, current.UpdatedAt, e.AuthorUsername);
+        }
+        else
+        {
+            var r = await revisions.GetAsync(e.Id, revision);
+            if (r is null) return TypedResults.NotFound();
+            (content, at, editor) = (r.Value.Content, r.Value.Row.CreatedAt, r.Value.Row.Editor);
+        }
+
+        var fileDtos = new List<FileDto>();
+        foreach (var fid in content.FileIds)
+            if (await files.GetAsync(fid) is { } f)
+                fileDtos.Add(new FileDto(f.Id, f.FileName, f.ContentType, f.SizeBytes, f.Encrypted, EntryService.FileUrl(f.Id)));
+
+        var refs = content.References.Select(r => new ReferenceDto(r.Kind, EntryId: r.EntryId, Label: r.Label,
+            Authors: r.Authors, Title: r.Title, Date: r.Date, Publisher: r.Publisher, Volume: r.Volume, Issue: r.Issue,
+            PageStart: r.PageStart, PageEnd: r.PageEnd, Doi: r.Doi, Url: r.Url)).ToList();
+        var protection = content.Protection is { } p
+            ? new ProtectionDto(EntryService.Kdf, EntryService.Cipher, p.Iterations, p.Salt, p.Iv, p.Ciphertext)
+            : null;
+
+        return TypedResults.Ok(new RevisionDto(revision, at, editor, revision == current.Revision,
+            content.Visibility, content.Category, content.Title, content.Body, content.Tags, fileDtos, refs, protection));
+    }
+
+    /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
+    private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Restore(
+        string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user)
+    {
+        var e = await OwnEntryAsync(id, entries, user);
+        if (e is null) return TypedResults.NotFound();
+        var r = await revisions.GetAsync(e.Id, revision);
+        if (r is null) return TypedResults.NotFound();
+        var c = r.Value.Content;
+
+        var refs = c.References.Select(x => new EntryReferenceInput(x.Kind, x.EntryId, x.Label, x.Authors, x.Title, x.Date,
+            x.Publisher, x.Volume, x.Issue, x.PageStart, x.PageEnd, x.Doi, x.Url)).ToArray();
+        var protection = c.Protection is { } p ? new ProtectionInput(p.Iterations, p.Salt, p.Iv, p.Ciphertext) : null;
+        if (!EntryRules.TryValidate(e.ParentId is null, c.Visibility, c.Category, c.Title, c.Body, c.Tags.ToArray(),
+                c.FileIds.ToArray(), refs, protection, out var draft, out var errors))
+            return TypedResults.ValidationProblem(errors);
+
+        return await entries.UpdateAsync(e.Id, e.AuthorId, draft) switch
+        {
+            EntryWriteStatus.Ok => TypedResults.NoContent(),
+            EntryWriteStatus.NotFound => TypedResults.NotFound(),
+            var s => TypedResults.Problem($"This revision cannot be restored ({s}).", statusCode: 422),
+        };
+    }
+}

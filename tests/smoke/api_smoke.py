@@ -236,6 +236,44 @@ snip = next(x for x in search("보장")["items"] if x["id"] == pct)["snippet"]
 check("snippet comes from the body", "보장" in snip, snip)
 check("empty query returns nothing", search("   ")["total"] == 0)
 
+# revisions -----------------------------------------------------------------------------------
+hist = create(admin, title="기록 테스트", body="줄 0", tags=["기록"]).json()["id"]
+bodies = {1: "줄 0"}
+for i in range(1, 13):                                   # revisions 2..13: crosses the snapshot at 11
+    body = "\n".join(f"줄 {j}" for j in range(i + 1))
+    r = admin.put(f"{API}/api/entries/{hist}", json={"title": f"기록 테스트 {i % 3}", "body": body, "tags": ["기록"]})
+    assert r.status_code == 204, r.text
+    bodies[i + 1] = body
+revs = admin.get(f"{API}/api/entries/{hist}/revisions").json()
+check("history lists every revision, newest first", [r["revision"] for r in revs] == list(range(13, 0, -1)), [r["revision"] for r in revs])
+check("latest revision is marked current", revs[0]["current"] and not revs[1]["current"])
+ok = all(admin.get(f"{API}/api/entries/{hist}/revisions/{n}").json()["body"] == b for n, b in bodies.items())
+check("every revision rebuilds exactly (deltas + snapshots)", ok)
+check("old revision keeps its title", admin.get(f"{API}/api/entries/{hist}/revisions/2").json()["title"] == "기록 테스트 1")
+r = admin.put(f"{API}/api/entries/{hist}", json={"title": "기록 테스트 0", "body": bodies[13], "tags": ["기록"]})
+check("saving unchanged content adds no revision", len(admin.get(f"{API}/api/entries/{hist}/revisions").json()) == 13)
+check("history is the author's only (other user)", alice.get(f"{API}/api/entries/{hist}/revisions").status_code == 404)
+check("history is the author's only (anon)", anon.get(f"{API}/api/entries/{hist}/revisions").status_code == 401)
+r = admin.post(f"{API}/api/entries/{hist}/revisions/3/restore")
+check("restore makes an old revision current", r.status_code == 204 and anon.get(f"{API}/api/entries/{hist}").json()["entry"]["body"] == bodies[3], r.text)
+check("restore is recorded as a new revision", admin.get(f"{API}/api/entries/{hist}/revisions").json()[0]["revision"] == 14)
+
+cm = create(alice, parentId=pub, body="처음 댓글").json()["id"]
+alice.put(f"{API}/api/entries/{cm}", json={"body": "고친 댓글"})
+crevs = alice.get(f"{API}/api/entries/{cm}/revisions").json()
+check("reply edits are tracked too", [x["revision"] for x in crevs] == [2, 1]
+      and alice.get(f"{API}/api/entries/{cm}/revisions/1").json()["body"] == "처음 댓글")
+
+pv = create(admin, title="보호 기록", visibility="protected", protection=prot_payload).json()["id"]
+prot2 = dict(prot_payload, ciphertext=base64.b64encode(os.urandom(80)).decode())
+admin.put(f"{API}/api/entries/{pv}", json={"title": "보호 기록", "visibility": "protected", "protection": prot2})
+check("protected revisions keep each ciphertext",
+      admin.get(f"{API}/api/entries/{pv}/revisions/1").json()["protection"]["ciphertext"] == prot_payload["ciphertext"]
+      and admin.get(f"{API}/api/entries/{pv}/revisions/2").json()["protection"]["ciphertext"] == prot2["ciphertext"])
+
+admin.delete(f"{API}/api/entries/{hist}")
+check("deleting an entry removes its history", admin.get(f"{API}/api/entries/{hist}/revisions/1").status_code == 404)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

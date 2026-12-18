@@ -1,5 +1,6 @@
 using System.Data;
 using Bytelog.Api.Entries;
+using Bytelog.Api.Revisions;
 using Dapper;
 using Npgsql;
 
@@ -397,6 +398,8 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             """, args, tx);
 
         await WritePartsAsync(conn, tx, id, draft, refTargets);
+        await InsertRevisionAsync(conn, tx, id, 1, authorId, isSnapshot: true,
+            RevisionCodec.Snapshot(RevisionContent.From(draft)), createdAt: null);
         await tx.CommitAsync();
         return (EntryWriteStatus.Ok, publicId);
     }
@@ -426,10 +429,17 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         var (categoryOk, categoryId) = await ResolveCategoryAsync(conn, tx, draft.Category);
         if (!categoryOk) return EntryWriteStatus.InvalidCategory;
 
+        // Lock the row and read the version being replaced: the delta is computed against it.
+        var current = await LoadContentAsync(conn, tx, id, forUpdate: true);
+        if (current is null) return EntryWriteStatus.NotFound;
+        var next = RevisionContent.From(draft);
+        var delta = RevisionCodec.Delta(current.Content, next);
+        if (RevisionCodec.IsEmpty(delta)) return EntryWriteStatus.Ok;   // nothing changed: no new revision
+
         var p = draft.Protection;
         var n = await conn.ExecuteAsync("""
             UPDATE entries
-            SET visibility = @visibility, category_id = @categoryId, title = @Title, body = @Body,
+            SET visibility = @visibility, category_id = @categoryId, title = @Title, body = @Body, revision = revision + 1,
                 kdf_iterations = @kdfIterations, kdf_salt = @kdfSalt, cipher_iv = @cipherIv, ciphertext = @ciphertext,
                 updated_at = now()
             WHERE id = @id AND author_id = @authorId AND deleted_at IS NULL
@@ -445,9 +455,74 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 
         await DeletePartsAsync(conn, tx, id);
         await WritePartsAsync(conn, tx, id, draft, refTargets);
+
+        // Entries created before revisions existed get their current version recorded first.
+        var hasHistory = await conn.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM entry_revisions WHERE entry_id = @id)", new { id }, tx);
+        if (!hasHistory)
+            await InsertRevisionAsync(conn, tx, id, current.Revision, authorId, isSnapshot: true,
+                RevisionCodec.Snapshot(current.Content), current.UpdatedAt);
+
+        var revision = current.Revision + 1;
+        var snapshot = RevisionCodec.NeedsSnapshot(revision, current.Content, next);
+        await InsertRevisionAsync(conn, tx, id, revision, authorId, snapshot,
+            snapshot ? RevisionCodec.Snapshot(next) : delta, createdAt: null);
         await tx.CommitAsync();
         return EntryWriteStatus.Ok;
     }
+
+    public sealed record LoadedContent(RevisionContent Content, int Revision, DateTime UpdatedAt);
+
+    /// <summary>The current (cached) version of an entry, in revision form.</summary>
+    public async Task<LoadedContent?> LoadContentAsync(long id)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await LoadContentAsync(conn, null, id, forUpdate: false);
+    }
+
+    private static async Task<LoadedContent?> LoadContentAsync(NpgsqlConnection conn, IDbTransaction? tx, long id, bool forUpdate)
+    {
+        var row = await conn.QuerySingleOrDefaultAsync<(string Visibility, string? Category, string? Title, string Body,
+            int? KdfIterations, byte[]? KdfSalt, byte[]? CipherIv, byte[]? Ciphertext, int Revision, DateTime UpdatedAt)>($"""
+            SELECT e.visibility, c.slug, e.title, e.body, e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext,
+                   e.revision, e.updated_at
+            FROM entries e LEFT JOIN categories c ON c.id = e.category_id
+            WHERE e.id = @id AND e.deleted_at IS NULL
+            {(forUpdate ? "FOR UPDATE OF e" : "")}
+            """, new { id }, tx);
+        if (row == default) return null;
+
+        var tags = await conn.QueryAsync<string>("""
+            SELECT t.name FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE et.entry_id = @id ORDER BY et.position
+            """, new { id }, tx);
+        var files = await conn.QueryAsync<Guid>(
+            "SELECT file_id FROM entry_files WHERE entry_id = @id ORDER BY position", new { id }, tx);
+        var refs = await conn.QueryAsync<ReferenceDraft>("""
+            SELECT r.kind AS "Kind", t.public_id AS "EntryId", r.label AS "Label", r.authors AS "Authors",
+                   r.title AS "Title", r.published AS "Date", r.publisher AS "Publisher", r.volume AS "Volume",
+                   r.issue AS "Issue", r.page_start AS "PageStart", r.page_end AS "PageEnd", r.doi AS "Doi", r.url AS "Url"
+            FROM entry_references r LEFT JOIN entries t ON t.id = r.target_entry_id
+            WHERE r.entry_id = @id ORDER BY r.position
+            """, new { id }, tx);
+
+        var protection = row.Ciphertext is null ? null : new ProtectionContent(row.KdfIterations!.Value,
+            Convert.ToBase64String(row.KdfSalt!), Convert.ToBase64String(row.CipherIv!), Convert.ToBase64String(row.Ciphertext));
+        var content = new RevisionContent(row.Visibility, row.Category, row.Title, row.Body,
+            tags.AsList(), files.AsList(), refs.AsList(), protection);
+        return new LoadedContent(content, row.Revision, row.UpdatedAt);
+    }
+
+    private static Task InsertRevisionAsync(NpgsqlConnection conn, IDbTransaction tx, long entryId, int revision,
+        long editorId, bool isSnapshot, System.Text.Json.Nodes.JsonObject data, DateTime? createdAt) =>
+        createdAt is { } at
+            ? conn.ExecuteAsync("""
+                INSERT INTO entry_revisions (entry_id, revision, editor_id, is_snapshot, data, created_at)
+                VALUES (@entryId, @revision, @editorId, @isSnapshot, @data::jsonb, @at)
+                """, new { entryId, revision, editorId, isSnapshot, data = data.ToJsonString(), at = DateTime.SpecifyKind(at, DateTimeKind.Utc) }, tx)
+            : conn.ExecuteAsync("""
+                INSERT INTO entry_revisions (entry_id, revision, editor_id, is_snapshot, data)
+                VALUES (@entryId, @revision, @editorId, @isSnapshot, @data::jsonb)
+                """, new { entryId, revision, editorId, isSnapshot, data = data.ToJsonString() }, tx);
 
     /// <summary>
     /// Soft delete: the row stays as a tombstone so replies keep their place, but its content,
@@ -467,6 +542,8 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         if (n != 1) return false;
 
         await DeletePartsAsync(conn, tx, id);
+        // Deleted content must not survive in the history either.
+        await conn.ExecuteAsync("DELETE FROM entry_revisions WHERE entry_id = @id", new { id }, tx);
         await tx.CommitAsync();
         return true;
     }
