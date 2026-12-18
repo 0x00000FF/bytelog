@@ -11,7 +11,7 @@ import { TagList } from "./EntryList";
 import { Files, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
 import { VisibilityBadge } from "./VisibilityBadge";
-import { Icon, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
+import { Icon, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
 
 export function ThreadView({ thread, me }: { thread: Thread; me: Me | null }) {
   return (
@@ -187,7 +187,10 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
           </button>
         )}
         {entry.canEdit && (
-          <Link href={`/e/${entry.id}/edit`} className="link-button"><Icon icon={faPen} /> 수정</Link>
+          <>
+            <Link href={`/e/${entry.id}/edit`} className="link-button"><Icon icon={faPen} /> 수정</Link>
+            <Link href={`/e/${entry.id}/history`} className="link-button"><Icon icon={faClockRotateLeft} /> 기록</Link>
+          </>
         )}
         {entry.canDelete && (
           <button type="button" className="link-button danger" onClick={remove}><Icon icon={faTrash} /> 삭제</button>

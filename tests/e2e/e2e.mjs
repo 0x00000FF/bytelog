@@ -105,6 +105,30 @@ await page.waitForSelector(".category-select");
 check("edit keeps the selected category", (await page.locator(".category-select option:checked").innerText()) === CATEGORY);
 check("edit keeps both citations", (await page.locator(".ref-card").count()) === 2
   && (await page.locator('.ref-card input[placeholder="DOI 또는 URL"]').inputValue()) === "10.5626/JOK.2024.51.3.245");
+
+// history: edit, compare, restore
+const originalBody = await page.inputValue(".body-input");
+await page.fill(".body-input", originalBody.replace("줄바꿈이 그대로 보여야 합니다.", "줄바꿈이 바뀌었습니다.") + "\n추가된 줄");
+await page.fill(".title-input", "평문 테스트 (고침)");
+await page.click('button:has-text("저장")');
+await page.waitForURL(publicUrl);
+await page.click('.entry-page a:has-text("기록")');
+await page.waitForSelector(".revision-list li >> nth=1");
+await page.waitForSelector(".diff-add");
+const added = await page.locator(".diff-add").allInnerTexts();
+const removed = await page.locator(".diff-del").allInnerTexts();
+check("history shows added and removed lines",
+  added.some((l) => l.includes("추가된 줄")) && removed.some((l) => l.includes("그대로 보여야")), JSON.stringify({ added, removed }));
+check("history shows the title change", (await page.locator(".field-changes").innerText()).includes("평문 테스트 (고침)"));
+await page.screenshot({ path: `${SHOTS}/6-history.png`, fullPage: true });
+await page.locator(".revision-list button").last().click();
+await page.waitForSelector('button:has-text("이 버전으로 되돌리기")');
+page.once("dialog", (d) => d.accept());
+await page.click('button:has-text("이 버전으로 되돌리기")');
+await page.waitForURL(publicUrl);
+await page.waitForSelector(".entry-page .body-text");
+check("restore brings the old version back", (await page.locator(".entry-page .body-text").innerText()).includes("그대로 보여야 합니다")
+  && (await page.locator(".entry-page .entry-title").innerText()).startsWith("평문 테스트 <b>"));
 await page.goto(publicUrl);
 
 // protected post with an encrypted image
@@ -228,6 +252,11 @@ const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > 
 check("no horizontal overflow on mobile", !overflow);
 
 check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));
+
+// clean up the category this run created (its posts become uncategorized)
+const cats = await (await page.request.get(`${WEB}/api/categories`)).json();
+const mine = cats.find((c) => c.name === CATEGORY);
+if (mine) await page.request.delete(`${WEB}/api/categories/${encodeURIComponent(mine.slug)}`, { headers: { "X-Bytelog-Request": "1" } });
 await browser.close();
 console.log(`\n${fails === 0 ? "ALL PASSED" : `${fails} FAILED`}`);
 process.exit(fails ? 1 : 0);

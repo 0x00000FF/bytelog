@@ -89,6 +89,24 @@ export interface CategoryRef {
   name: string;
 }
 
+export interface RevisionSummary {
+  revision: number;
+  createdAt: string;
+  editor: string;
+  current: boolean;
+}
+
+export interface Revision extends RevisionSummary {
+  visibility: Visibility;
+  category: string | null;
+  title: string | null;
+  body: string;
+  tags: string[];
+  files: FileInfo[];
+  references: Reference[];
+  protection: Protection | null;
+}
+
 export interface Category extends CategoryRef {
   position: number;
   postCount: number;

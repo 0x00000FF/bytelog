@@ -10,6 +10,7 @@
   --accent-soft: #f4e9e1;
   --danger: #b3261e;
   --warn: #8a6100;
+  --added: #2e7d4f;
   --radius: 8px;
   --page-max: 1300px;
   --sidebar: 280px;
@@ -27,6 +28,7 @@
     --accent-soft: #3a2a20;
     --danger: #ff8a80;
     --warn: #e6b84f;
+    --added: #7ccf9c;
     color-scheme: dark;
   }
 }
@@ -266,3 +268,26 @@ button.secondary { background: transparent; color: var(--text); border-color: va
 .position-input { max-width: 5rem; }
 .row-actions { white-space: nowrap; }
 .icon-button.save:hover { color: var(--accent); }
+
+/* ---- history --------------------------------------------------------------------------------- */
+
+.history-layout { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@media (max-width: 720px) { .history-layout { grid-template-columns: minmax(0, 1fr); } }
+.revision-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.2rem; max-height: 70vh; overflow: auto; }
+.revision-list button { width: 100%; justify-content: flex-start; gap: 0.5rem; white-space: nowrap; background: none; border: 1px solid transparent; color: var(--text); padding: 0.4rem 0.6rem; font-size: 0.85rem; }
+.revision-list button.selected { border-color: var(--accent); background: var(--accent-soft); }
+.rev-no { font-weight: 700; min-width: 2.2rem; }
+.revision-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.75rem; color: var(--muted); font-size: 0.9rem; }
+.field-changes { border-collapse: collapse; margin-bottom: 0.75rem; font-size: 0.9rem; }
+.field-changes th { text-align: left; color: var(--muted); font-weight: 500; padding: 0.2rem 1rem 0.2rem 0; white-space: nowrap; }
+del { color: var(--danger); }
+ins { color: var(--added); text-decoration: none; }
+.diff { font-family: var(--font-body), serif; font-size: 0.95rem; line-height: 1.7; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem 0; margin: 0; overflow-x: auto; white-space: pre-wrap; }
+.diff.plain { padding: 0.75rem 1rem; }
+.diff > div { padding: 0 1rem 0 0.5rem; }
+.diff-mark { display: inline-block; width: 1.2rem; color: var(--muted); user-select: none; }
+.diff-add { background: color-mix(in srgb, var(--added) 14%, transparent); }
+.diff-add .diff-mark { color: var(--added); }
+.diff-del .diff-mark { color: var(--danger); }
+.diff-del { background: color-mix(in srgb, var(--danger) 10%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 50%, transparent); }
+.history-refs { font-size: 0.9rem; padding-left: 1.25rem; }
