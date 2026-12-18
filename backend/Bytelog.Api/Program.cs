@@ -37,6 +37,10 @@ builder.Services.AddSingleton<Bytelog.Api.Drafts.DraftRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Users.ProfileRepository>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Bytelog.Api.Settings.SiteSettingsService>();
+builder.Services.Configure<Bytelog.Api.Admin.VisitOptions>(config.GetSection(Bytelog.Api.Admin.VisitOptions.Section));
+builder.Services.Configure<Bytelog.Api.Admin.StatsOptions>(config.GetSection(Bytelog.Api.Admin.StatsOptions.Section));
+builder.Services.AddSingleton<Bytelog.Api.Admin.VisitHasher>();
+builder.Services.AddHostedService<Bytelog.Api.Admin.VisitRetentionService>();
 builder.Services.AddSingleton<EntryService>();
 builder.Services.AddSingleton<FileStorage>();
 
@@ -85,6 +89,8 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("register", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromHours(1) }));
+    o.AddPolicy("visits", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("guest", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("search", ctx => RateLimitPartition.GetFixedWindowLimiter(
@@ -134,7 +140,10 @@ app.UseAuthorization();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
 app.MapExternalAuthEndpoints();
-Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminGroup(app));
+var adminApi = Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminGroup(app);
+Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(adminApi);
+Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
+Bytelog.Api.Admin.VisitEndpoints.MapVisitEndpoints(app);
 app.MapEntryEndpoints();
 app.MapCategoryEndpoints();
 app.MapRevisionEndpoints();

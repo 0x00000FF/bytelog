@@ -354,6 +354,52 @@ check("members can be turned off", create(alice, parentId=pub, body="회원 댓�
 check("admins always comment", create(admin, parentId=pub, body="관리자 댓글").status_code == 201)
 admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": ["github"]})
 
+# admin: access log & stats --------------------------------------------------------------------
+browser = {**H, "User-Agent": "Mozilla/5.0 (Macintosh) Chrome/140 Safari/537.36", "X-Forwarded-For": "203.0.113.80"}
+for ref in ["https://www.google.com/search?q=bytelog", "https://news.example/x", None]:
+    r = requests.post(f"{API}/api/visits", json={"path": f"/e/{pub}", "referrer": ref}, headers=browser)
+requests.post(f"{API}/api/visits", json={"path": "/"}, headers={**browser, "X-Forwarded-For": "203.0.113.81"})
+requests.post(f"{API}/api/visits", json={"path": "/"}, headers={**H, "User-Agent": "Googlebot/2.1"})
+check("visits are recorded", r.status_code == 204)
+check("admin paths are not recorded", requests.post(f"{API}/api/visits", json={"path": "/admin"}, headers=browser).status_code == 204)
+log = admin.get(f"{API}/api/admin/visits").json()
+human = [v for v in log["items"] if not v["isBot"]]
+check("access log keeps full IP, UA and entry", any(v["clientIp"] == "203.0.113.80" and "Chrome/140" in v["userAgent"]
+      and v["entryTitle"] for v in human), log["items"][:2])
+check("bots are marked", any(v["isBot"] for v in log["items"]))
+check("no /admin rows", not any(v["path"].startswith("/admin") for v in log["items"]))
+check("access log is admin-only", alice.get(f"{API}/api/admin/visits").status_code == 403 and anon.get(f"{API}/api/admin/visits").status_code == 401)
+st = admin.get(f"{API}/api/admin/stats", params={"days": 7}).json()
+check("stats: daily series and hours", len(st["daily"]) == 7 and len(st["hourly"]) == 24)
+check("stats: views exclude bots, visitors are unique", st["todayViews"] == 4 and st["todayVisitors"] == 2 and st["botViews"] >= 1, st)
+check("stats: top entries and referrers", st["topEntries"][0]["key"] == pub
+      and {r["label"] for r in st["topReferrers"]} == {"www.google.com", "news.example"}, (st["topEntries"], st["topReferrers"]))
+
+# admin: posts & comments ----------------------------------------------------------------------
+posts = admin.get(f"{API}/api/admin/entries", params={"kind": "posts", "pageSize": 100}).json()
+check("admin lists posts of every visibility", {"public", "unlisted", "private", "protected"} <= {e["visibility"] for e in posts["items"]})
+comments = admin.get(f"{API}/api/admin/entries", params={"kind": "comments", "pageSize": 100}).json()["items"]
+gc = next(c for c in comments if c["author"]["kind"] == "guest")
+check("admin sees guest email and full IP", gc["email"] == "guest@example.com" and gc["clientIp"] == "192.168.10.20" and "SmokeGuest" in gc["userAgent"], gc)
+hidden = next(c for c in comments if c["id"] == rp)
+check("someone else's private comment stays hidden from admins", hidden["hidden"] and hidden["snippet"] is None, hidden)
+check("admin search does not match hidden private text", not any(c["id"] == rp for c in admin.get(f"{API}/api/admin/entries", params={"kind": "comments", "q": "앨리스만"}).json()["items"]))
+victims = [c["id"] for c in comments if c["author"]["kind"] == "guest"]
+check("bulk delete", admin.post(f"{API}/api/admin/entries/delete", json={"ids": victims}).json() == len(victims))
+check("bulk-deleted comments are gone", all(anon.get(f"{API}/api/entries/{v}").json()["entry"]["deleted"] for v in victims))
+
+# admin: tags ----------------------------------------------------------------------------------
+tags = {t["name"]: t["uses"] for t in admin.get(f"{API}/api/admin/tags").json()}
+check("admin lists tags with uses", tags.get("csharp", 0) >= 1, tags)
+check("rename tag", admin.put(f"{API}/api/admin/tags/csharp", json={"name": "C Sharp"}).status_code == 204
+      and "c-sharp" in anon.get(f"{API}/api/entries/{pub}").json()["entry"]["tags"])
+create(admin, title="태그 병합용", body="x", tags=["dotnet", "기록"])
+admin.put(f"{API}/api/admin/tags/c-sharp", json={"name": "dotnet"})
+check("renaming onto an existing tag merges", "dotnet" in anon.get(f"{API}/api/entries/{pub}").json()["entry"]["tags"]
+      and "c-sharp" not in {t["name"] for t in admin.get(f"{API}/api/admin/tags").json()})
+check("delete tag", admin.delete(f"{API}/api/admin/tags/dotnet").status_code == 204
+      and "dotnet" not in anon.get(f"{API}/api/entries/{pub}").json()["entry"]["tags"])
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []
