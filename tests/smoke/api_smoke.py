@@ -301,7 +301,7 @@ pr = anon.get(f"{API}/api/users/owner").json()
 check("public profile", pr["displayName"] == "블로그 주인" and pr["avatarUrl"] == avatar["url"])
 check("profile picture is public", anon.get(f"{API}{avatar['url']}").status_code == 200)
 au = anon.get(f"{API}/api/entries/{c_pub}").json()["entry"]["author"]
-check("entries show display name and picture", au == {"username": "owner", "name": "블로그 주인", "avatarUrl": avatar["url"]}, au)
+check("entries show display name and picture", au == {"username": "owner", "name": "블로그 주인", "avatarUrl": avatar["url"], "kind": "member", "provider": None}, au)
 check("auth state carries the profile", admin.get(f"{API}/api/auth/state").json()["user"]["avatarUrl"] == avatar["url"])
 check("picture must be an image", admin.put(f"{API}/api/me/profile", json={"avatarFileId": html["id"]}).status_code == 400)
 alice_png = alice.post(f"{API}/api/files", files={"file": ("a.png", png, "image/png")}).json()
@@ -314,6 +314,45 @@ check("posts by author (listed only, case-insensitive)", by_owner["total"] > 0 a
 check("posts by unknown author: none", anon.get(f"{API}/api/entries", params={"author": "nobody_here"}).json()["total"] == 0)
 r = alice.put(f"{API}/api/me/profile", json={"displayName": "앨리스"})
 check("users without a picture", r.json()["avatarUrl"] is None and anon.get(f"{API}/api/users/alice").json()["name"] == "앨리스")
+
+# commenters: members, SNS, guests ------------------------------------------------------------
+opts = anon.get(f"{API}/api/auth/comment-options").json()
+check("default: members on, guests off, no SNS", opts == {"members": True, "guests": False, "providers": []}, opts)
+gh = {**H, "X-Forwarded-For": "192.168.10.20", "User-Agent": "SmokeGuest/1.0 (Test)", "Accept-Language": "ko-KR"}
+guest_req = {"parentId": pub, "name": "손님", "email": "guest@example.com", "body": "비회원 댓글입니다"}
+check("guest comments off by default", requests.post(f"{API}/api/entries/guest", json=guest_req, headers=gh).status_code == 403)
+check("only admins change comment settings", alice.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True}).status_code == 403)
+cs = admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": ["github", "google"]}).json()
+gh_setting = next(p for p in cs["providers"] if p["key"] == "github")
+check("settings report configured providers", gh_setting["configured"] and gh_setting["enabled"]
+      and not next(p for p in cs["providers"] if p["key"] == "google")["configured"], cs)
+opts = anon.get(f"{API}/api/auth/comment-options").json()
+check("only configured + enabled providers are offered", [p["key"] for p in opts["providers"]] == ["github"] and opts["guests"], opts)
+r = requests.get(f"{API}/api/auth/external/github", params={"returnUrl": f"/e/{pub}"}, allow_redirects=False, headers=H)
+loc = r.headers.get("Location", "")
+check("SNS sign-in redirects to the provider with our callback",
+      r.status_code == 302 and loc.startswith("https://github.com/login/oauth/authorize") and "signin-github" in requests.utils.unquote(loc), loc)
+check("disabled or unconfigured provider -> 404", requests.get(f"{API}/api/auth/external/google", allow_redirects=False).status_code == 404)
+
+r = requests.post(f"{API}/api/entries/guest", json=guest_req, headers=gh)
+check("guest comment created", r.status_code == 201, r.text)
+gid = r.json()["id"]
+ga = anon.get(f"{API}/api/entries/{gid}").json()["entry"]["author"]
+check("guest shown as 이름(a.b.*.*)", ga["name"] == "손님(192.168.*.*)" and ga["kind"] == "guest" and ga["avatarUrl"] is None, ga)
+check("guest email never published", "guest@example.com" not in anon.get(f"{API}/api/entries/{pub}").text)
+check("guests have no profile page", anon.get(f"{API}/api/users/{ga['username']}").status_code == 404)
+check("guests cannot start posts", requests.post(f"{API}/api/entries/guest", json={**guest_req, "parentId": None}, headers=gh).status_code == 400)
+check("guest needs a valid email", requests.post(f"{API}/api/entries/guest", json={**guest_req, "email": "nope"}, headers=gh).status_code == 400)
+check("guest cannot be private", requests.post(f"{API}/api/entries/guest", json={**guest_req, "visibility": "private"}, headers=gh).status_code == 400)
+check("guest cannot log in", requests.post(f"{API}/api/auth/login", json={"username": ga["username"], "password": "x"}, headers={**H, "X-Forwarded-For": "198.51.100.77"}).status_code == 401)
+codes = [requests.post(f"{API}/api/entries/guest", json=guest_req, headers=gh).status_code for _ in range(5)]
+# 5 attempts per 10 minutes, rejected ones included: 1 while off + 1 created + 3 invalid above
+check("guest comments are rate-limited per address", codes == [429] * 5, codes)
+
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": False, "allowGuests": True, "providers": []})
+check("members can be turned off", create(alice, parentId=pub, body="회원 댓글").status_code == 403)
+check("admins always comment", create(admin, parentId=pub, body="관리자 댓글").status_code == 201)
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": ["github"]})
 
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}

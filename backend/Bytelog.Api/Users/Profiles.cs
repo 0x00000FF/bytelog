@@ -23,6 +23,9 @@ public sealed class ProfileRow
     public string? Bio { get; init; }
     public Guid? AvatarFileId { get; init; }
     public DateTime CreatedAt { get; init; }
+    public string Kind { get; init; } = "local";
+    public string? Provider { get; init; }
+    public string? ExternalAvatarUrl { get; init; }
 }
 
 public sealed class ProfileRepository(NpgsqlDataSource db)
@@ -31,7 +34,7 @@ public sealed class ProfileRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync();
         return await conn.QuerySingleOrDefaultAsync<ProfileRow>(
-            "SELECT id, username, display_name, bio, avatar_file_id, created_at FROM users WHERE lower(username) = lower(@username)",
+            "SELECT id, username, display_name, bio, avatar_file_id, created_at, kind, provider, external_avatar_url FROM users WHERE lower(username) = lower(@username)",
             new { username });
     }
 
@@ -39,7 +42,7 @@ public sealed class ProfileRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync();
         return await conn.QuerySingleOrDefaultAsync<ProfileRow>(
-            "SELECT id, username, display_name, bio, avatar_file_id, created_at FROM users WHERE id = @id", new { id });
+            "SELECT id, username, display_name, bio, avatar_file_id, created_at, kind, provider, external_avatar_url FROM users WHERE id = @id", new { id });
     }
 
     public async Task UpdateAsync(long id, string? displayName, string? bio, Guid? avatarFileId)
@@ -72,12 +75,15 @@ public static class ProfileEndpoints
         app.MapPut("/api/me/profile", Update).WithTags("Profiles").RequireAuthorization();
     }
 
-    private static ProfileDto ToDto(ProfileRow p) => new(
-        p.Username, string.IsNullOrWhiteSpace(p.DisplayName) ? p.Username : p.DisplayName, p.DisplayName, p.Bio,
-        p.AvatarFileId is { } f ? EntryService.FileUrl(f) : null, p.CreatedAt);
+    private static ProfileDto ToDto(ProfileRow p)
+    {
+        var a = AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId, p.Kind, p.Provider, p.ExternalAvatarUrl);
+        return new(p.Username, a.Name, p.DisplayName, p.Bio, a.AvatarUrl, p.CreatedAt);
+    }
 
+    /// <summary>Guests have no profile page.</summary>
     private static async Task<Results<Ok<ProfileDto>, NotFound>> Get(string username, ProfileRepository repo) =>
-        await repo.GetAsync(username) is { } p ? TypedResults.Ok(ToDto(p)) : TypedResults.NotFound();
+        await repo.GetAsync(username) is { Kind: not "guest" } p ? TypedResults.Ok(ToDto(p)) : TypedResults.NotFound();
 
     private static async Task<Ok<ProfileDto>> Mine(ProfileRepository repo, ClaimsPrincipal user) =>
         TypedResults.Ok(ToDto((await repo.GetAsync(user.Id()!.Value))!));

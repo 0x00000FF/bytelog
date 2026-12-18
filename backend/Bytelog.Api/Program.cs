@@ -35,6 +35,8 @@ builder.Services.AddSingleton<CategoryRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Revisions.RevisionRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Drafts.DraftRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Users.ProfileRepository>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<Bytelog.Api.Settings.SiteSettingsService>();
 builder.Services.AddSingleton<EntryService>();
 builder.Services.AddSingleton<FileStorage>();
 
@@ -65,7 +67,17 @@ builder.Services
         // An API answers with status codes, not redirects to a login page.
         o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
         o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
-    });
+    })
+    // Holds an SNS identity for the few seconds between the provider's callback and our sign-in.
+    .AddCookie(ExternalProviders.SignInScheme, o =>
+    {
+        o.Cookie.Name = "bytelog.external";
+        o.Cookie.HttpOnly = true;
+        o.Cookie.SameSite = SameSiteMode.Lax;
+        o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+        o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+    })
+    .AddExternalProviders(config);
 builder.Services.AddAuthorization();
 
 builder.Services.AddRateLimiter(o =>
@@ -73,6 +85,8 @@ builder.Services.AddRateLimiter(o =>
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     o.AddPolicy("register", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromHours(1) }));
+    o.AddPolicy("guest", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("search", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(
@@ -85,7 +99,8 @@ builder.Services.AddRateLimiter(o =>
 // append to X-Forwarded-For itself, or clients could pick their own address.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
-    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // XForwardedHost keeps OAuth redirect URIs on the public host when the request was proxied.
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
     o.ForwardLimit = config.GetValue("ReverseProxy:ForwardLimit", 1);
     foreach (var ip in config.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
         o.KnownProxies.Add(System.Net.IPAddress.Parse(ip));
@@ -118,6 +133,8 @@ app.UseAuthorization();
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
+app.MapExternalAuthEndpoints();
+Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminGroup(app));
 app.MapEntryEndpoints();
 app.MapCategoryEndpoints();
 app.MapRevisionEndpoints();

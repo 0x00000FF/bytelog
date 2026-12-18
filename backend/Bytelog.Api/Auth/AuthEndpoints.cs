@@ -45,7 +45,7 @@ public static partial class AuthEndpoints
         var me = ToMe(principal);
         if (me is not null && principal.Id() is { } id && await profiles.GetAsync(id) is { } p)
         {
-            var author = Entries.AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId);
+            var author = Entries.AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId, p.Kind, p.Provider, p.ExternalAvatarUrl);
             me = me with { Name = author.Name, AvatarUrl = author.AvatarUrl };
         }
         return TypedResults.Ok(new AuthStateDto(!any, !any || opt.Value.AllowRegistration, me));
@@ -105,6 +105,7 @@ public static partial class AuthEndpoints
         var user = username.Length is > 0 and <= 32 && password.Length <= MaxPasswordLength
             ? await users.FindByUsernameAsync(username)
             : null;
+        if (user is { Kind: not "local" }) user = null;   // SNS and guest accounts have no password
 
         PasswordVerification verdict;
         if (user is null)
@@ -114,7 +115,7 @@ public static partial class AuthEndpoints
         }
         else
         {
-            verdict = hasher.Verify(password, user.PasswordHash);
+            verdict = hasher.Verify(password, user.PasswordHash!);
         }
 
         if (verdict == PasswordVerification.Failed)
@@ -149,13 +150,15 @@ public static partial class AuthEndpoints
             extensions: new Dictionary<string, object?> { ["retryAfterSeconds"] = seconds });
     }
 
-    private static Task SignInAsync(HttpContext ctx, UserRow user)
+    internal static Task SignInAsync(HttpContext ctx, UserRow user)
     {
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Name, user.Username),
+            new(CurrentUser.KindClaim, user.Kind),
         };
+        if (user.Provider is not null) claims.Add(new Claim(CurrentUser.ProviderClaim, user.Provider));
         if (user.IsAdmin) claims.Add(new Claim(ClaimTypes.Role, CurrentUser.AdminRole));
         var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
         return ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),

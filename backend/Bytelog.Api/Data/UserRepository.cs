@@ -7,14 +7,17 @@ public sealed class UserRow
 {
     public long Id { get; init; }
     public string Username { get; init; } = "";
-    public string PasswordHash { get; init; } = "";
+    /// <summary>Null unless Kind is "local".</summary>
+    public string? PasswordHash { get; init; }
+    public string Kind { get; init; } = "local";
+    public string? Provider { get; init; }
     public bool IsAdmin { get; init; }
     public DateTime CreatedAt { get; init; }
 }
 
 public sealed class UserRepository(NpgsqlDataSource db)
 {
-    private const string Columns = "id, username, password_hash, is_admin, created_at";
+    private const string Columns = "id, username, password_hash, kind, provider, is_admin, created_at";
 
     public async Task<UserRow?> FindByUsernameAsync(string username)
     {
@@ -62,6 +65,52 @@ public sealed class UserRepository(NpgsqlDataSource db)
         await tx.CommitAsync();
         return new CreateUserResult(CreateUserStatus.Created, user);
     }
+
+    /// <summary>
+    /// The account for an SNS identity, created on first sign-in. The provider's name and picture seed
+    /// the profile; afterwards only the picture URL follows the provider (the name is the user's).
+    /// </summary>
+    public async Task<UserRow> FindOrCreateExternalAsync(string provider, string providerKey, string? name, string? email, string? avatarUrl)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        var existing = await conn.QuerySingleOrDefaultAsync<UserRow>($"""
+            UPDATE users SET external_avatar_url = @avatarUrl, email = coalesce(@email, email)
+            WHERE kind = 'external' AND provider = @provider AND provider_key = @providerKey
+            RETURNING {Columns}
+            """, new { provider, providerKey, avatarUrl, email });
+        if (existing is not null) return existing;
+
+        for (var attempt = 0; ; attempt++)
+        {
+            var username = $"{provider}_{RandomSuffix()}";
+            try
+            {
+                return await conn.QuerySingleAsync<UserRow>($"""
+                    INSERT INTO users (username, kind, provider, provider_key, display_name, email, external_avatar_url)
+                    VALUES (@username, 'external', @provider, @providerKey, @name, @email, @avatarUrl)
+                    ON CONFLICT (provider, provider_key) WHERE kind = 'external'
+                    DO UPDATE SET external_avatar_url = excluded.external_avatar_url
+                    RETURNING {Columns}
+                    """, new { username, provider, providerKey, name, email, avatarUrl });
+            }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && attempt < 3)
+            {
+                // username collision: try another suffix
+            }
+        }
+    }
+
+    /// <summary>A non-member commenter: one row per comment, never able to sign in.</summary>
+    public async Task<long> CreateGuestAsync(string name, string email)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.ExecuteScalarAsync<long>("""
+            INSERT INTO users (username, kind, display_name, email) VALUES (@username, 'guest', @name, @email) RETURNING id
+            """, new { username = $"guest_{RandomSuffix(12)}", name, email });
+    }
+
+    private static string RandomSuffix(int length = 8) =>
+        System.Security.Cryptography.RandomNumberGenerator.GetString("abcdefghijklmnopqrstuvwxyz0123456789", length);
 
     public async Task UpdatePasswordHashAsync(long id, string passwordHash)
     {

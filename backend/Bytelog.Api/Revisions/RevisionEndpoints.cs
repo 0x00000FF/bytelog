@@ -85,7 +85,7 @@ public static class RevisionEndpoints
 
     /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Restore(
-        string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user)
+        string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user, HttpContext ctx)
     {
         var e = await OwnEntryAsync(id, entries, user);
         if (e is null) return TypedResults.NotFound();
@@ -100,7 +100,7 @@ public static class RevisionEndpoints
                 c.FileIds.ToArray(), refs, protection, out var draft, out var errors))
             return TypedResults.ValidationProblem(errors);
 
-        return await entries.UpdateAsync(e.Id, e.AuthorId, draft) switch
+        return await entries.UpdateAsync(e.Id, e.AuthorId, draft, Http.RequestMeta.From(ctx)) switch
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),
             EntryWriteStatus.NotFound => TypedResults.NotFound(),

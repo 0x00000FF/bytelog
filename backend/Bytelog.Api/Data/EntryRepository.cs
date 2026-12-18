@@ -1,5 +1,6 @@
 using System.Data;
 using Bytelog.Api.Entries;
+using Bytelog.Api.Http;
 using Bytelog.Api.Revisions;
 using Dapper;
 using Npgsql;
@@ -20,6 +21,11 @@ public sealed class EntryRow
     public string AuthorUsername { get; init; } = "";
     public string? AuthorDisplayName { get; init; }
     public Guid? AuthorAvatarFileId { get; init; }
+    public string AuthorKind { get; init; } = "local";
+    public string? AuthorProvider { get; init; }
+    public string? AuthorExternalAvatarUrl { get; init; }
+    /// <summary>The address the entry was created from (text form).</summary>
+    public string? ClientIp { get; init; }
     public string Visibility { get; init; } = "public";
     public string? CategorySlug { get; init; }
     public string? CategoryName { get; init; }
@@ -114,7 +120,9 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 {
     private const string EntryColumns = """
         e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
-        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id, e.visibility,
+        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
+        u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
+        host(e.client_ip) AS client_ip, e.visibility,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.created_at, e.updated_at, e.deleted_at
         """;
@@ -149,7 +157,9 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             """;
         var args = new { offset, limit, excerptLength, tag, category, authorId, authorName };
         var items = await conn.QueryAsync<EntryRow>($"""
-            SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id, e.visibility,
+            SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
+                   u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
+                   host(e.client_ip) AS client_ip, e.visibility,
                    c.slug AS category_slug, c.name AS category_name,
                    e.title, left(e.body, @excerptLength) AS body, e.created_at, e.updated_at,
                    (SELECT count(*) FROM entries c
@@ -318,7 +328,9 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         await using var conn = await db.OpenConnectionAsync();
         var rows = await conn.QueryAsync<EntryRow>($"""
             SELECT e.id, e.public_id, e.parent_id, e.root_id, r.public_id AS root_public_id, r.title AS root_title,
-                   e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id, e.visibility,
+                   e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
+                   u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
+                   host(e.client_ip) AS client_ip, e.visibility,
                    coalesce(c.slug, rc.slug) AS category_slug, coalesce(c.name, rc.name) AS category_name, e.title,
                    substring(e.body FROM greatest(strpos(lower(e.body), lower(@first)) - 80, 1) FOR 260) AS body,
                    e.created_at, e.updated_at
@@ -357,7 +369,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
     // ---- writes -----------------------------------------------------------------------------
 
     public async Task<(EntryWriteStatus Status, string? PublicId)> CreateAsync(
-        long authorId, string? parentPublicId, EntryDraft draft)
+        long authorId, string? parentPublicId, EntryDraft draft, RequestMeta? meta = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
@@ -388,13 +400,15 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         {
             publicId, authorId, parentId, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
             kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
+            clientIp = meta?.Ip,
         };
         // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
         var id = await conn.ExecuteScalarAsync<long>("""
             INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, category_id, title, body,
-                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext)
+                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip)
             SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
-                   @visibility, @categoryId, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext
+                   @visibility, @categoryId, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext,
+                   @clientIp::inet
             FROM (SELECT 1) AS one
             LEFT JOIN entries par ON par.id = @parentId::bigint
             RETURNING id
@@ -402,13 +416,13 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 
         await WritePartsAsync(conn, tx, id, draft, refTargets);
         await InsertRevisionAsync(conn, tx, id, 1, authorId, isSnapshot: true,
-            RevisionCodec.Snapshot(RevisionContent.From(draft)), createdAt: null);
+            RevisionCodec.Snapshot(RevisionContent.From(draft)), createdAt: null, meta);
         await tx.CommitAsync();
         return (EntryWriteStatus.Ok, publicId);
     }
 
     /// <summary>Replaces a live entry's content and parts. Only the author may edit.</summary>
-    public async Task<EntryWriteStatus> UpdateAsync(long id, long authorId, EntryDraft draft)
+    public async Task<EntryWriteStatus> UpdateAsync(long id, long authorId, EntryDraft draft, RequestMeta? meta = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
@@ -464,12 +478,12 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             "SELECT EXISTS (SELECT 1 FROM entry_revisions WHERE entry_id = @id)", new { id }, tx);
         if (!hasHistory)
             await InsertRevisionAsync(conn, tx, id, current.Revision, authorId, isSnapshot: true,
-                RevisionCodec.Snapshot(current.Content), current.UpdatedAt);
+                RevisionCodec.Snapshot(current.Content), current.UpdatedAt, meta: null);
 
         var revision = current.Revision + 1;
         var snapshot = RevisionCodec.NeedsSnapshot(revision, current.Content, next);
         await InsertRevisionAsync(conn, tx, id, revision, authorId, snapshot,
-            snapshot ? RevisionCodec.Snapshot(next) : delta, createdAt: null);
+            snapshot ? RevisionCodec.Snapshot(next) : delta, createdAt: null, meta);
         await tx.CommitAsync();
         return EntryWriteStatus.Ok;
     }
@@ -516,16 +530,22 @@ public sealed class EntryRepository(NpgsqlDataSource db)
     }
 
     private static Task InsertRevisionAsync(NpgsqlConnection conn, IDbTransaction tx, long entryId, int revision,
-        long editorId, bool isSnapshot, System.Text.Json.Nodes.JsonObject data, DateTime? createdAt) =>
-        createdAt is { } at
-            ? conn.ExecuteAsync("""
-                INSERT INTO entry_revisions (entry_id, revision, editor_id, is_snapshot, data, created_at)
-                VALUES (@entryId, @revision, @editorId, @isSnapshot, @data::jsonb, @at)
-                """, new { entryId, revision, editorId, isSnapshot, data = data.ToJsonString(), at = DateTime.SpecifyKind(at, DateTimeKind.Utc) }, tx)
-            : conn.ExecuteAsync("""
-                INSERT INTO entry_revisions (entry_id, revision, editor_id, is_snapshot, data)
-                VALUES (@entryId, @revision, @editorId, @isSnapshot, @data::jsonb)
-                """, new { entryId, revision, editorId, isSnapshot, data = data.ToJsonString() }, tx);
+        long editorId, bool isSnapshot, System.Text.Json.Nodes.JsonObject data, DateTime? createdAt, RequestMeta? meta)
+    {
+        meta ??= RequestMeta.None;
+        var args = new
+        {
+            entryId, revision, editorId, isSnapshot, data = data.ToJsonString(),
+            at = createdAt is { } c ? DateTime.SpecifyKind(c, DateTimeKind.Utc) : DateTime.UtcNow,
+            ip = meta.Ip, ua = meta.UserAgent, lang = meta.AcceptLanguage, referer = meta.Referer, hints = meta.ClientHintsJson,
+        };
+        return conn.ExecuteAsync($"""
+            INSERT INTO entry_revisions (entry_id, revision, editor_id, is_snapshot, data, created_at,
+                                         client_ip, user_agent, accept_language, referer, client_hints)
+            VALUES (@entryId, @revision, @editorId, @isSnapshot, @data::jsonb, {(createdAt is null ? "now()" : "@at")},
+                    @ip::inet, @ua, @lang, @referer, @hints::jsonb)
+            """, args, tx);
+    }
 
     /// <summary>
     /// Soft delete: the row stays as a tombstone so replies keep their place, but its content,

@@ -1,11 +1,26 @@
 namespace Bytelog.Api.Entries;
 
-/// <param name="Name">What to show: the display name, or the username when there is none.</param>
-public sealed record AuthorDto(string Username, string Name, string? AvatarUrl)
+/// <param name="Name">What to show: the display name or username; for guests "이름(192.168.*.*)".</param>
+/// <param name="Kind">"member", "sns" or "guest".</param>
+/// <param name="Provider">For SNS accounts: the provider key, e.g. "github".</param>
+public sealed record AuthorDto(string Username, string Name, string? AvatarUrl, string Kind = "member", string? Provider = null)
 {
-    public static AuthorDto Of(string username, string? displayName, Guid? avatarFileId) =>
-        new(username, string.IsNullOrWhiteSpace(displayName) ? username : displayName,
-            avatarFileId is { } f ? EntryService.FileUrl(f) : null);
+    public static AuthorDto Of(string username, string? displayName, Guid? avatarFileId,
+        string kind = "local", string? provider = null, string? externalAvatarUrl = null, string? clientIp = null)
+    {
+        var name = string.IsNullOrWhiteSpace(displayName) ? username : displayName;
+        var avatar = avatarFileId is { } f ? EntryService.FileUrl(f)
+            : externalAvatarUrl is { } u && u.StartsWith("https://", StringComparison.Ordinal) ? u : null;
+        return kind switch
+        {
+            "guest" => new AuthorDto(username, $"{name}({Http.RequestMeta.Mask(clientIp)})", null, "guest"),
+            "external" => new AuthorDto(username, name, avatar, "sns", provider),
+            _ => new AuthorDto(username, name, avatar),
+        };
+    }
+
+    public static AuthorDto Of(Data.EntryRow e) => Of(e.AuthorUsername, e.AuthorDisplayName, e.AuthorAvatarFileId,
+        e.AuthorKind, e.AuthorProvider, e.AuthorExternalAvatarUrl, e.ClientIp);
 }
 
 public sealed record CategoryRefDto(string Slug, string Name);
