@@ -170,6 +170,42 @@ alice.delete(f"{API}/api/entries/{leaf}")
 check("deleted leaf disappears", leaf not in [x["id"] for x in anon.get(f"{API}/api/entries/{pub}").json()["replies"]])
 check("tags endpoint counts listed roots", any(t["name"] == "csharp" for t in anon.get(f"{API}/api/tags").json()))
 
+# categories ----------------------------------------------------------------------------------
+r = admin.post(f"{API}/api/categories", json={"name": "개발 일지"})
+check("admin creates category (slug derived from name)", r.status_code == 201 and r.json()["slug"] == "개발-일지", r.text)
+r = admin.post(f"{API}/api/categories", json={"name": "여행", "slug": "Travel", "position": -1})
+check("explicit slug is normalized", r.status_code == 201 and r.json()["slug"] == "travel", r.text)
+check("duplicate name rejected", admin.post(f"{API}/api/categories", json={"name": "여행", "slug": "trip"}).status_code == 400)
+check("duplicate slug rejected", admin.post(f"{API}/api/categories", json={"name": "Trip", "slug": "travel"}).status_code == 400)
+check("non-admin cannot create category", alice.post(f"{API}/api/categories", json={"name": "x"}).status_code == 403)
+check("anon cannot create category", requests.post(f"{API}/api/categories", json={"name": "x"}, headers=H).status_code == 401)
+cats = anon.get(f"{API}/api/categories").json()
+check("categories ordered by position then name", [c["slug"] for c in cats] == ["travel", "개발-일지"], cats)
+
+c_pub = create(admin, title="여행 글", body="부산", category="travel").json()["id"]
+c_prot = create(admin, title="보호된 여행 글", visibility="protected", protection=prot_payload, category="travel").json()["id"]
+c_prv = create(admin, title="비공개 여행 글", body="x", visibility="private", category="travel").json()["id"]
+check("entry carries its category", anon.get(f"{API}/api/entries/{c_pub}").json()["entry"]["category"] == {"slug": "travel", "name": "여행"})
+check("protected entry keeps category in the clear", anon.get(f"{API}/api/entries/{c_prot}").json()["entry"]["category"]["slug"] == "travel")
+lst = anon.get(f"{API}/api/entries?category=travel").json()
+check("list filters by category (listed posts only)", {e["id"] for e in lst["items"]} == {c_pub, c_prot}, [e["id"] for e in lst["items"]])
+check("summary carries category", all(e["category"]["slug"] == "travel" for e in lst["items"]))
+check("category count ignores private posts", next(c for c in anon.get(f"{API}/api/categories").json() if c["slug"] == "travel")["postCount"] == 2)
+r = create(alice, parentId=c_pub, body="댓글", category="travel")
+check("reply cannot have a category", r.status_code == 400, r.status_code)
+r = create(admin, title="없는 카테고리", body="x", category="nope")
+check("unknown category -> 422", r.status_code == 422, r.status_code)
+
+r = admin.put(f"{API}/api/categories/travel", json={"name": "여행기", "slug": "trips", "position": -1})
+check("admin renames category", r.status_code == 204, r.text)
+check("posts follow the renamed category", anon.get(f"{API}/api/entries/{c_pub}").json()["entry"]["category"] == {"slug": "trips", "name": "여행기"})
+r = admin.put(f"{API}/api/entries/{c_pub}", json={"title": "여행 글", "body": "부산", "category": "개발-일지"})
+check("edit moves post to another category", r.status_code == 204 and anon.get(f"{API}/api/entries/{c_pub}").json()["entry"]["category"]["slug"] == "개발-일지")
+r = admin.put(f"{API}/api/entries/{c_pub}", json={"title": "여행 글", "body": "부산"})
+check("edit without category clears it", anon.get(f"{API}/api/entries/{c_pub}").json()["entry"]["category"] is None)
+check("admin deletes category", admin.delete(f"{API}/api/categories/trips").status_code == 204)
+check("its posts become uncategorized", anon.get(f"{API}/api/entries/{c_prot}").json()["entry"]["category"] is None)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

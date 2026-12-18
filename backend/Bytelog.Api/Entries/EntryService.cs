@@ -23,12 +23,14 @@ public sealed class EntryService(EntryRepository entries)
     public const string Kdf = "PBKDF2-SHA256";
     public const string Cipher = "AES-256-GCM";
 
-    public async Task<PageDto<EntrySummaryDto>> ListAsync(int page, int pageSize, string? tag, long? onlyAuthorId)
+    public async Task<PageDto<EntrySummaryDto>> ListAsync(
+        int page, int pageSize, string? tag, string? category, long? onlyAuthorId)
     {
-        var (rows, total) = await entries.ListRootsAsync((page - 1) * pageSize, pageSize, ExcerptLength, tag, onlyAuthorId);
+        var (rows, total) = await entries.ListRootsAsync(
+            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId);
         var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
         var items = rows.Select(r => new EntrySummaryDto(
-            r.PublicId, r.Visibility, r.Title ?? "", r.Body, new AuthorDto(r.AuthorUsername),
+            r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "", r.Body, new AuthorDto(r.AuthorUsername),
             parts.Tags[r.Id].Select(t => t.Name).ToList(), r.ReplyCount, r.CreatedAt, r.UpdatedAt)).ToList();
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
     }
@@ -100,7 +102,7 @@ public sealed class EntryService(EntryRepository entries)
         var mine = viewer.UserId == e.AuthorId;
         if (e.IsDeleted)
         {
-            return new EntryDto(e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility,
+            return new EntryDto(e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, null,
                 null, "", null, [], [], [], null, Deleted: true, CanEdit: false, CanDelete: false, e.CreatedAt, e.UpdatedAt);
         }
 
@@ -126,11 +128,14 @@ public sealed class EntryService(EntryRepository entries)
         }).ToList();
 
         return new EntryDto(
-            e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility,
+            e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, CategoryOf(e),
             e.Title, e.Body, new AuthorDto(e.AuthorUsername),
             parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
             Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt);
     }
 
     public static string FileUrl(Guid id) => $"/api/files/{id}";
+
+    private static CategoryRefDto? CategoryOf(EntryRow e) =>
+        e.CategorySlug is null ? null : new CategoryRefDto(e.CategorySlug, e.CategoryName ?? e.CategorySlug);
 }

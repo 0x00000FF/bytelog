@@ -30,6 +30,7 @@ builder.Services.AddSingleton<DatabaseMigrator>();
 builder.Services.AddSingleton<UserRepository>();
 builder.Services.AddSingleton<EntryRepository>();
 builder.Services.AddSingleton<FileRepository>();
+builder.Services.AddSingleton<CategoryRepository>();
 builder.Services.AddSingleton<EntryService>();
 builder.Services.AddSingleton<FileStorage>();
 
@@ -112,6 +113,7 @@ app.UseAuthorization();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
 app.MapEntryEndpoints();
+app.MapCategoryEndpoints();
 app.MapFileEndpoints();
 
 app.Run();

@@ -32,20 +32,22 @@ public static class EntryEndpoints
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> List(
-        EntryService svc, int? page, int? pageSize, string? tag)
+        EntryService svc, int? page, int? pageSize, string? tag, string? category)
     {
         if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
-        string? normTag = null;
+        string? normTag = null, normCategory = null;
         if (!string.IsNullOrWhiteSpace(tag) && !EntryRules.TryNormalizeTag(tag, out normTag!))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["tag"] = ["Invalid tag."] });
-        return TypedResults.Ok(await svc.ListAsync(p, s, normTag, onlyAuthorId: null));
+        if (!string.IsNullOrWhiteSpace(category) && !EntryRules.TryNormalizeSlug(category, out normCategory!))
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["Invalid category."] });
+        return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null));
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> ListMine(
         EntryService svc, ClaimsPrincipal user, int? page, int? pageSize)
     {
         if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
-        return TypedResults.Ok(await svc.ListAsync(p, s, tag: null, onlyAuthorId: user.Id()));
+        return TypedResults.Ok(await svc.ListAsync(p, s, tag: null, category: null, onlyAuthorId: user.Id()));
     }
 
     private static async Task<Results<Ok<ThreadDto>, NotFound>> Get(string id, EntryService svc, ClaimsPrincipal user)
@@ -63,7 +65,7 @@ public static class EntryEndpoints
         if (!isRoot && !PublicId.IsValid(req.ParentId!.Trim()))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["parentId"] = ["Invalid parent id."] });
 
-        if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Title, req.Body, req.Tags, req.FileIds, req.References,
+        if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
                 req.Protection, out var draft, out var errors))
             return TypedResults.ValidationProblem(errors);
 
@@ -81,7 +83,7 @@ public static class EntryEndpoints
         if (existing.AuthorId != user.Id())
             return TypedResults.Problem("Only the author can edit an entry.", statusCode: StatusCodes.Status403Forbidden);
 
-        if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Title, req.Body, req.Tags, req.FileIds,
+        if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds,
                 req.References, req.Protection, out var draft, out var errors))
             return TypedResults.ValidationProblem(errors);
 
@@ -118,6 +120,7 @@ public static class EntryEndpoints
             "Files must be your own uploads, encrypted exactly when the entry is protected.", statusCode: 422),
         EntryWriteStatus.InvalidReferences => TypedResults.Problem(
             "Referenced entries must exist, be visible to you and not be this entry.", statusCode: 422),
+        EntryWriteStatus.InvalidCategory => TypedResults.Problem("That category does not exist.", statusCode: 422),
         _ => TypedResults.Problem(statusCode: 500),
     };
 

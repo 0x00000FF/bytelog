@@ -14,11 +14,12 @@ public sealed record ProtectionInput(int? Iterations, string? Salt, string? Iv, 
 
 /// <summary>Body of POST /api/entries. Without parentId it is a post; with one, a reply. Same shape either way.</summary>
 public sealed record CreateEntryRequest(
-    string? ParentId, string? Visibility, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
+    string? ParentId, string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection);
 
+/// <summary>Replaces the whole entry: a missing category means "uncategorized".</summary>
 public sealed record UpdateEntryRequest(
-    string? Visibility, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
+    string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection);
 
 public sealed record ReferenceDraft(string? EntryId, string? Url, string? Label);
@@ -26,9 +27,10 @@ public sealed record ReferenceDraft(string? EntryId, string? Url, string? Label)
 public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byte[] Ciphertext);
 
 /// <summary>A validated, normalized entry, ready to store.</summary>
+/// <param name="Category">Category slug, or null for none. Only top-level entries have one.</param>
 public sealed record EntryDraft(
-    Visibility Visibility, string? Title, string Body, IReadOnlyList<string> Tags, IReadOnlyList<Guid> FileIds,
-    IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection);
+    Visibility Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
+    IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection);
 
 public static partial class EntryRules
 {
@@ -40,6 +42,7 @@ public static partial class EntryRules
     public const int MaxReferences = 20;
     public const int MaxUrlLength = 2048;
     public const int MaxLabelLength = 200;
+    public const int MaxCategoryNameLength = 50;
 
     // Protected entries. 600k iterations is OWASP's PBKDF2-HMAC-SHA256 recommendation.
     public const int MinKdfIterations = 600_000;
@@ -56,7 +59,7 @@ public static partial class EntryRules
     /// reference — or, when protected, its ciphertext (which holds body, references and file names).
     /// </summary>
     public static bool TryValidate(
-        bool isRoot, string? visibility, string? title, string? body, string[]? tags, Guid[]? fileIds,
+        bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
         EntryReferenceInput[]? references, ProtectionInput? protection,
         out EntryDraft draft, out Dictionary<string, string[]> errors)
     {
@@ -66,6 +69,14 @@ public static partial class EntryRules
         if (!VisibilityNames.TryParse(visibility, out var vis))
             errors["visibility"] = ["Visibility must be one of public, unlisted, protected, private."];
         var isProtected = vis == Visibility.Protected;
+
+        string? categorySlug = null;
+        if (!string.IsNullOrWhiteSpace(category))
+        {
+            if (!isRoot) errors["category"] = ["Only top-level entries (posts) have a category."];
+            else if (!TryNormalizeSlug(category, out var slug)) errors["category"] = ["Invalid category."];
+            else categorySlug = slug;
+        }
 
         var t = PlainText.Normalize(title, singleLine: true);
         if (isRoot && t.Length == 0) errors["title"] = ["Title is required for a top-level entry."];
@@ -141,7 +152,7 @@ public static partial class EntryRules
             errors["body"] = ["An entry needs a body, a file or a reference."];
 
         if (errors.Count > 0) return false;
-        draft = new EntryDraft(vis, t.Length == 0 ? null : t, b, normTags, files, refs, prot);
+        draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot);
         return true;
     }
 
@@ -189,6 +200,15 @@ public static partial class EntryRules
         tag = PlainText.Normalize(raw, singleLine: true).TrimStart('#').Trim().ToLowerInvariant();
         tag = WhitespaceRun().Replace(tag, "-");
         return tag.Length > 0 && PlainText.Length(tag) <= MaxTagLength && TagPattern().IsMatch(tag);
+    }
+
+    /// <summary>Category slugs follow the tag rules: lower-case letters, digits, '-' and '_' (Hangul included).</summary>
+    public static bool TryNormalizeSlug(string? raw, out string slug) => TryNormalizeTag(raw, out slug);
+
+    public static bool TryNormalizeCategoryName(string? raw, out string name)
+    {
+        name = PlainText.Normalize(raw, singleLine: true);
+        return name.Length > 0 && PlainText.Length(name) <= MaxCategoryNameLength;
     }
 
     public static bool TryNormalizeUrl(string raw, out string url)

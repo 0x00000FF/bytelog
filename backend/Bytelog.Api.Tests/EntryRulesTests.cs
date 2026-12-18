@@ -9,9 +9,10 @@ public class EntryRulesTests
 
     private static (bool Ok, EntryDraft Draft, Dictionary<string, string[]> Errors) Validate(
         bool isRoot = true, string? visibility = null, string? title = "제목", string? body = "본문",
-        string[]? tags = null, Guid[]? files = null, EntryReferenceInput[]? refs = null, ProtectionInput? protection = null)
+        string[]? tags = null, Guid[]? files = null, EntryReferenceInput[]? refs = null, ProtectionInput? protection = null,
+        string? category = null)
     {
-        var ok = EntryRules.TryValidate(isRoot, visibility, title, body, tags, files, refs, protection, out var d, out var e);
+        var ok = EntryRules.TryValidate(isRoot, visibility, category, title, body, tags, files, refs, protection, out var d, out var e);
         return (ok, d, e);
     }
 
@@ -120,6 +121,28 @@ public class EntryRulesTests
         Assert.Contains("title", Validate(title: new string('가', EntryRules.MaxTitleLength + 1)).Errors.Keys);
         Assert.Contains("tags", Validate(tags: Enumerable.Range(0, 11).Select(i => $"t{i}").ToArray()).Errors.Keys);
         Assert.Contains("fileIds", Validate(files: Enumerable.Range(0, 11).Select(_ => Guid.NewGuid()).ToArray()).Errors.Keys);
+    }
+
+    [Fact]
+    public void Posts_may_have_a_category_replies_may_not()
+    {
+        Assert.Null(Validate().Draft.Category);
+        Assert.Equal("닷넷-개발", Validate(category: " 닷넷 개발 ").Draft.Category);
+        Assert.Contains("category", Validate(isRoot: false, title: null, category: "dev").Errors.Keys);
+        Assert.Contains("category", Validate(category: "a/b").Errors.Keys);
+    }
+
+    [Fact]
+    public void Protected_posts_keep_their_category_in_the_clear()
+        => Assert.Equal("travel", Validate(visibility: "protected", body: null, protection: ValidProtection, category: "Travel").Draft.Category);
+
+    [Theory]
+    [InlineData("개발 일지", true, "개발 일지")]
+    [InlineData("  ", false, "")]
+    public void Category_names_are_plain_single_line_text(string raw, bool ok, string expected)
+    {
+        Assert.Equal(ok, EntryRules.TryNormalizeCategoryName(raw, out var name));
+        if (ok) Assert.Equal(expected, name);
     }
 
     [Fact]

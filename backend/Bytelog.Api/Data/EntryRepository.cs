@@ -18,6 +18,8 @@ public sealed class EntryRow
     public long AuthorId { get; init; }
     public string AuthorUsername { get; init; } = "";
     public string Visibility { get; init; } = "public";
+    public string? CategorySlug { get; init; }
+    public string? CategoryName { get; init; }
     public string? Title { get; init; }
     public string Body { get; init; } = "";
     public int? KdfIterations { get; init; }
@@ -88,7 +90,7 @@ public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProt
 public sealed record EntryParts(
     ILookup<long, EntryTagRow> Tags, ILookup<long, EntryFileRow> Files, ILookup<long, EntryReferenceRow> References);
 
-public enum EntryWriteStatus { Ok, NotFound, ParentNotFound, ProtectedThread, InvalidFiles, InvalidReferences }
+public enum EntryWriteStatus { Ok, NotFound, ParentNotFound, ProtectedThread, InvalidFiles, InvalidReferences, InvalidCategory }
 
 /// <summary>
 /// Data access for entries. Top-level posts and replies share one table and one code path;
@@ -99,7 +101,8 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 {
     private const string EntryColumns = """
         e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
-        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, e.visibility, e.title, e.body,
+        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, e.visibility,
+        c.slug AS category_slug, c.name AS category_name, e.title, e.body,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.created_at, e.updated_at, e.deleted_at
         """;
 
@@ -107,6 +110,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         JOIN users u ON u.id = e.author_id
         LEFT JOIN entries p ON p.id = e.parent_id
         LEFT JOIN entries r ON r.id = e.root_id
+        LEFT JOIN categories c ON c.id = e.category_id
         """;
 
     // ---- reads ------------------------------------------------------------------------------
@@ -117,7 +121,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
     /// With it: that author's own entries of every visibility.
     /// </summary>
     public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListRootsAsync(
-        int offset, int limit, int excerptLength, string? tag, long? authorId)
+        int offset, int limit, int excerptLength, string? tag, string? category, long? authorId)
     {
         await using var conn = await db.OpenConnectionAsync();
         const string filter = """
@@ -127,15 +131,18 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             AND (@tag::text IS NULL OR EXISTS (
                 SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
                 WHERE et.entry_id = e.id AND t.name = @tag::text))
+            AND (@category::text IS NULL OR e.category_id = (SELECT id FROM categories WHERE slug = @category::text))
             """;
-        var args = new { offset, limit, excerptLength, tag, authorId };
+        var args = new { offset, limit, excerptLength, tag, category, authorId };
         var items = await conn.QueryAsync<EntryRow>($"""
             SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, e.visibility,
+                   c.slug AS category_slug, c.name AS category_name,
                    e.title, left(e.body, @excerptLength) AS body, e.created_at, e.updated_at,
                    (SELECT count(*) FROM entries c
                     WHERE c.root_id = e.id AND c.deleted_at IS NULL AND c.visibility IN ('public', 'protected')) AS reply_count
             FROM entries e
             JOIN users u ON u.id = e.author_id
+            LEFT JOIN categories c ON c.id = e.category_id
             WHERE {filter}
             ORDER BY e.created_at DESC, e.id DESC
             OFFSET @offset LIMIT @limit
@@ -312,20 +319,22 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 
         var (check, refTargets) = await CheckLinksAsync(conn, tx, authorId, draft, selfId: null);
         if (check != EntryWriteStatus.Ok) return (check, null);
+        var (categoryOk, categoryId) = await ResolveCategoryAsync(conn, tx, draft.Category);
+        if (!categoryOk) return (EntryWriteStatus.InvalidCategory, null);
 
         var publicId = PublicId.New();
         var p = draft.Protection;
         var args = new
         {
-            publicId, authorId, parentId, visibility = draft.Visibility.ToDb(), draft.Title, draft.Body,
+            publicId, authorId, parentId, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
             kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
         };
         // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
         var id = await conn.ExecuteScalarAsync<long>("""
-            INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, title, body,
+            INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, category_id, title, body,
                                  kdf_iterations, kdf_salt, cipher_iv, ciphertext)
             SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
-                   @visibility, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext
+                   @visibility, @categoryId, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext
             FROM (SELECT 1) AS one
             LEFT JOIN entries par ON par.id = @parentId::bigint
             RETURNING id
@@ -358,16 +367,19 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         if (parentInProtected && draft.Visibility is not (Visibility.Protected or Visibility.Private))
             return EntryWriteStatus.ProtectedThread;
 
+        var (categoryOk, categoryId) = await ResolveCategoryAsync(conn, tx, draft.Category);
+        if (!categoryOk) return EntryWriteStatus.InvalidCategory;
+
         var p = draft.Protection;
         var n = await conn.ExecuteAsync("""
             UPDATE entries
-            SET visibility = @visibility, title = @Title, body = @Body,
+            SET visibility = @visibility, category_id = @categoryId, title = @Title, body = @Body,
                 kdf_iterations = @kdfIterations, kdf_salt = @kdfSalt, cipher_iv = @cipherIv, ciphertext = @ciphertext,
                 updated_at = now()
             WHERE id = @id AND author_id = @authorId AND deleted_at IS NULL
             """, new
             {
-                id, authorId, visibility = draft.Visibility.ToDb(), draft.Title, draft.Body,
+                id, authorId, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
                 kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
             }, tx);
         if (n != 1) return EntryWriteStatus.NotFound;
@@ -392,7 +404,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         var n = await conn.ExecuteAsync("""
             UPDATE entries
             SET title = CASE WHEN parent_id IS NULL THEN '' ELSE NULL END,
-                body = '', kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
+                body = '', category_id = NULL, kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
                 deleted_at = now(), updated_at = now()
             WHERE id = @id AND deleted_at IS NULL
             """, new { id }, tx);
@@ -438,6 +450,15 @@ public sealed class EntryRepository(NpgsqlDataSource db)
                 return (EntryWriteStatus.InvalidReferences, targets);
         }
         return (EntryWriteStatus.Ok, targets);
+    }
+
+    /// <summary>Category slug → id. (true, null) for no category; (false, _) for an unknown slug.</summary>
+    private static async Task<(bool Ok, long? Id)> ResolveCategoryAsync(NpgsqlConnection conn, IDbTransaction tx, string? slug)
+    {
+        if (slug is null) return (true, null);
+        var id = await conn.ExecuteScalarAsync<long?>(
+            "SELECT id FROM categories WHERE slug = @slug FOR SHARE", new { slug }, tx);
+        return (id is not null, id);
     }
 
     private static Task DeletePartsAsync(NpgsqlConnection conn, IDbTransaction tx, long id) =>

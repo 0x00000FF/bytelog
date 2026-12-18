@@ -2,6 +2,11 @@ namespace Bytelog.Api.Entries;
 
 public sealed record AuthorDto(string Username);
 
+public sealed record CategoryRefDto(string Slug, string Name);
+
+/// <param name="PostCount">Listed posts (public or protected) in the category.</param>
+public sealed record CategoryDto(string Slug, string Name, int Position, long PostCount);
+
 public sealed record FileDto(Guid Id, string Name, string ContentType, long Size, bool Encrypted, string Url);
 
 /// <param name="Kind">"entry" or "url".</param>
@@ -13,14 +18,14 @@ public sealed record ReferenceDto(
 public sealed record ProtectionDto(string Kdf, string Cipher, int Iterations, string Salt, string Iv, string Ciphertext);
 
 public sealed record EntryDto(
-    string Id, string? ParentId, string? RootId, int Depth, string Visibility,
+    string Id, string? ParentId, string? RootId, int Depth, string Visibility, CategoryRefDto? Category,
     string? Title, string Body, AuthorDto? Author,
     IReadOnlyList<string> Tags, IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References,
     ProtectionDto? Protection, bool Deleted, bool CanEdit, bool CanDelete,
     DateTime CreatedAt, DateTime UpdatedAt);
 
 public sealed record EntrySummaryDto(
-    string Id, string Visibility, string Title, string Excerpt, AuthorDto Author,
+    string Id, string Visibility, CategoryRefDto? Category, string Title, string Excerpt, AuthorDto Author,
     IReadOnlyList<string> Tags, long ReplyCount, DateTime CreatedAt, DateTime UpdatedAt);
 
 public sealed record BacklinkDto(string Id, string? RootId, string? Title);
