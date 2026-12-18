@@ -291,3 +291,14 @@ ins { color: var(--added); text-decoration: none; }
 .diff-del .diff-mark { color: var(--danger); }
 .diff-del { background: color-mix(in srgb, var(--danger) 10%, transparent); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--danger) 50%, transparent); }
 .history-refs { font-size: 0.9rem; padding-left: 1.25rem; }
+
+/* ---- drafts ---------------------------------------------------------------------------------- */
+
+.draft-offer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.5rem 0.75rem; border: 1px dashed var(--accent); border-radius: var(--radius); font-size: 0.88rem; }
+.draft-offer-actions { display: inline-flex; gap: 0.9rem; }
+.draft-status { margin-right: auto; align-self: center; font-size: 0.82rem; }
+.composer .actions { align-items: center; flex-wrap: wrap; }
+.drafts { margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+.drafts ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.drafts li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.drafts time { font-size: 0.82rem; }

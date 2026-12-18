@@ -16,6 +16,7 @@ export const KDF_ITERATIONS = 600_000;
 const SALT_BYTES = 16;
 const IV_BYTES = 12;
 const ENTRY_AAD = new TextEncoder().encode("bytelog:entry:v1");
+const DRAFT_AAD = new TextEncoder().encode("bytelog:draft:v1");
 const FILE_AAD = new TextEncoder().encode("bytelog:file:v1");
 
 export interface EncryptedFileRef {
@@ -88,31 +89,41 @@ export async function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuf
 
 // ---- entry payload -----------------------------------------------------------------------------
 
-/** Encrypts a payload under a password with a fresh salt and IV. */
-export async function sealPayload(password: string, payload: EntryPayload): Promise<Sealed> {
+async function sealJson(password: string, value: unknown, aad: Uint8Array<ArrayBuffer>): Promise<Sealed> {
   const salt = random(SALT_BYTES);
   const iv = random(IV_BYTES);
   const key = await deriveEntryKey(password, salt, KDF_ITERATIONS);
-  const plaintext = new TextEncoder().encode(JSON.stringify(payload));
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: ENTRY_AAD }, key, plaintext);
+  const plaintext = new TextEncoder().encode(JSON.stringify(value));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, plaintext);
   return { iterations: KDF_ITERATIONS, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(ciphertext) };
 }
 
-/** Decrypts a protected entry. Throws WrongPasswordError when the GCM tag does not verify. */
-export async function openPayload(password: string, sealed: Sealed): Promise<EntryPayload> {
+async function openJson(password: string, sealed: Sealed, aad: Uint8Array<ArrayBuffer>): Promise<unknown> {
   const key = await deriveEntryKey(password, fromBase64(sealed.salt), sealed.iterations);
   let plaintext: ArrayBuffer;
   try {
     plaintext = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: fromBase64(sealed.iv), additionalData: ENTRY_AAD },
+      { name: "AES-GCM", iv: fromBase64(sealed.iv), additionalData: aad },
       key,
       fromBase64(sealed.ciphertext),
     );
   } catch {
     throw new WrongPasswordError();
   }
-  return sanitizePayload(JSON.parse(new TextDecoder().decode(plaintext)));
+  return JSON.parse(new TextDecoder().decode(plaintext));
 }
+
+/** Encrypts a payload under a password with a fresh salt and IV. */
+export const sealPayload = (password: string, payload: EntryPayload) => sealJson(password, payload, ENTRY_AAD);
+
+/** Decrypts a protected entry. Throws WrongPasswordError when the GCM tag does not verify. */
+export async function openPayload(password: string, sealed: Sealed): Promise<EntryPayload> {
+  return sanitizePayload(await openJson(password, sealed, ENTRY_AAD));
+}
+
+/** Drafts of protected entries are sealed the same way, under their own AAD. */
+export const sealDraft = (password: string, state: unknown) => sealJson(password, state, DRAFT_AAD);
+export const openDraft = (password: string, sealed: Sealed) => openJson(password, sealed, DRAFT_AAD);
 
 /**
  * The server cannot validate what it cannot read, so the browser does: anyone who knows the

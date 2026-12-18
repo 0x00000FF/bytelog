@@ -110,7 +110,7 @@ check("edit keeps both citations", (await page.locator(".ref-card").count()) ===
 const originalBody = await page.inputValue(".body-input");
 await page.fill(".body-input", originalBody.replace("줄바꿈이 그대로 보여야 합니다.", "줄바꿈이 바뀌었습니다.") + "\n추가된 줄");
 await page.fill(".title-input", "평문 테스트 (고침)");
-await page.click('button:has-text("저장")');
+await page.click('.composer button[type="submit"]');
 await page.waitForURL(publicUrl);
 await page.click('.entry-page a:has-text("기록")');
 await page.waitForSelector(".revision-list li >> nth=1");
@@ -186,7 +186,7 @@ await page.click('.unlock button[type="submit"]');
 await page.waitForSelector(".body-input", { timeout: 15000 });
 check("edit form prefilled from decrypted payload", (await page.inputValue(".body-input")).includes("서버는 평문을 모릅니다"));
 await page.fill(".body-input", "수정된 비밀 내용");
-await page.click('button:has-text("저장")');
+await page.click('.composer button[type="submit"]');
 await page.waitForURL(protectedUrl, { timeout: 30000 });
 await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
 await page.click('.unlock button[type="submit"]');
@@ -194,6 +194,57 @@ await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
 check("edited content decrypts", (await page.locator(".entry-page .body-text").innerText()) === "수정된 비밀 내용");
 await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
 check("attachment survives re-encryption (per-file key)", true);
+
+// drafts: autosave, resume from "내 글", publish removes the draft
+const draftsOf = async () => (await (await page.request.get(`${WEB}/api/drafts`)).json());
+await page.goto(`${WEB}/write`);
+await page.fill(".title-input", "임시저장 테스트");
+await page.fill(".body-input", "아직 쓰는 중인 글");
+await page.waitForSelector(".draft-status", { timeout: 15000 });
+let drafts = await draftsOf();
+const autosaved = drafts.find((d) => d.title === "임시저장 테스트");
+check("composer autosaves a draft", !!autosaved && autosaved.target === "new" && !autosaved.sealed);
+await page.goto(`${WEB}/me`);
+await page.click('.drafts a:has-text("임시저장 테스트")');
+await page.waitForURL(/\/write\?draft=/);
+await page.waitForFunction(() => document.querySelector(".body-input")?.value === "아직 쓰는 중인 글");
+check("draft resumes from 내 글", (await page.inputValue(".title-input")) === "임시저장 테스트");
+await page.click('button:has-text("발행")');
+await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
+check("publishing removes the draft", !(await draftsOf()).some((d) => d.id === autosaved?.id));
+
+// protected draft: sealed in the browser, reopened with the password
+await page.goto(`${WEB}/write`);
+await page.fill(".title-input", "보호 임시저장");
+await page.click('label:has-text("보호됨")');
+await page.fill(".body-input", "봉인될 초안 본문");
+await page.fill('.password-box input[placeholder="비밀번호"]', "초안비밀번호99");
+await page.fill('.password-box input[placeholder="비밀번호 확인"]', "초안비밀번호99");
+await page.click('button:has-text("임시저장")');
+await page.waitForSelector(".draft-status");
+const sealedDraft = (await draftsOf()).find((d) => d.title === "보호 임시저장");
+const sealedBody = await (await page.request.get(`${WEB}/api/drafts/${sealedDraft?.id}`)).text();
+check("protected draft is sealed (no plaintext on the server)", !!sealedDraft?.sealed && !sealedBody.includes("봉인될 초안"));
+await page.goto(`${WEB}/write?draft=${sealedDraft?.id}`);
+await page.fill('.composer.unlock input[type="password"]', "초안비밀번호99");
+await page.click('.composer.unlock button[type="submit"]');
+await page.waitForSelector(".body-input");
+check("sealed draft opens with its password", (await page.inputValue(".body-input")) === "봉인될 초안 본문");
+await page.request.delete(`${WEB}/api/drafts/${sealedDraft?.id}`, { headers: { "X-Bytelog-Request": "1" } });
+
+// reply draft: offered again when the thread is reopened
+await page.goto(publicUrl);
+await page.locator(".replies > .composer .body-input").fill("나중에 마저 쓸 댓글");
+await page.waitForSelector(".replies > .composer .draft-status", { timeout: 15000 });
+await page.goto(`${WEB}/`);
+await page.goto(publicUrl);
+await page.waitForSelector(".draft-offer");
+await page.click('.draft-offer button:has-text("불러오기")');
+await page.waitForFunction(() => document.querySelector(".replies > .composer .body-input")?.value === "나중에 마저 쓸 댓글");
+check("reply draft is offered and restored", true);
+await page.click('.draft-offer button:has-text("버리기")').catch(() => {});
+for (const d of (await draftsOf()).filter((d) => d.target.startsWith("reply:")))
+  await page.request.delete(`${WEB}/api/drafts/${d.id}`, { headers: { "X-Bytelog-Request": "1" } });
 
 // private post: visible to author, hidden from list
 await page.click('a:has-text("글쓰기")');

@@ -5,19 +5,21 @@ import { NewPost } from "./NewPost";
 
 export const metadata = { title: "글쓰기", robots: { index: false } };
 
-async function Write() {
+async function Write({ searchParams }: { searchParams: PageProps<"/write">["searchParams"] }) {
   const { user } = await getAuthState();
   if (!user) redirect("/login?next=/write");
   if (!user.isAdmin) redirect("/");
-  return <NewPost />;
+  const draft = (await searchParams).draft;
+  const draftId = typeof draft === "string" && /^[0-9a-f-]{36}$/i.test(draft) ? draft : undefined;
+  return <NewPost draftId={draftId} />;
 }
 
-export default function Page() {
+export default function Page({ searchParams }: PageProps<"/write">) {
   return (
     <>
       <h1 className="page-title">새 글</h1>
       <Suspense fallback={<p className="muted">불러오는 중…</p>}>
-        <Write />
+        <Write searchParams={searchParams} />
       </Suspense>
     </>
   );

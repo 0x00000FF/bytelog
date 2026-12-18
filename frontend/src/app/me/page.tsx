@@ -3,7 +3,9 @@ import { Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
+import type { DraftSummary } from "@/lib/drafts";
 import type { EntrySummary, Page } from "@/lib/types";
+import { DraftList } from "./DraftList";
 
 export const metadata = { title: "내 글", robots: { index: false } };
 
@@ -12,8 +14,16 @@ async function Mine({ searchParams }: { searchParams: PageProps<"/me">["searchPa
   if (!user) redirect("/login?next=/me");
   const sp = await searchParams;
   const page = typeof sp.page === "string" ? sp.page : "1";
-  const data = await apiGet<Page<EntrySummary>>(`/api/entries/mine?page=${encodeURIComponent(page)}`);
-  return data && <EntryList page={data} basePath="/me" showAllBadges />;
+  const [data, drafts] = await Promise.all([
+    apiGet<Page<EntrySummary>>(`/api/entries/mine?page=${encodeURIComponent(page)}`),
+    apiGet<DraftSummary[]>("/api/drafts"),
+  ]);
+  return (
+    <>
+      {drafts && drafts.length > 0 && <DraftList drafts={drafts} />}
+      {data && <EntryList page={data} basePath="/me" showAllBadges />}
+    </>
+  );
 }
 
 export default function Page({ searchParams }: PageProps<"/me">) {
