@@ -3,20 +3,32 @@ using Bytelog.Api.Text;
 
 namespace Bytelog.Api.Entries;
 
-public sealed record EntryReferenceInput(long? EntryId, string? Url, string? Label);
+/// <summary>A reference: another entry (by public id) or an external URL.</summary>
+public sealed record EntryReferenceInput(string? EntryId, string? Url, string? Label);
+
+/// <summary>
+/// Client-side encryption result for a protected entry. All binary values are base64.
+/// Key = PBKDF2-HMAC-SHA256(password, salt, iterations, 256 bit); cipher = AES-256-GCM with a 96-bit IV.
+/// </summary>
+public sealed record ProtectionInput(int? Iterations, string? Salt, string? Iv, string? Ciphertext);
 
 /// <summary>Body of POST /api/entries. Without parentId it is a post; with one, a reply. Same shape either way.</summary>
 public sealed record CreateEntryRequest(
-    long? ParentId, string? Title, string? Body, string[]? Tags, Guid[]? FileIds, EntryReferenceInput[]? References);
+    string? ParentId, string? Visibility, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
+    EntryReferenceInput[]? References, ProtectionInput? Protection);
 
 public sealed record UpdateEntryRequest(
-    string? Title, string? Body, string[]? Tags, Guid[]? FileIds, EntryReferenceInput[]? References);
+    string? Visibility, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
+    EntryReferenceInput[]? References, ProtectionInput? Protection);
 
-public sealed record ReferenceDraft(long? EntryId, string? Url, string? Label);
+public sealed record ReferenceDraft(string? EntryId, string? Url, string? Label);
+
+public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byte[] Ciphertext);
 
 /// <summary>A validated, normalized entry, ready to store.</summary>
 public sealed record EntryDraft(
-    string? Title, string Body, IReadOnlyList<string> Tags, IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References);
+    Visibility Visibility, string? Title, string Body, IReadOnlyList<string> Tags, IReadOnlyList<Guid> FileIds,
+    IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection);
 
 public static partial class EntryRules
 {
@@ -29,23 +41,41 @@ public static partial class EntryRules
     public const int MaxUrlLength = 2048;
     public const int MaxLabelLength = 200;
 
+    // Protected entries. 600k iterations is OWASP's PBKDF2-HMAC-SHA256 recommendation.
+    public const int MinKdfIterations = 600_000;
+    public const int MaxKdfIterations = 10_000_000;
+    public const int MinSaltBytes = 16;
+    public const int MaxSaltBytes = 64;
+    public const int IvBytes = 12;
+    public const int GcmTagBytes = 16;
+    public const int MaxCiphertextBytes = 2 * 1024 * 1024;
+
     /// <summary>
-    /// Validates and normalizes one entry. Top-level entries need a title; every entry needs some
-    /// content (body, a file or a reference).
+    /// Validates and normalizes one entry, whether it is a post or a reply.
+    /// Top-level entries need a title. Every entry needs some content: a body, a file or a
+    /// reference — or, when protected, its ciphertext (which holds body, references and file names).
     /// </summary>
     public static bool TryValidate(
-        bool isRoot, string? title, string? body, string[]? tags, Guid[]? fileIds, EntryReferenceInput[]? references,
+        bool isRoot, string? visibility, string? title, string? body, string[]? tags, Guid[]? fileIds,
+        EntryReferenceInput[]? references, ProtectionInput? protection,
         out EntryDraft draft, out Dictionary<string, string[]> errors)
     {
         errors = [];
         draft = null!;
 
+        if (!VisibilityNames.TryParse(visibility, out var vis))
+            errors["visibility"] = ["Visibility must be one of public, unlisted, protected, private."];
+        var isProtected = vis == Visibility.Protected;
+
         var t = PlainText.Normalize(title, singleLine: true);
         if (isRoot && t.Length == 0) errors["title"] = ["Title is required for a top-level entry."];
         else if (PlainText.Length(t) > MaxTitleLength) errors["title"] = [$"Title must be at most {MaxTitleLength} characters."];
+        else if (isProtected && !isRoot && t.Length > 0)
+            errors["title"] = ["A protected reply keeps its title inside the ciphertext."];
 
         var b = PlainText.Normalize(body);
         if (PlainText.Length(b) > MaxBodyLength) errors["body"] = [$"Body must be at most {MaxBodyLength} characters."];
+        if (isProtected && b.Length > 0) errors["body"] = ["A protected entry keeps its body inside the ciphertext."];
 
         var normTags = new List<string>();
         foreach (var raw in tags ?? [])
@@ -65,35 +95,92 @@ public static partial class EntryRules
 
         var refs = new List<ReferenceDraft>();
         var refList = references ?? [];
-        if (refList.Length > MaxReferences) errors["references"] = [$"At most {MaxReferences} references."];
-        for (var i = 0; i < refList.Length && i < MaxReferences; i++)
+        if (isProtected && refList.Length > 0)
+            errors["references"] = ["A protected entry keeps its references inside the ciphertext."];
+        else if (refList.Length > MaxReferences)
+            errors["references"] = [$"At most {MaxReferences} references."];
+        else
         {
-            var r = refList[i];
-            var key = $"references[{i}]";
-            var label = PlainText.Normalize(r.Label, singleLine: true);
-            if (PlainText.Length(label) > MaxLabelLength) { errors[key] = [$"Label must be at most {MaxLabelLength} characters."]; continue; }
-            var labelOrNull = label.Length == 0 ? null : label;
-
-            var hasUrl = !string.IsNullOrWhiteSpace(r.Url);
-            if (r.EntryId is not null == hasUrl) { errors[key] = ["Give exactly one of entryId or url."]; continue; }
-
-            if (r.EntryId is { } id)
+            for (var i = 0; i < refList.Length; i++)
             {
-                if (id <= 0) { errors[key] = ["Invalid entry id."]; continue; }
-                if (!refs.Any(x => x.EntryId == id)) refs.Add(new ReferenceDraft(id, null, labelOrNull));
-            }
-            else
-            {
-                if (!TryNormalizeUrl(r.Url!, out var url)) { errors[key] = ["URL must be an absolute http(s) URL."]; continue; }
-                if (!refs.Any(x => x.Url == url)) refs.Add(new ReferenceDraft(null, url, labelOrNull));
+                var r = refList[i];
+                var key = $"references[{i}]";
+                var label = PlainText.Normalize(r.Label, singleLine: true);
+                if (PlainText.Length(label) > MaxLabelLength) { errors[key] = [$"Label must be at most {MaxLabelLength} characters."]; continue; }
+                var labelOrNull = label.Length == 0 ? null : label;
+
+                var hasEntry = !string.IsNullOrWhiteSpace(r.EntryId);
+                var hasUrl = !string.IsNullOrWhiteSpace(r.Url);
+                if (hasEntry == hasUrl) { errors[key] = ["Give exactly one of entryId or url."]; continue; }
+
+                if (hasEntry)
+                {
+                    var id = r.EntryId!.Trim();
+                    if (!PublicId.IsValid(id)) { errors[key] = ["Invalid entry id."]; continue; }
+                    if (!refs.Any(x => x.EntryId == id)) refs.Add(new ReferenceDraft(id, null, labelOrNull));
+                }
+                else
+                {
+                    if (!TryNormalizeUrl(r.Url!, out var url)) { errors[key] = ["URL must be an absolute http(s) URL."]; continue; }
+                    if (!refs.Any(x => x.Url == url)) refs.Add(new ReferenceDraft(null, url, labelOrNull));
+                }
             }
         }
 
-        if (b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
+        ProtectionDraft? prot = null;
+        if (isProtected)
+        {
+            if (!TryValidateProtection(protection, out prot, out var protError)) errors["protection"] = [protError];
+        }
+        else if (protection is not null)
+        {
+            errors["protection"] = ["Only protected entries carry encryption parameters."];
+        }
+
+        if (!isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
             errors["body"] = ["An entry needs a body, a file or a reference."];
 
         if (errors.Count > 0) return false;
-        draft = new EntryDraft(t.Length == 0 ? null : t, b, normTags, files, refs);
+        draft = new EntryDraft(vis, t.Length == 0 ? null : t, b, normTags, files, refs, prot);
+        return true;
+    }
+
+    private static bool TryValidateProtection(ProtectionInput? p, out ProtectionDraft? draft, out string error)
+    {
+        draft = null;
+        error = "";
+        if (p is null) { error = "A protected entry needs encryption parameters."; return false; }
+        if (p.Iterations is not { } iter || iter < MinKdfIterations || iter > MaxKdfIterations)
+        {
+            error = $"iterations must be between {MinKdfIterations} and {MaxKdfIterations}.";
+            return false;
+        }
+        if (!TryBase64(p.Salt, out var salt) || salt.Length is < MinSaltBytes or > MaxSaltBytes)
+        {
+            error = $"salt must be {MinSaltBytes}-{MaxSaltBytes} bytes of base64.";
+            return false;
+        }
+        if (!TryBase64(p.Iv, out var iv) || iv.Length != IvBytes)
+        {
+            error = $"iv must be {IvBytes} bytes of base64.";
+            return false;
+        }
+        if (!TryBase64(p.Ciphertext, out var ct) || ct.Length <= GcmTagBytes || ct.Length > MaxCiphertextBytes)
+        {
+            error = $"ciphertext must be base64, longer than the GCM tag and at most {MaxCiphertextBytes} bytes.";
+            return false;
+        }
+        draft = new ProtectionDraft(iter, salt, iv, ct);
+        return true;
+    }
+
+    private static bool TryBase64(string? s, out byte[] bytes)
+    {
+        bytes = [];
+        if (string.IsNullOrEmpty(s)) return false;
+        var buf = new byte[s.Length * 3 / 4 + 3];
+        if (!Convert.TryFromBase64String(s, buf, out var n)) return false;
+        bytes = buf[..n];
         return true;
     }
 
