@@ -157,12 +157,14 @@ public sealed class EntryService(EntryRepository entries)
 
         var refs = parts.References[e.Id].Select(r =>
         {
-            if (r.Url is not null) return new ReferenceDto("url", r.Url, r.Label, null, null, null, false, false);
+            if (r.Kind != ReferenceKinds.Entry)
+                return new ReferenceDto(r.Kind, Authors: r.Authors, Title: r.Title, Date: r.Published, Publisher: r.Publisher,
+                    Volume: r.Volume, Issue: r.Issue, PageStart: r.PageStart, PageEnd: r.PageEnd, Doi: r.Doi, Url: r.Url);
             var visible = r.TargetId is { } tid && !targetAccess.GetValueOrDefault(tid, ChainAccess.Missing).PrivateBlocked;
             return visible && !r.TargetDeleted
-                ? new ReferenceDto("entry", null, r.Label, r.TargetPublicId, r.TargetRootPublicId,
-                    r.TargetTitle ?? r.TargetRootTitle, Unavailable: false, Deleted: false)
-                : new ReferenceDto("entry", null, r.Label, null, null, null, Unavailable: true, Deleted: r.TargetDeleted);
+                ? new ReferenceDto(ReferenceKinds.Entry, r.TargetPublicId, r.TargetRootPublicId, r.Label,
+                    Title: r.TargetTitle ?? r.TargetRootTitle)
+                : new ReferenceDto(ReferenceKinds.Entry, Label: r.Label, Unavailable: true, Deleted: r.TargetDeleted);
         }).ToList();
 
         return new EntryDto(

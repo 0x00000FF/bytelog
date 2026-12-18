@@ -8,7 +8,7 @@ import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
 import type { Entry, Me, Thread } from "@/lib/types";
 import { Composer } from "./Composer";
 import { TagList } from "./EntryList";
-import { Files, PayloadReferences, PlainText, References } from "./EntryParts";
+import { Files, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { Icon, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
@@ -165,7 +165,7 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
                 {!isRoot && header(p.title)}
                 <PlainText text={p.body} />
                 <EncryptedFiles files={p.files} />
-                <PayloadReferences refs={p.references} />
+                <References refs={p.references} />
               </>
             )}
           </ProtectedContent>

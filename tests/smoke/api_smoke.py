@@ -33,7 +33,9 @@ def create(s, **kw):
     return r
 
 pub = create(admin, title="공개 글", body="<b>평문</b>\r\n둘째 줄", tags=["#CSharp", "닷넷"],
-             references=[{"url": "https://learn.microsoft.com/aspnet", "label": "문서"}]).json()["id"]
+             references=[{"kind": "web", "authors": "Microsoft", "title": "ASP.NET Core 문서", "url": "https://learn.microsoft.com/aspnet"},
+                         {"authors": "홍길동, 김철수", "date": "2024-03", "title": "한국어 형태소 분석", "publisher": "정보과학회논문지",
+                          "volume": "51", "issue": "3", "pageStart": "245", "pageEnd": "260", "doi": "doi:10.5626/JOK.2024.51.3.245"}]).json()["id"]
 unl = create(admin, title="링크공개 글", body="링크로만", visibility="unlisted").json()["id"]
 prv = create(admin, title="비공개 글", body="나만", visibility="private").json()["id"]
 prot_payload = {"iterations": 600000, "salt": base64.b64encode(os.urandom(16)).decode(),
@@ -66,7 +68,13 @@ t = anon.get(f"{API}/api/entries/{pub}").json()
 e = t["entry"]
 check("plain text normalized, markup kept as text", e["body"] == "<b>평문</b>\n둘째 줄", repr(e["body"]))
 check("tags normalized", e["tags"] == ["csharp", "닷넷"], e["tags"])
-check("url reference kept", e["references"][0]["url"] == "https://learn.microsoft.com/aspnet")
+web, paper = e["references"]
+check("web citation kept", web["kind"] == "web" and web["url"] == "https://learn.microsoft.com/aspnet"
+      and web["authors"] == "Microsoft" and web["title"] == "ASP.NET Core 문서", web)
+check("publication citation kept, DOI normalized", paper["kind"] == "publication" and paper["doi"] == "10.5626/JOK.2024.51.3.245"
+      and (paper["date"], paper["volume"], paper["issue"], paper["pageStart"], paper["pageEnd"]) == ("2024-03", "51", "3", "245", "260"), paper)
+r = create(admin, title="잘못된 인용", body="x", references=[{"kind": "publication", "title": "저자 없음"}])
+check("publication without authors -> 400", r.status_code == 400, r.status_code)
 check("anon cannot edit", e["canEdit"] is False and e["canDelete"] is False)
 
 pt = anon.get(f"{API}/api/entries/{prot}").json()

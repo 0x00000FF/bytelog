@@ -9,10 +9,16 @@ public sealed record CategoryDto(string Slug, string Name, int Position, long Po
 
 public sealed record FileDto(Guid Id, string Name, string ContentType, long Size, bool Encrypted, string Url);
 
-/// <param name="Kind">"entry" or "url".</param>
-/// <param name="Unavailable">The referenced entry exists but the viewer may not see it (or it is gone).</param>
+/// <summary>
+/// A reference. Kind "entry": EntryId/RootId/Title of the referenced entry, Label. Kind "web": Authors, Title, Url.
+/// Kind "publication": Authors, Date, Title, Publisher, Volume, Issue, PageStart, PageEnd, Doi or Url.
+/// </summary>
+/// <param name="Unavailable">A referenced entry the viewer may not see (or that is gone).</param>
 public sealed record ReferenceDto(
-    string Kind, string? Url, string? Label, string? EntryId, string? RootId, string? Title, bool Unavailable, bool Deleted);
+    string Kind, string? EntryId = null, string? RootId = null, string? Label = null, bool Unavailable = false,
+    bool Deleted = false, string? Authors = null, string? Title = null, string? Date = null, string? Publisher = null,
+    string? Volume = null, string? Issue = null, string? PageStart = null, string? PageEnd = null,
+    string? Doi = null, string? Url = null);
 
 /// <summary>Everything the browser needs to decrypt a protected entry. Binary values are base64.</summary>
 public sealed record ProtectionDto(string Kdf, string Cipher, int Iterations, string Salt, string Iv, string Ciphertext);

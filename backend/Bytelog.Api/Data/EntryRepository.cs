@@ -55,8 +55,18 @@ public sealed class EntryReferenceRow
 {
     public long EntryId { get; init; }
     public int Position { get; init; }
+    public string Kind { get; init; } = "";
     public string? Url { get; init; }
     public string? Label { get; init; }
+    public string? Authors { get; init; }
+    public string? Title { get; init; }
+    public string? Published { get; init; }
+    public string? Publisher { get; init; }
+    public string? Volume { get; init; }
+    public string? Issue { get; init; }
+    public string? PageStart { get; init; }
+    public string? PageEnd { get; init; }
+    public string? Doi { get; init; }
     public long? TargetId { get; init; }
     public string? TargetPublicId { get; init; }
     public string? TargetRootPublicId { get; init; }
@@ -248,7 +258,8 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             """, new { ids });
         var refs = includeReferences
             ? await conn.QueryAsync<EntryReferenceRow>("""
-                SELECT ref.entry_id, ref.position, ref.url, ref.label,
+                SELECT ref.entry_id, ref.position, ref.kind, ref.url, ref.label, ref.authors, ref.title, ref.published,
+                       ref.publisher, ref.volume, ref.issue, ref.page_start, ref.page_end, ref.doi,
                        t.id AS target_id, t.public_id AS target_public_id, tr.public_id AS target_root_public_id,
                        t.title AS target_title, tr.title AS target_root_title,
                        coalesce(t.deleted_at IS NOT NULL, false) AS target_deleted
@@ -542,9 +553,15 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             var r = draft.References[i];
             long? target = r.EntryId is null ? null : refTargets[r.EntryId];
             await conn.ExecuteAsync("""
-                INSERT INTO entry_references (entry_id, position, target_entry_id, url, label)
-                VALUES (@entryId, @position, @target, @Url, @Label)
-                """, new { entryId, position = i + 1, target, r.Url, r.Label }, tx);
+                INSERT INTO entry_references (entry_id, position, kind, target_entry_id, label, authors, title, published,
+                                              publisher, volume, issue, page_start, page_end, doi, url)
+                VALUES (@entryId, @position, @Kind, @target, @Label, @Authors, @Title, @Date,
+                        @Publisher, @Volume, @Issue, @PageStart, @PageEnd, @Doi, @Url)
+                """, new
+                {
+                    entryId, position = i + 1, r.Kind, target, r.Label, r.Authors, r.Title, r.Date,
+                    r.Publisher, r.Volume, r.Issue, r.PageStart, r.PageEnd, r.Doi, r.Url,
+                }, tx);
         }
     }
 

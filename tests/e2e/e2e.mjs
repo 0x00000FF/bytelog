@@ -55,9 +55,24 @@ await tagField.press("Enter");
 const chips = await page.locator(".tag-chip").allInnerTexts();
 check("tags become badges on ',' / Enter, normalized and deduplicated",
   JSON.stringify(chips.map((c) => c.trim())) === JSON.stringify(["테스트", "e2e"]), JSON.stringify(chips));
+// a publication citation (default kind) and a web citation
 await page.click("text=레퍼런스 추가");
-await page.fill('input[placeholder="URL 또는 엔트리 퍼멀링크/ID"]', "https://learn.microsoft.com/aspnet/core");
-await page.fill('input[placeholder="설명 (선택)"]', "ASP.NET Core 문서");
+const paper = page.locator(".ref-card").nth(0);
+await paper.locator('input[placeholder="저자"]').fill("홍길동, 김철수");
+await paper.locator('input[placeholder="일자 (YYYY-MM-DD)"]').fill("2024-03");
+await paper.locator('input[placeholder="제목"]').fill("한국어 형태소 분석");
+await paper.locator('input[placeholder="출판사·학술지"]').fill("정보과학회논문지");
+await paper.locator('input[placeholder="권"]').fill("51");
+await paper.locator('input[placeholder="호"]').fill("3");
+await paper.locator('input[placeholder="시작쪽"]').fill("245");
+await paper.locator('input[placeholder="끝쪽"]').fill("260");
+await paper.locator('input[placeholder="DOI 또는 URL"]').fill("doi:10.5626/JOK.2024.51.3.245");
+await page.click("text=레퍼런스 추가");
+const webRef = page.locator(".ref-card").nth(1);
+await webRef.locator('button[role="radio"]:has-text("웹")').click();
+await webRef.locator('input[placeholder="저자"]').fill("Microsoft");
+await webRef.locator('input[placeholder="제목"]').fill("ASP.NET Core 문서");
+await webRef.locator('input[placeholder="URL"]').fill("https://learn.microsoft.com/aspnet/core");
 await page.click('button:has-text("발행")');
 await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
 const publicUrl = page.url();
@@ -65,6 +80,12 @@ const bodyText = await page.locator(".entry-page .body-text").innerText();
 check("plain text shown verbatim (no markup executed)", bodyText.includes("<script>alert('xss')</script>") && bodyText.includes("  들여쓰기와"), bodyText);
 check("no <script> injected into DOM", (await page.locator(".entry-page script").count()) === 0);
 check("reference rendered as external link", (await page.locator('a[href="https://learn.microsoft.com/aspnet/core"][rel*="noopener"]').count()) === 1);
+const citations = await page.locator(".entry-page .citation").allInnerTexts();
+check("publication citation in the given order",
+  citations[0]?.trim() === "홍길동, 김철수, 2024-03, 한국어 형태소 분석, 정보과학회논문지, 51(3), 245–260, https://doi.org/10.5626/JOK.2024.51.3.245", citations[0]);
+check("web citation as authors, title, URL",
+  citations[1]?.trim() === "Microsoft, ASP.NET Core 문서, https://learn.microsoft.com/aspnet/core", citations[1]);
+check("DOI links to doi.org", (await page.locator('.entry-page a[href="https://doi.org/10.5626/JOK.2024.51.3.245"]').count()) === 1);
 const fonts = await page.evaluate(() => ({
   ui: getComputedStyle(document.querySelector(".meta")).fontFamily,
   body: getComputedStyle(document.querySelector(".entry-page .body-text")).fontFamily,
@@ -82,6 +103,8 @@ check("sidebar category leads to its posts", (await page.locator(".page-title >>
 await page.goto(`${publicUrl}/edit`);
 await page.waitForSelector(".category-select");
 check("edit keeps the selected category", (await page.locator(".category-select option:checked").innerText()) === CATEGORY);
+check("edit keeps both citations", (await page.locator(".ref-card").count()) === 2
+  && (await page.locator('.ref-card input[placeholder="DOI 또는 URL"]').inputValue()) === "10.5626/JOK.2024.51.3.245");
 await page.goto(publicUrl);
 
 // protected post with an encrypted image

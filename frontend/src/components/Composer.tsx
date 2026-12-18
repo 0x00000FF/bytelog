@@ -5,9 +5,10 @@ import { ApiError, api, uploadFile } from "@/lib/api-client";
 import { formatBytes } from "@/lib/format";
 import { encryptFile, sealPayload, type EncryptedFileRef, type EntryPayload } from "@/lib/protected-crypto";
 import type { Category, EntryInput, FileInfo, ReferenceInput, Visibility } from "@/lib/types";
+import { ReferenceEditor, toInput, toRow, type ReferenceRow } from "./ReferenceEditor";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
-import { Icon, faCircleExclamation, faPaperclip, faPlus, faSpinner, faXmark } from "./icons";
+import { Icon, faCircleExclamation, faPaperclip, faSpinner, faXmark } from "./icons";
 
 export interface ComposerInitial {
   visibility: Visibility;
@@ -24,25 +25,6 @@ export interface ComposerInitial {
 const EMPTY: ComposerInitial = {
   visibility: "public", title: "", body: "", tags: [], references: [], plainFiles: [], encryptedFiles: [],
 };
-
-interface RefRow { target: string; label: string }
-
-const ENTRY_ID = /^[A-Za-z0-9]{12}$/;
-
-/** "AbCdEfGh1234", "/e/AbCdEfGh1234" or this site's full permalink → entry; anything else → URL. */
-function parseTarget(raw: string): ReferenceInput | null {
-  const t = raw.trim();
-  if (!t) return null;
-  if (ENTRY_ID.test(t)) return { entryId: t };
-  try {
-    const u = new URL(t, window.location.origin);
-    const m = u.pathname.match(/^\/e\/([A-Za-z0-9]{12})\/?$/);
-    if (m && u.origin === window.location.origin) return { entryId: m[1] };
-  } catch { /* fall through */ }
-  return { url: t };
-}
-
-const toRow = (r: ReferenceInput): RefRow => ({ target: r.entryId ?? r.url ?? "", label: r.label ?? "" });
 
 /**
  * One editor for posts and replies alike. A protected entry is encrypted here, in the browser:
@@ -77,7 +59,7 @@ export function Composer({
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
   const [tags, setTags] = useState<string[]>(initial.tags);
-  const [refs, setRefs] = useState<RefRow[]>(initial.references.map(toRow));
+  const [refs, setRefs] = useState<ReferenceRow[]>(initial.references.map(toRow));
   const [plainFiles, setPlainFiles] = useState(initial.plainFiles);
   const [encryptedFiles, setEncryptedFiles] = useState(initial.encryptedFiles);
   const [newFiles, setNewFiles] = useState<File[]>([]);
@@ -97,10 +79,7 @@ export function Composer({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrors([]);
-    const references = refs.map((r) => {
-      const p = parseTarget(r.target);
-      return p ? { ...p, ...(r.label.trim() ? { label: r.label.trim() } : {}) } : null;
-    }).filter((r): r is ReferenceInput => r !== null);
+    const references = refs.map(toInput).filter((r): r is ReferenceInput => r !== null);
 
     if (isProtected) {
       if (password.length < 8) return setErrors(["비밀번호는 8자 이상이어야 합니다."]);
@@ -197,28 +176,7 @@ export function Composer({
 
       <TagInput value={tags} onChange={setTags} />
 
-      <div className="refs-editor">
-        {refs.map((r, i) => (
-          <div className="row" key={i}>
-            <input
-              placeholder="URL 또는 엔트리 퍼멀링크/ID"
-              value={r.target}
-              onChange={(e) => setRefs(refs.map((x, j) => (j === i ? { ...x, target: e.target.value } : x)))}
-            />
-            <input
-              placeholder="설명 (선택)"
-              value={r.label}
-              onChange={(e) => setRefs(refs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-            />
-            <button type="button" className="icon-button" aria-label="레퍼런스 삭제" onClick={() => setRefs(refs.filter((_, j) => j !== i))}>
-              <Icon icon={faXmark} />
-            </button>
-          </div>
-        ))}
-        <button type="button" className="link-button" onClick={() => setRefs([...refs, { target: "", label: "" }])}>
-          <Icon icon={faPlus} /> 레퍼런스 추가
-        </button>
-      </div>
+      <ReferenceEditor rows={refs} onChange={setRefs} />
 
       <div className="files-editor">
         <ul className="files">

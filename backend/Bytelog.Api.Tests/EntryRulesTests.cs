@@ -44,7 +44,7 @@ public class EntryRulesTests
     public void Needs_some_content()
     {
         Assert.Contains("body", Validate(body: " \n ").Errors.Keys);
-        Assert.True(Validate(body: "", refs: [new(null, "https://example.com", null)]).Ok);
+        Assert.True(Validate(body: "", refs: [new(Title: "예시", Url: "https://example.com")]).Ok);
         Assert.True(Validate(body: "", files: [Guid.NewGuid()]).Ok);
     }
 
@@ -58,7 +58,7 @@ public class EntryRulesTests
 
         Assert.Contains("body", Validate(visibility: "protected", body: "평문", protection: ValidProtection).Errors.Keys);
         Assert.Contains("references", Validate(visibility: "protected", body: null, protection: ValidProtection,
-            refs: [new(null, "https://a.example", null)]).Errors.Keys);
+            refs: [new(Title: "a", Url: "https://a.example")]).Errors.Keys);
         Assert.Contains("protection", Validate(visibility: "protected", body: null).Errors.Keys);
         Assert.Contains("title", Validate(isRoot: false, visibility: "protected", title: "새는 제목", body: null, protection: ValidProtection).Errors.Keys);
     }
@@ -95,24 +95,72 @@ public class EntryRulesTests
     [InlineData("https://good.example@evil.example/")]
     [InlineData("https://exa mple.com")]
     public void Rejects_unsafe_or_relative_urls(string url)
-        => Assert.Contains("references[0]", Validate(refs: [new(null, url, null)]).Errors.Keys);
+        => Assert.Contains("references[0]", Validate(refs: [new(Title: "t", Url: url)]).Errors.Keys);
 
     [Fact]
-    public void Reference_needs_exactly_one_valid_target()
+    public void Entry_reference_needs_a_valid_public_id()
     {
-        Assert.Contains("references[0]", Validate(refs: [new("AbCdEfGh1234", "https://a.example", null)]).Errors.Keys);
-        Assert.Contains("references[0]", Validate(refs: [new(null, null, "label only")]).Errors.Keys);
-        Assert.Contains("references[0]", Validate(refs: [new("42", null, null)]).Errors.Keys);
+        Assert.Contains("references[0]", Validate(refs: [new(EntryId: "42")]).Errors.Keys);
+        var r = Validate(refs: [new(EntryId: "AbCdEfGh1234", Label: " 앞 글 ")]);
+        Assert.Equal(new ReferenceDraft("entry", EntryId: "AbCdEfGh1234", Label: "앞 글"), r.Draft.References[0]);
     }
 
     [Fact]
-    public void References_mix_entries_and_urls_and_dedupe()
+    public void Web_reference_is_authors_title_url()
     {
-        var r = Validate(refs: [new("AbCdEfGh1234", null, " 앞 글 "), new(null, "https://Example.com", null), new("AbCdEfGh1234", null, null)]);
-        Assert.True(r.Ok);
+        var r = Validate(refs: [new(Kind: "web", Authors: "Microsoft", Title: " ASP.NET Core 문서 ", Url: "https://Learn.Microsoft.com/aspnet")]);
+        Assert.Equal(new ReferenceDraft("web", Authors: "Microsoft", Title: "ASP.NET Core 문서", Url: "https://learn.microsoft.com/aspnet"),
+            r.Draft.References[0]);
+        Assert.Contains("references[0]", Validate(refs: [new(Kind: "web", Url: "https://a.example")]).Errors.Keys);   // no title
+        Assert.Contains("references[0]", Validate(refs: [new(Kind: "web", Title: "t")]).Errors.Keys);                 // no url
+    }
+
+    [Fact]
+    public void Publication_reference_has_the_full_citation()
+    {
+        var r = Validate(refs: [new(Authors: "홍길동, 김철수", Date: "2024-03", Title: "한국어 형태소 분석", Publisher: "정보과학회논문지",
+            Volume: "51", Issue: "3", PageStart: "245", PageEnd: "260", Doi: "https://doi.org/10.5626/JOK.2024.51.3.245")]);
+        Assert.True(r.Ok, string.Join(", ", r.Errors.SelectMany(e => e.Value)));
+        var p = r.Draft.References[0];
+        Assert.Equal("publication", p.Kind);   // inferred from the publication-only fields
+        Assert.Equal("10.5626/JOK.2024.51.3.245", p.Doi);
+        Assert.Equal(("51", "3", "245", "260"), (p.Volume, p.Issue, p.PageStart, p.PageEnd));
+    }
+
+    [Theory]
+    [InlineData("2024-13", null, null, null)]                       // bad month
+    [InlineData("24", null, null, null)]                            // bad year
+    [InlineData(null, null, "10", null)]                            // end page without start
+    [InlineData(null, "not-a-doi", null, null)]                     // bad DOI
+    [InlineData(null, "10.1000/x", null, "https://a.example")]      // both DOI and URL
+    public void Publication_rejects_bad_fields(string? date, string? doi, string? pageEnd, string? url)
+        => Assert.Contains("references[0]", Validate(refs: [new(Kind: "publication", Authors: "A", Title: "T",
+            Date: date, Doi: doi, PageEnd: pageEnd, Url: url)]).Errors.Keys);
+
+    [Fact]
+    public void Publication_needs_authors_and_title()
+    {
+        Assert.Contains("references[0]", Validate(refs: [new(Kind: "publication", Title: "T")]).Errors.Keys);
+        Assert.Contains("references[0]", Validate(refs: [new(Kind: "publication", Authors: "A")]).Errors.Keys);
+        Assert.Contains("references[0]", Validate(refs: [new(Kind: "book", Authors: "A", Title: "T")]).Errors.Keys);
+    }
+
+    [Theory]
+    [InlineData("10.1000/xyz123", "10.1000/xyz123")]
+    [InlineData("doi:10.1000/xyz123", "10.1000/xyz123")]
+    [InlineData(" https://dx.doi.org/10.1000/xyz123 ", "10.1000/xyz123")]
+    public void Doi_is_normalized(string raw, string expected)
+    {
+        Assert.True(EntryRules.TryNormalizeDoi(raw, out var doi));
+        Assert.Equal(expected, doi);
+    }
+
+    [Fact]
+    public void References_are_deduplicated()
+    {
+        var r = Validate(refs: [new(EntryId: "AbCdEfGh1234"), new(Title: "a", Url: "https://Example.com"),
+            new(EntryId: "AbCdEfGh1234", Label: "again"), new(Title: "b", Url: "https://example.com/")]);
         Assert.Equal(2, r.Draft.References.Count);
-        Assert.Equal(new ReferenceDraft("AbCdEfGh1234", null, "앞 글"), r.Draft.References[0]);
-        Assert.Equal("https://example.com/", r.Draft.References[1].Url);
     }
 
     [Fact]

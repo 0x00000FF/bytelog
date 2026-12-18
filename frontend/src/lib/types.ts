@@ -15,13 +15,28 @@ export interface FileInfo {
   url: string;
 }
 
-export interface Reference {
-  kind: "entry" | "url";
-  url: string | null;
-  label: string | null;
+export type ReferenceKind = "entry" | "web" | "publication";
+
+/** Citation fields shared by server references and protected payloads. */
+export interface CitationFields {
+  authors?: string | null;
+  title?: string | null;
+  date?: string | null;
+  publisher?: string | null;
+  volume?: string | null;
+  issue?: string | null;
+  pageStart?: string | null;
+  pageEnd?: string | null;
+  doi?: string | null;
+  url?: string | null;
+}
+
+export interface Reference extends CitationFields {
+  kind: ReferenceKind;
+  /** entry: the referenced entry (null when unavailable); title is then its title. */
   entryId: string | null;
   rootId: string | null;
-  title: string | null;
+  label: string | null;
   unavailable: boolean;
   deleted: boolean;
 }
@@ -125,9 +140,9 @@ export interface AuthState {
   user: Me | null;
 }
 
-export interface ReferenceInput {
+export interface ReferenceInput extends CitationFields {
+  kind: ReferenceKind;
   entryId?: string;
-  url?: string;
   label?: string;
 }
 

@@ -1,3 +1,5 @@
+import type { ReferenceInput } from "./types";
+
 /**
  * Client-side encryption for protected entries. Everything happens in the browser with WebCrypto
  * (async); the server only ever sees salt, iterations, IV and ciphertext — never the password,
@@ -27,11 +29,8 @@ export interface EncryptedFileRef {
   iv: string;
 }
 
-export interface PayloadReference {
-  entryId?: string;
-  url?: string;
-  label?: string;
-}
+/** References inside a protected payload have the same shape as those sent to the API. */
+export type PayloadReference = ReferenceInput;
 
 /** What lives inside a protected entry's ciphertext. */
 export interface EntryPayload {
@@ -131,9 +130,17 @@ function sanitizePayload(raw: unknown): EntryPayload {
     references: refs.slice(0, 20).flatMap((r): PayloadReference[] => {
       const x = (r ?? {}) as Record<string, unknown>;
       const label = str(x.label, 200);
-      if (typeof x.entryId === "string" && /^[A-Za-z0-9]{12}$/.test(x.entryId)) return [{ entryId: x.entryId, label }];
-      const url = typeof x.url === "string" ? safeHttpUrl(x.url) : null;
-      return url ? [{ url, label }] : [];
+      if (typeof x.entryId === "string" && /^[A-Za-z0-9]{12}$/.test(x.entryId)) return [{ kind: "entry", entryId: x.entryId, label }];
+      const url = typeof x.url === "string" ? safeHttpUrl(x.url) ?? undefined : undefined;
+      const doi = typeof x.doi === "string" && /^10\.\d{4,9}\/\S+$/.test(x.doi) ? x.doi.slice(0, 200) : undefined;
+      const fields = {
+        authors: str(x.authors, 500), title: str(x.title, 300), date: str(x.date, 10), publisher: str(x.publisher, 200),
+        volume: str(x.volume, 20), issue: str(x.issue, 20), pageStart: str(x.pageStart, 20), pageEnd: str(x.pageEnd, 20),
+      };
+      if (x.kind === "publication") return fields.authors && fields.title ? [{ kind: "publication", ...fields, doi, url: doi ? undefined : url }] : [];
+      // "web", or the first payload format ({ url, label })
+      const title = fields.title ?? label ?? url;
+      return url && title ? [{ kind: "web", authors: fields.authors, title, url }] : [];
     }),
     files: files.slice(0, 10).flatMap((f): EncryptedFileRef[] => {
       const x = (f ?? {}) as Record<string, unknown>;

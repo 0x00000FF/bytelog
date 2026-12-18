@@ -3,8 +3,16 @@ using Bytelog.Api.Text;
 
 namespace Bytelog.Api.Entries;
 
-/// <summary>A reference: another entry (by public id) or an external URL.</summary>
-public sealed record EntryReferenceInput(string? EntryId, string? Url, string? Label);
+/// <summary>
+/// A reference. Kind "entry": another entry (EntryId, Label?). Kind "web": Authors?, Title, Url.
+/// Kind "publication": Authors, Date?, Title, Publisher?, Volume?, Issue?, PageStart?, PageEnd?, and Doi or Url.
+/// Without Kind it is inferred: EntryId → entry; any publication-only field → publication; else web.
+/// </summary>
+public sealed record EntryReferenceInput(
+    string? Kind = null, string? EntryId = null, string? Label = null,
+    string? Authors = null, string? Title = null, string? Date = null, string? Publisher = null,
+    string? Volume = null, string? Issue = null, string? PageStart = null, string? PageEnd = null,
+    string? Doi = null, string? Url = null);
 
 /// <summary>
 /// Client-side encryption result for a protected entry. All binary values are base64.
@@ -22,7 +30,19 @@ public sealed record UpdateEntryRequest(
     string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection);
 
-public sealed record ReferenceDraft(string? EntryId, string? Url, string? Label);
+public static class ReferenceKinds
+{
+    public const string Entry = "entry";
+    public const string Web = "web";
+    public const string Publication = "publication";
+}
+
+/// <summary>A validated reference; fields that do not apply to its kind are null.</summary>
+public sealed record ReferenceDraft(
+    string Kind, string? EntryId = null, string? Label = null,
+    string? Authors = null, string? Title = null, string? Date = null, string? Publisher = null,
+    string? Volume = null, string? Issue = null, string? PageStart = null, string? PageEnd = null,
+    string? Doi = null, string? Url = null);
 
 public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byte[] Ciphertext);
 
@@ -42,6 +62,11 @@ public static partial class EntryRules
     public const int MaxReferences = 20;
     public const int MaxUrlLength = 2048;
     public const int MaxLabelLength = 200;
+    public const int MaxAuthorsLength = 500;
+    public const int MaxCitationTitleLength = 300;
+    public const int MaxPublisherLength = 200;
+    public const int MaxShortFieldLength = 20;   // volume, issue, pages
+    public const int MaxDoiLength = 200;
     public const int MaxCategoryNameLength = 50;
 
     // Protected entries. 600k iterations is OWASP's PBKDF2-HMAC-SHA256 recommendation.
@@ -114,27 +139,9 @@ public static partial class EntryRules
         {
             for (var i = 0; i < refList.Length; i++)
             {
-                var r = refList[i];
                 var key = $"references[{i}]";
-                var label = PlainText.Normalize(r.Label, singleLine: true);
-                if (PlainText.Length(label) > MaxLabelLength) { errors[key] = [$"Label must be at most {MaxLabelLength} characters."]; continue; }
-                var labelOrNull = label.Length == 0 ? null : label;
-
-                var hasEntry = !string.IsNullOrWhiteSpace(r.EntryId);
-                var hasUrl = !string.IsNullOrWhiteSpace(r.Url);
-                if (hasEntry == hasUrl) { errors[key] = ["Give exactly one of entryId or url."]; continue; }
-
-                if (hasEntry)
-                {
-                    var id = r.EntryId!.Trim();
-                    if (!PublicId.IsValid(id)) { errors[key] = ["Invalid entry id."]; continue; }
-                    if (!refs.Any(x => x.EntryId == id)) refs.Add(new ReferenceDraft(id, null, labelOrNull));
-                }
-                else
-                {
-                    if (!TryNormalizeUrl(r.Url!, out var url)) { errors[key] = ["URL must be an absolute http(s) URL."]; continue; }
-                    if (!refs.Any(x => x.Url == url)) refs.Add(new ReferenceDraft(null, url, labelOrNull));
-                }
+                if (!TryValidateReference(refList[i], out var r, out var error)) { errors[key] = [error]; continue; }
+                if (!refs.Any(x => SameReference(x, r))) refs.Add(r);
             }
         }
 
@@ -154,6 +161,92 @@ public static partial class EntryRules
         if (errors.Count > 0) return false;
         draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot);
         return true;
+    }
+
+    /// <summary>Validates and normalizes one reference; see <see cref="EntryReferenceInput"/>.</summary>
+    public static bool TryValidateReference(EntryReferenceInput input, out ReferenceDraft draft, out string error)
+    {
+        draft = null!;
+        error = "";
+        string? Clean(string? v) { var t = PlainText.Normalize(v, singleLine: true); return t.Length == 0 ? null : t; }
+        bool TooLong(string? v, int max) => v is not null && PlainText.Length(v) > max;
+
+        var kind = input.Kind?.Trim().ToLowerInvariant() is { Length: > 0 } k ? k
+            : !string.IsNullOrWhiteSpace(input.EntryId) ? ReferenceKinds.Entry
+            : new[] { input.Date, input.Publisher, input.Volume, input.Issue, input.PageStart, input.PageEnd, input.Doi }
+                .Any(v => !string.IsNullOrWhiteSpace(v)) ? ReferenceKinds.Publication
+            : ReferenceKinds.Web;
+
+        switch (kind)
+        {
+            case ReferenceKinds.Entry:
+            {
+                var id = input.EntryId?.Trim();
+                if (!PublicId.IsValid(id)) { error = "Invalid entry id."; return false; }
+                var label = Clean(input.Label);
+                if (TooLong(label, MaxLabelLength)) { error = $"Label must be at most {MaxLabelLength} characters."; return false; }
+                draft = new ReferenceDraft(ReferenceKinds.Entry, EntryId: id, Label: label);
+                return true;
+            }
+            case ReferenceKinds.Web:
+            {
+                var title = Clean(input.Title);
+                var authors = Clean(input.Authors);
+                if (title is null) { error = "A web reference needs a title."; return false; }
+                if (string.IsNullOrWhiteSpace(input.Url) || !TryNormalizeUrl(input.Url, out var url))
+                { error = "A web reference needs an absolute http(s) URL."; return false; }
+                if (TooLong(title, MaxCitationTitleLength) || TooLong(authors, MaxAuthorsLength)) { error = "Reference fields are too long."; return false; }
+                draft = new ReferenceDraft(ReferenceKinds.Web, Authors: authors, Title: title, Url: url);
+                return true;
+            }
+            case ReferenceKinds.Publication:
+            {
+                var authors = Clean(input.Authors);
+                var title = Clean(input.Title);
+                var date = Clean(input.Date);
+                var publisher = Clean(input.Publisher);
+                var volume = Clean(input.Volume);
+                var issue = Clean(input.Issue);
+                var pageStart = Clean(input.PageStart);
+                var pageEnd = Clean(input.PageEnd);
+                if (authors is null || title is null) { error = "A publication needs authors and a title."; return false; }
+                if (date is not null && !DatePattern().IsMatch(date)) { error = "Date must be YYYY, YYYY-MM or YYYY-MM-DD."; return false; }
+                if (pageEnd is not null && pageStart is null) { error = "An end page needs a start page."; return false; }
+                if (TooLong(authors, MaxAuthorsLength) || TooLong(title, MaxCitationTitleLength) || TooLong(publisher, MaxPublisherLength)
+                    || new[] { volume, issue, pageStart, pageEnd }.Any(v => TooLong(v, MaxShortFieldLength)))
+                { error = "Reference fields are too long."; return false; }
+
+                string? doi = null, url = null;
+                if (!string.IsNullOrWhiteSpace(input.Doi) && !TryNormalizeDoi(input.Doi, out doi)) { error = "Invalid DOI."; return false; }
+                if (!string.IsNullOrWhiteSpace(input.Url) && !TryNormalizeUrl(input.Url, out url!)) { error = "URL must be an absolute http(s) URL."; return false; }
+                if (doi is not null && url is not null) { error = "Give a DOI or a URL, not both."; return false; }
+
+                draft = new ReferenceDraft(ReferenceKinds.Publication, Authors: authors, Title: title, Date: date,
+                    Publisher: publisher, Volume: volume, Issue: issue, PageStart: pageStart, PageEnd: pageEnd, Doi: doi, Url: url);
+                return true;
+            }
+            default:
+                error = "Kind must be entry, web or publication.";
+                return false;
+        }
+    }
+
+    private static bool SameReference(ReferenceDraft a, ReferenceDraft b) => a.Kind == b.Kind && a.Kind switch
+    {
+        ReferenceKinds.Entry => a.EntryId == b.EntryId,
+        ReferenceKinds.Web => a.Url == b.Url,
+        _ => (a.Doi is not null && a.Doi == b.Doi) || (a.Title == b.Title && a.Authors == b.Authors && a.Date == b.Date),
+    };
+
+    /// <summary>Accepts "10.1000/xyz", "doi:10.1000/xyz" and doi.org URLs; returns "10.1000/xyz".</summary>
+    public static bool TryNormalizeDoi(string raw, out string doi)
+    {
+        doi = raw.Trim();
+        foreach (var prefix in new[] { "https://doi.org/", "http://doi.org/", "https://dx.doi.org/", "http://dx.doi.org/", "doi:" })
+        {
+            if (doi.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { doi = doi[prefix.Length..].Trim(); break; }
+        }
+        return doi.Length <= MaxDoiLength && DoiPattern().IsMatch(doi);
     }
 
     private static bool TryValidateProtection(ProtectionInput? p, out ProtectionDraft? draft, out string error)
@@ -227,4 +320,10 @@ public static partial class EntryRules
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex WhitespaceRun();
+
+    [GeneratedRegex(@"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")]
+    private static partial Regex DatePattern();
+
+    [GeneratedRegex(@"^10\.\d{4,9}/\S+$")]
+    private static partial Regex DoiPattern();
 }

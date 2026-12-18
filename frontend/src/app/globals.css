@@ -219,7 +219,26 @@ button.secondary { background: transparent; color: var(--text); border-color: va
 .tag-input .error { margin-top: 0.35rem; }
 
 .refs-editor, .files-editor { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
-.refs-editor .row { width: 100%; }
+.ref-card { width: 100%; margin: 0; padding: 0.75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); display: flex; flex-direction: column; gap: 0.6rem; }
+.ref-card-head { display: flex; justify-content: space-between; align-items: center; }
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.segmented button { background: none; border: none; border-radius: 0; color: var(--muted); padding: 0.25rem 0.8rem; font-size: 0.85rem; }
+.segmented button + button { border-left: 1px solid var(--line); }
+.segmented button.selected { background: var(--accent-soft); color: var(--accent); }
+.ref-grid { display: grid; gap: 0.5rem; }
+.ref-grid.publication { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ref-grid.web { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 2fr); }
+.ref-grid .span-2 { grid-column: span 2; }
+.ref-grid .span-3 { grid-column: span 3; }
+.ref-grid .pages { display: flex; align-items: center; gap: 0.35rem; }
+.ref-grid .pages input { min-width: 0; }
+@media (max-width: 720px) {
+  .ref-grid.publication, .ref-grid.web { grid-template-columns: minmax(0, 1fr); }
+  .ref-grid .span-2, .ref-grid .span-3 { grid-column: auto; }
+}
+.refs ol { margin: 0; padding-left: 1.25rem; font-size: 0.92rem; }
+.citation { margin: 0.25rem 0; line-height: 1.6; }
+.citation cite { font-style: italic; }
 .files-editor .files { margin: 0; width: 100%; }
 .file-picker { position: relative; }
 .file-picker input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }

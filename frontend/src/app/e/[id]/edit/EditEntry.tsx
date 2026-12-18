@@ -46,9 +46,12 @@ export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedT
         title: entry.title ?? "",
         body: entry.body,
         tags: entry.tags,
-        references: entry.references.flatMap((r): ReferenceInput[] =>
-          r.kind === "url" && r.url ? [{ url: r.url, label: r.label ?? undefined }]
-            : r.entryId ? [{ entryId: r.entryId, label: r.label ?? undefined }] : []),
+        // A reference to an entry the author can no longer see cannot be kept.
+        references: entry.references.flatMap((r): ReferenceInput[] => {
+          if (r.kind === "entry") return r.entryId ? [{ kind: "entry", entryId: r.entryId, label: r.label ?? undefined }] : [];
+          const { kind, authors, title, date, publisher, volume, issue, pageStart, pageEnd, doi, url } = r;
+          return [{ kind, authors, title, date, publisher, volume, issue, pageStart, pageEnd, doi, url }];
+        }),
         plainFiles: entry.files,
         encryptedFiles: [],
       };
