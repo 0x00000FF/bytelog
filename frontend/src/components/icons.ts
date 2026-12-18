@@ -1,0 +1,33 @@
+import { config } from "@fortawesome/fontawesome-svg-core";
+
+// The stylesheet is imported once in the root layout; don't inject it again at runtime.
+config.autoAddCss = false;
+
+export { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
+export {
+  faArrowUpRightFromSquare,
+  faChevronLeft,
+  faChevronRight,
+  faCircleExclamation,
+  faEyeSlash,
+  faFeather,
+  faFileArrowDown,
+  faGlobe,
+  faLink,
+  faLock,
+  faPaperclip,
+  faPen,
+  faPenToSquare,
+  faPlus,
+  faQuoteLeft,
+  faReply,
+  faRightFromBracket,
+  faRightToBracket,
+  faSpinner,
+  faTag,
+  faTrash,
+  faUnlock,
+  faUser,
+  faUserPlus,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";

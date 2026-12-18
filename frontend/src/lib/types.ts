@@ -1,0 +1,126 @@
+// Shapes returned by the ASP.NET API (camelCase JSON).
+
+export type Visibility = "public" | "unlisted" | "protected" | "private";
+
+export interface Author {
+  username: string;
+}
+
+export interface FileInfo {
+  id: string;
+  name: string;
+  contentType: string;
+  size: number;
+  encrypted: boolean;
+  url: string;
+}
+
+export interface Reference {
+  kind: "entry" | "url";
+  url: string | null;
+  label: string | null;
+  entryId: string | null;
+  rootId: string | null;
+  title: string | null;
+  unavailable: boolean;
+  deleted: boolean;
+}
+
+export interface Protection {
+  kdf: "PBKDF2-SHA256";
+  cipher: "AES-256-GCM";
+  iterations: number;
+  salt: string;
+  iv: string;
+  ciphertext: string;
+}
+
+export interface Entry {
+  id: string;
+  parentId: string | null;
+  rootId: string | null;
+  depth: number;
+  visibility: Visibility;
+  title: string | null;
+  body: string;
+  author: Author | null;
+  tags: string[];
+  files: FileInfo[];
+  references: Reference[];
+  protection: Protection | null;
+  deleted: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EntrySummary {
+  id: string;
+  visibility: Visibility;
+  title: string;
+  excerpt: string;
+  author: Author;
+  tags: string[];
+  replyCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Backlink {
+  id: string;
+  rootId: string | null;
+  title: string | null;
+}
+
+export interface Thread {
+  entry: Entry;
+  ancestors: Entry[];
+  replies: Entry[];
+  referencedBy: Backlink[];
+  replyMustBeProtected: boolean;
+}
+
+export interface Page<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface Me {
+  username: string;
+  isAdmin: boolean;
+}
+
+export interface AuthState {
+  setupRequired: boolean;
+  registrationOpen: boolean;
+  user: Me | null;
+}
+
+export interface ReferenceInput {
+  entryId?: string;
+  url?: string;
+  label?: string;
+}
+
+export interface EntryInput {
+  parentId?: string;
+  visibility: Visibility;
+  title?: string;
+  body?: string;
+  tags?: string[];
+  fileIds?: string[];
+  references?: ReferenceInput[];
+  protection?: { iterations: number; salt: string; iv: string; ciphertext: string };
+}
+
+/** RFC 9457 problem details, as ASP.NET returns them. */
+export interface Problem {
+  title?: string;
+  detail?: string;
+  status?: number;
+  errors?: Record<string, string[]>;
+  retryAfterSeconds?: number;
+}

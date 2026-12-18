@@ -1,0 +1,69 @@
+import Link from "next/link";
+import { formatDateTime } from "@/lib/format";
+import type { EntrySummary, Page } from "@/lib/types";
+import { VisibilityBadge } from "./VisibilityBadge";
+import { Icon, faChevronLeft, faChevronRight, faLock, faReply, faTag } from "./icons";
+
+export function TagList({ tags }: { tags: string[] }) {
+  if (tags.length === 0) return null;
+  return (
+    <ul className="tags">
+      {tags.map((t) => (
+        <li key={t}>
+          <Link href={`/?tag=${encodeURIComponent(t)}`} className="tag">
+            <Icon icon={faTag} /> {t}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function EntryList({ page, basePath, query = {}, showAllBadges = false }: {
+  page: Page<EntrySummary>;
+  basePath: string;
+  query?: Record<string, string>;
+  showAllBadges?: boolean;
+}) {
+  if (page.items.length === 0) return <p className="empty">아직 글이 없습니다.</p>;
+  const pages = Math.max(1, Math.ceil(page.total / page.pageSize));
+  const href = (p: number) => `${basePath}?${new URLSearchParams({ ...query, page: String(p) })}`;
+
+  return (
+    <>
+      <ol className="entry-list">
+        {page.items.map((e) => (
+          <li key={e.id} className="entry-card">
+            <h2 className="entry-card-title">
+              <Link href={`/e/${e.id}`}>{e.title}</Link> <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
+            </h2>
+            {e.visibility === "protected" ? (
+              <p className="excerpt muted">
+                <Icon icon={faLock} /> 비밀번호로 보호된 글입니다.
+              </p>
+            ) : (
+              e.excerpt && <p className="excerpt plain">{e.excerpt}</p>
+            )}
+            <div className="meta">
+              <span>{e.author.username}</span>
+              <time dateTime={e.createdAt}>{formatDateTime(e.createdAt)}</time>
+              {e.replyCount > 0 && (
+                <span>
+                  <Icon icon={faReply} /> {e.replyCount}
+                </span>
+              )}
+            </div>
+            <TagList tags={e.tags} />
+          </li>
+        ))}
+      </ol>
+      {pages > 1 && (
+        <nav className="pager">
+          {page.page > 1 ? <Link href={href(page.page - 1)}><Icon icon={faChevronLeft} /> 이전</Link> : <span />}
+          <span className="muted">{page.page} / {pages}</span>
+          {page.page < pages ? <Link href={href(page.page + 1)}>다음 <Icon icon={faChevronRight} /></Link> : <span />}
+        </nav>
+      )}
+    </>
+  );
+}

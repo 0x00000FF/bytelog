@@ -1,0 +1,65 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Composer, type ComposerInitial } from "@/components/Composer";
+import { ProtectedContent, UnlockProvider } from "@/components/Protected";
+import type { EntryPayload } from "@/lib/protected-crypto";
+import type { Entry, ReferenceInput } from "@/lib/types";
+
+export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedThread: boolean }) {
+  const router = useRouter();
+  const [unlocked, setUnlocked] = useState<{ payload: EntryPayload; password: string } | null>(null);
+  const isRoot = entry.parentId === null;
+
+  const done = (id: string) => {
+    router.push(`/e/${id}`);
+    router.refresh();
+  };
+
+  if (entry.protection && !unlocked) {
+    // Editing needs the plaintext, which only the password can give back.
+    return (
+      <UnlockProvider>
+        <ProtectedContent protection={entry.protection} onUnlocked={(payload, password) => setUnlocked({ payload, password })}>
+          {() => null}
+        </ProtectedContent>
+      </UnlockProvider>
+    );
+  }
+
+  const initial: ComposerInitial = unlocked
+    ? {
+        visibility: entry.visibility,
+        title: isRoot ? entry.title ?? "" : unlocked.payload.title ?? "",
+        body: unlocked.payload.body,
+        tags: entry.tags,
+        references: unlocked.payload.references,
+        plainFiles: [],
+        encryptedFiles: unlocked.payload.files,
+        password: unlocked.password,
+      }
+    : {
+        visibility: entry.visibility,
+        title: entry.title ?? "",
+        body: entry.body,
+        tags: entry.tags,
+        references: entry.references.flatMap((r): ReferenceInput[] =>
+          r.kind === "url" && r.url ? [{ url: r.url, label: r.label ?? undefined }]
+            : r.entryId ? [{ entryId: r.entryId, label: r.label ?? undefined }] : []),
+        plainFiles: entry.files,
+        encryptedFiles: [],
+      };
+
+  return (
+    <Composer
+      mode="edit"
+      entryId={entry.id}
+      isRoot={isRoot}
+      initial={initial}
+      protectedThread={protectedThread}
+      onDone={done}
+      onCancel={() => router.back()}
+    />
+  );
+}
