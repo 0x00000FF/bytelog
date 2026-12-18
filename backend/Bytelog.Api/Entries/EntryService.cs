@@ -1,0 +1,136 @@
+using Bytelog.Api.Data;
+
+namespace Bytelog.Api.Entries;
+
+public sealed record Viewer(long? UserId, bool IsAdmin)
+{
+    public static readonly Viewer Anonymous = new(null, false);
+}
+
+/// <summary>
+/// Read model for entries. Applies visibility for one viewer:
+/// <list type="bullet">
+/// <item>public / protected — listed and readable (protected content is ciphertext);</item>
+/// <item>unlisted — readable by link, never listed (front page, threads, backlinks);</item>
+/// <item>private — the author only.</item>
+/// </list>
+/// An entry is judged together with its ancestors: a reply inside someone else's private entry is
+/// invisible, and one inside an unlisted entry is not listed.
+/// </summary>
+public sealed class EntryService(EntryRepository entries)
+{
+    public const int ExcerptLength = 300;
+    public const string Kdf = "PBKDF2-SHA256";
+    public const string Cipher = "AES-256-GCM";
+
+    public async Task<PageDto<EntrySummaryDto>> ListAsync(int page, int pageSize, string? tag, long? onlyAuthorId)
+    {
+        var (rows, total) = await entries.ListRootsAsync((page - 1) * pageSize, pageSize, ExcerptLength, tag, onlyAuthorId);
+        var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
+        var items = rows.Select(r => new EntrySummaryDto(
+            r.PublicId, r.Visibility, r.Title ?? "", r.Body, new AuthorDto(r.AuthorUsername),
+            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.ReplyCount, r.CreatedAt, r.UpdatedAt)).ToList();
+        return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
+    }
+
+    public async Task<IReadOnlyList<TagDto>> ListTagsAsync() =>
+        (await entries.ListTagsAsync()).Select(t => new TagDto(t.Name, t.Count)).ToList();
+
+    /// <summary>An entry by permalink with its visible subtree, or null when it does not exist for this viewer.</summary>
+    public async Task<ThreadDto?> GetThreadAsync(string publicId, Viewer viewer)
+    {
+        if (!PublicId.IsValid(publicId)) return null;
+        var entry = await entries.GetAsync(publicId);
+        if (entry is null) return null;
+
+        var access = (await entries.GetChainAccessAsync([entry.Id], viewer.UserId)).GetValueOrDefault(entry.Id, ChainAccess.Missing);
+        if (access.PrivateBlocked) return null;
+
+        var ancestors = await entries.GetAncestorsAsync(entry.Id);
+        var replies = Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer);
+
+        var all = ancestors.Append(entry).Concat(replies).ToList();
+        var parts = await entries.GetPartsAsync(all.Where(e => !e.IsDeleted).Select(e => e.Id).ToList());
+
+        var targetIds = parts.References.SelectMany(g => g).Where(r => r.TargetId is not null).Select(r => r.TargetId!.Value).ToList();
+        var targetAccess = await entries.GetChainAccessAsync(targetIds, viewer.UserId);
+
+        var backlinkRows = await entries.GetBacklinksAsync(entry.Id);
+        var backlinkAccess = await entries.GetChainAccessAsync(backlinkRows.Select(b => b.Id).ToList(), viewer.UserId);
+        var backlinks = backlinkRows
+            .Where(b => backlinkAccess.GetValueOrDefault(b.Id, ChainAccess.Missing) is { PrivateBlocked: false, Unlisted: false })
+            .Select(b => new BacklinkDto(b.PublicId, b.RootPublicId, b.Title ?? b.RootTitle))
+            .ToList();
+
+        EntryDto Map(EntryRow e) => ToDto(e, parts, targetAccess, viewer);
+        return new ThreadDto(
+            Map(entry), ancestors.Select(Map).ToList(), replies.Select(Map).ToList(), backlinks, access.InProtectedThread);
+    }
+
+    /// <summary>
+    /// Keeps the replies a viewer may see in a thread. A reply is listed when it is public or
+    /// protected, or the viewer wrote it; an unlisted or private reply hides its whole subtree.
+    /// Tombstones stay only when something below them is shown.
+    /// </summary>
+    internal static List<EntryRow> Prune(EntryRow root, IReadOnlyList<EntryRow> descendants, Viewer viewer)
+    {
+        var children = descendants.ToLookup(d => d.ParentId);
+        var keep = new HashSet<long>();
+
+        bool Visit(EntryRow node)
+        {
+            var anyChild = false;
+            foreach (var c in children[node.Id])
+            {
+                var listed = c.Vis is Visibility.Public or Visibility.Protected || c.AuthorId == viewer.UserId;
+                if (listed && Visit(c)) anyChild = true;
+            }
+            var shown = !node.IsDeleted || anyChild;
+            if (shown) keep.Add(node.Id);
+            return shown;
+        }
+
+        Visit(root);
+        return descendants.Where(d => keep.Contains(d.Id)).ToList();
+    }
+
+    private static EntryDto ToDto(
+        EntryRow e, EntryParts parts, IReadOnlyDictionary<long, ChainAccess> targetAccess, Viewer viewer)
+    {
+        var mine = viewer.UserId == e.AuthorId;
+        if (e.IsDeleted)
+        {
+            return new EntryDto(e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility,
+                null, "", null, [], [], [], null, Deleted: true, CanEdit: false, CanDelete: false, e.CreatedAt, e.UpdatedAt);
+        }
+
+        var isProtected = e.Vis == Visibility.Protected;
+        var protection = isProtected
+            ? new ProtectionDto(Kdf, Cipher, e.KdfIterations!.Value, Convert.ToBase64String(e.KdfSalt!),
+                Convert.ToBase64String(e.CipherIv!), Convert.ToBase64String(e.Ciphertext!))
+            : null;
+
+        // Files of a protected entry are listed inside its ciphertext (with their real names).
+        var files = isProtected
+            ? []
+            : parts.Files[e.Id].Select(f => new FileDto(f.Id, f.FileName, f.ContentType, f.SizeBytes, f.Encrypted, FileUrl(f.Id))).ToList();
+
+        var refs = parts.References[e.Id].Select(r =>
+        {
+            if (r.Url is not null) return new ReferenceDto("url", r.Url, r.Label, null, null, null, false, false);
+            var visible = r.TargetId is { } tid && !targetAccess.GetValueOrDefault(tid, ChainAccess.Missing).PrivateBlocked;
+            return visible && !r.TargetDeleted
+                ? new ReferenceDto("entry", null, r.Label, r.TargetPublicId, r.TargetRootPublicId,
+                    r.TargetTitle ?? r.TargetRootTitle, Unavailable: false, Deleted: false)
+                : new ReferenceDto("entry", null, r.Label, null, null, null, Unavailable: true, Deleted: r.TargetDeleted);
+        }).ToList();
+
+        return new EntryDto(
+            e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility,
+            e.Title, e.Body, new AuthorDto(e.AuthorUsername),
+            parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
+            Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt);
+    }
+
+    public static string FileUrl(Guid id) => $"/api/files/{id}";
+}
