@@ -1,0 +1,486 @@
+using System.Data;
+using Bytelog.Api.Entries;
+using Dapper;
+using Npgsql;
+
+namespace Bytelog.Api.Data;
+
+public sealed class EntryRow
+{
+    public long Id { get; init; }
+    public string PublicId { get; init; } = "";
+    public long? ParentId { get; init; }
+    public string? ParentPublicId { get; init; }
+    public long? RootId { get; init; }
+    public string? RootPublicId { get; init; }
+    public string? RootTitle { get; init; }
+    public int Depth { get; init; }
+    public long AuthorId { get; init; }
+    public string AuthorUsername { get; init; } = "";
+    public string Visibility { get; init; } = "public";
+    public string? Title { get; init; }
+    public string Body { get; init; } = "";
+    public int? KdfIterations { get; init; }
+    public byte[]? KdfSalt { get; init; }
+    public byte[]? CipherIv { get; init; }
+    public byte[]? Ciphertext { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public DateTime UpdatedAt { get; init; }
+    public DateTime? DeletedAt { get; init; }
+    public long ReplyCount { get; init; }
+
+    public Visibility Vis => VisibilityNames.FromDb(Visibility);
+    public bool IsDeleted => DeletedAt is not null;
+}
+
+public sealed class EntryTagRow
+{
+    public long EntryId { get; init; }
+    public string Name { get; init; } = "";
+}
+
+public sealed class EntryFileRow
+{
+    public long EntryId { get; init; }
+    public Guid Id { get; init; }
+    public string FileName { get; init; } = "";
+    public string ContentType { get; init; } = "";
+    public long SizeBytes { get; init; }
+    public bool Encrypted { get; init; }
+}
+
+public sealed class EntryReferenceRow
+{
+    public long EntryId { get; init; }
+    public int Position { get; init; }
+    public string? Url { get; init; }
+    public string? Label { get; init; }
+    public long? TargetId { get; init; }
+    public string? TargetPublicId { get; init; }
+    public string? TargetRootPublicId { get; init; }
+    public string? TargetTitle { get; init; }
+    public string? TargetRootTitle { get; init; }
+    public bool TargetDeleted { get; init; }
+}
+
+public sealed class BacklinkRow
+{
+    public long Id { get; init; }
+    public string PublicId { get; init; } = "";
+    public string? RootPublicId { get; init; }
+    public string? Title { get; init; }
+    public string? RootTitle { get; init; }
+    public DateTime CreatedAt { get; init; }
+}
+
+/// <summary>
+/// What a viewer may do with an entry, given the entry and all of its ancestors.
+/// </summary>
+/// <param name="PrivateBlocked">Some entry on the chain is private and not the viewer's: the entry is invisible.</param>
+/// <param name="Unlisted">Some entry on the chain is unlisted and not the viewer's: reachable by link only, never listed.</param>
+/// <param name="InProtectedThread">The entry or an ancestor is protected: new replies must be encrypted too.</param>
+public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProtectedThread)
+{
+    public static readonly ChainAccess Missing = new(true, true, false);
+}
+
+/// <summary>Tags, files and references for a set of entries, keyed by internal entry id.</summary>
+public sealed record EntryParts(
+    ILookup<long, EntryTagRow> Tags, ILookup<long, EntryFileRow> Files, ILookup<long, EntryReferenceRow> References);
+
+public enum EntryWriteStatus { Ok, NotFound, ParentNotFound, ProtectedThread, InvalidFiles, InvalidReferences }
+
+/// <summary>
+/// Data access for entries. Top-level posts and replies share one table and one code path;
+/// an entry and its tags, files and references are always written in one transaction.
+/// Only public ids leave this class in DTOs; internal ids are for joins.
+/// </summary>
+public sealed class EntryRepository(NpgsqlDataSource db)
+{
+    private const string EntryColumns = """
+        e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
+        r.title AS root_title, e.depth, e.author_id, u.username AS author_username, e.visibility, e.title, e.body,
+        e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.created_at, e.updated_at, e.deleted_at
+        """;
+
+    private const string EntryJoins = """
+        JOIN users u ON u.id = e.author_id
+        LEFT JOIN entries p ON p.id = e.parent_id
+        LEFT JOIN entries r ON r.id = e.root_id
+        """;
+
+    // ---- reads ------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Top-level entries, newest first, with a body excerpt and the number of listed replies.
+    /// Without <paramref name="authorId"/>: the public front page (public and protected only).
+    /// With it: that author's own entries of every visibility.
+    /// </summary>
+    public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListRootsAsync(
+        int offset, int limit, int excerptLength, string? tag, long? authorId)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        const string filter = """
+            e.parent_id IS NULL AND e.deleted_at IS NULL
+            AND (CASE WHEN @authorId::bigint IS NULL THEN e.visibility IN ('public', 'protected')
+                      ELSE e.author_id = @authorId::bigint END)
+            AND (@tag::text IS NULL OR EXISTS (
+                SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
+                WHERE et.entry_id = e.id AND t.name = @tag::text))
+            """;
+        var args = new { offset, limit, excerptLength, tag, authorId };
+        var items = await conn.QueryAsync<EntryRow>($"""
+            SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, e.visibility,
+                   e.title, left(e.body, @excerptLength) AS body, e.created_at, e.updated_at,
+                   (SELECT count(*) FROM entries c
+                    WHERE c.root_id = e.id AND c.deleted_at IS NULL AND c.visibility IN ('public', 'protected')) AS reply_count
+            FROM entries e
+            JOIN users u ON u.id = e.author_id
+            WHERE {filter}
+            ORDER BY e.created_at DESC, e.id DESC
+            OFFSET @offset LIMIT @limit
+            """, args);
+        var total = await conn.ExecuteScalarAsync<long>($"SELECT count(*) FROM entries e WHERE {filter}", args);
+        return (items.AsList(), total);
+    }
+
+    public async Task<EntryRow?> GetAsync(string publicId)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.QuerySingleOrDefaultAsync<EntryRow>(
+            $"SELECT {EntryColumns} FROM entries e {EntryJoins} WHERE e.public_id = @publicId", new { publicId });
+    }
+
+    /// <summary>Ancestors of an entry, root first.</summary>
+    public async Task<IReadOnlyList<EntryRow>> GetAncestorsAsync(long id)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<EntryRow>($"""
+            WITH RECURSIVE up AS (
+                SELECT parent_id AS id, 1 AS lvl FROM entries WHERE id = @id AND parent_id IS NOT NULL
+                UNION ALL
+                SELECT x.parent_id, up.lvl + 1 FROM entries x JOIN up ON x.id = up.id WHERE x.parent_id IS NOT NULL
+            )
+            SELECT {EntryColumns}
+            FROM up JOIN entries e ON e.id = up.id {EntryJoins}
+            ORDER BY up.lvl DESC
+            """, new { id });
+        return rows.AsList();
+    }
+
+    /// <summary>All descendants of an entry (any depth), oldest first, tombstones included.</summary>
+    public async Task<IReadOnlyList<EntryRow>> GetDescendantsAsync(long id)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<EntryRow>($"""
+            WITH RECURSIVE tree AS (
+                SELECT id FROM entries WHERE parent_id = @id
+                UNION ALL
+                SELECT c.id FROM entries c JOIN tree t ON c.parent_id = t.id
+            )
+            SELECT {EntryColumns}
+            FROM tree t JOIN entries e ON e.id = t.id {EntryJoins}
+            ORDER BY e.created_at, e.id
+            """, new { id });
+        return rows.AsList();
+    }
+
+    /// <summary>Evaluates each entry together with its ancestors for <paramref name="viewerId"/> (null = anonymous).</summary>
+    public async Task<IReadOnlyDictionary<long, ChainAccess>> GetChainAccessAsync(
+        IReadOnlyCollection<long> entryIds, long? viewerId, IDbConnection? conn = null, IDbTransaction? tx = null)
+    {
+        var ids = entryIds.Distinct().ToArray();
+        if (ids.Length == 0) return new Dictionary<long, ChainAccess>();
+
+        const string sql = """
+            WITH RECURSIVE chain AS (
+                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id
+                FROM entries e WHERE e.id = ANY(@ids)
+                UNION ALL
+                SELECT c.start_id, x.parent_id, x.visibility, x.author_id
+                FROM chain c JOIN entries x ON x.id = c.parent_id
+            )
+            SELECT start_id AS id,
+                   bool_or(visibility = 'private'  AND author_id IS DISTINCT FROM @viewerId::bigint) AS private_blocked,
+                   bool_or(visibility = 'unlisted' AND author_id IS DISTINCT FROM @viewerId::bigint) AS unlisted,
+                   bool_or(visibility = 'protected') AS in_protected_thread
+            FROM chain
+            GROUP BY start_id
+            """;
+        IEnumerable<(long Id, bool PrivateBlocked, bool Unlisted, bool InProtectedThread)> rows;
+        if (conn is null)
+        {
+            await using var own = await db.OpenConnectionAsync();
+            rows = await own.QueryAsync<(long, bool, bool, bool)>(sql, new { ids, viewerId });
+        }
+        else
+        {
+            rows = await conn.QueryAsync<(long, bool, bool, bool)>(sql, new { ids, viewerId }, tx);
+        }
+        return rows.ToDictionary(r => r.Id, r => new ChainAccess(r.PrivateBlocked, r.Unlisted, r.InProtectedThread));
+    }
+
+    public async Task<EntryParts> GetPartsAsync(IReadOnlyCollection<long> entryIds, bool includeReferences = true)
+    {
+        var ids = entryIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return new EntryParts(Empty<EntryTagRow>(), Empty<EntryFileRow>(), Empty<EntryReferenceRow>());
+
+        await using var conn = await db.OpenConnectionAsync();
+        var tags = await conn.QueryAsync<EntryTagRow>("""
+            SELECT et.entry_id, t.name
+            FROM entry_tags et JOIN tags t ON t.id = et.tag_id
+            WHERE et.entry_id = ANY(@ids)
+            ORDER BY et.entry_id, et.position
+            """, new { ids });
+        var files = await conn.QueryAsync<EntryFileRow>("""
+            SELECT ef.entry_id, f.id, f.file_name, f.content_type, f.size_bytes, f.encrypted
+            FROM entry_files ef JOIN files f ON f.id = ef.file_id
+            WHERE ef.entry_id = ANY(@ids)
+            ORDER BY ef.entry_id, ef.position
+            """, new { ids });
+        var refs = includeReferences
+            ? await conn.QueryAsync<EntryReferenceRow>("""
+                SELECT ref.entry_id, ref.position, ref.url, ref.label,
+                       t.id AS target_id, t.public_id AS target_public_id, tr.public_id AS target_root_public_id,
+                       t.title AS target_title, tr.title AS target_root_title,
+                       coalesce(t.deleted_at IS NOT NULL, false) AS target_deleted
+                FROM entry_references ref
+                LEFT JOIN entries t  ON t.id = ref.target_entry_id
+                LEFT JOIN entries tr ON tr.id = t.root_id
+                WHERE ref.entry_id = ANY(@ids)
+                ORDER BY ref.entry_id, ref.position
+                """, new { ids })
+            : [];
+
+        return new EntryParts(
+            tags.ToLookup(x => x.EntryId), files.ToLookup(x => x.EntryId), refs.ToLookup(x => x.EntryId));
+    }
+
+    /// <summary>Live entries that reference <paramref name="id"/>. The caller filters them by access.</summary>
+    public async Task<IReadOnlyList<BacklinkRow>> GetBacklinksAsync(long id)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<BacklinkRow>("""
+            SELECT DISTINCT e.id, e.public_id, rt.public_id AS root_public_id, e.title, rt.title AS root_title, e.created_at
+            FROM entry_references ref
+            JOIN entries e ON e.id = ref.entry_id
+            LEFT JOIN entries rt ON rt.id = e.root_id
+            WHERE ref.target_entry_id = @id AND e.deleted_at IS NULL
+            ORDER BY e.created_at DESC
+            """, new { id });
+        return rows.AsList();
+    }
+
+    public async Task<IReadOnlyList<(string Name, long Count)>> ListTagsAsync()
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<(string, long)>("""
+            SELECT t.name, count(*) AS count
+            FROM tags t
+            JOIN entry_tags et ON et.tag_id = t.id
+            JOIN entries e ON e.id = et.entry_id
+            WHERE e.parent_id IS NULL AND e.deleted_at IS NULL AND e.visibility IN ('public', 'protected')
+            GROUP BY t.name
+            ORDER BY count DESC, t.name
+            """);
+        return rows.AsList();
+    }
+
+    // ---- writes -----------------------------------------------------------------------------
+
+    public async Task<(EntryWriteStatus Status, string? PublicId)> CreateAsync(
+        long authorId, string? parentPublicId, EntryDraft draft)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        long? parentId = null;
+        if (parentPublicId is not null)
+        {
+            // FOR SHARE keeps the parent from being deleted or changed until we commit.
+            parentId = await conn.ExecuteScalarAsync<long?>(
+                "SELECT id FROM entries WHERE public_id = @parentPublicId AND deleted_at IS NULL FOR SHARE",
+                new { parentPublicId }, tx);
+            if (parentId is null) return (EntryWriteStatus.ParentNotFound, null);
+
+            var access = (await GetChainAccessAsync([parentId.Value], authorId, conn, tx)).GetValueOrDefault(parentId.Value, ChainAccess.Missing);
+            if (access.PrivateBlocked) return (EntryWriteStatus.ParentNotFound, null);
+            if (access.InProtectedThread && draft.Visibility is not (Visibility.Protected or Visibility.Private))
+                return (EntryWriteStatus.ProtectedThread, null);
+        }
+
+        var (check, refTargets) = await CheckLinksAsync(conn, tx, authorId, draft, selfId: null);
+        if (check != EntryWriteStatus.Ok) return (check, null);
+
+        var publicId = PublicId.New();
+        var p = draft.Protection;
+        var args = new
+        {
+            publicId, authorId, parentId, visibility = draft.Visibility.ToDb(), draft.Title, draft.Body,
+            kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
+        };
+        // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
+        var id = await conn.ExecuteScalarAsync<long>("""
+            INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, title, body,
+                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext)
+            SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
+                   @visibility, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext
+            FROM (SELECT 1) AS one
+            LEFT JOIN entries par ON par.id = @parentId::bigint
+            RETURNING id
+            """, args, tx);
+
+        await WritePartsAsync(conn, tx, id, draft, refTargets);
+        await tx.CommitAsync();
+        return (EntryWriteStatus.Ok, publicId);
+    }
+
+    /// <summary>Replaces a live entry's content and parts. Only the author may edit.</summary>
+    public async Task<EntryWriteStatus> UpdateAsync(long id, long authorId, EntryDraft draft)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        var access = (await GetChainAccessAsync([id], authorId, conn, tx)).GetValueOrDefault(id, ChainAccess.Missing);
+        if (access.PrivateBlocked) return EntryWriteStatus.NotFound;
+
+        // In a protected thread, an entry may only stay encrypted or become private. Whether the
+        // entry itself is protected right now counts too, so check against its ancestors only.
+        var parentInProtected = await conn.ExecuteScalarAsync<bool>("""
+            WITH RECURSIVE up AS (
+                SELECT parent_id AS id FROM entries WHERE id = @id
+                UNION ALL
+                SELECT x.parent_id FROM entries x JOIN up ON x.id = up.id WHERE up.id IS NOT NULL
+            )
+            SELECT EXISTS (SELECT 1 FROM up JOIN entries a ON a.id = up.id WHERE a.visibility = 'protected')
+            """, new { id }, tx);
+        if (parentInProtected && draft.Visibility is not (Visibility.Protected or Visibility.Private))
+            return EntryWriteStatus.ProtectedThread;
+
+        var p = draft.Protection;
+        var n = await conn.ExecuteAsync("""
+            UPDATE entries
+            SET visibility = @visibility, title = @Title, body = @Body,
+                kdf_iterations = @kdfIterations, kdf_salt = @kdfSalt, cipher_iv = @cipherIv, ciphertext = @ciphertext,
+                updated_at = now()
+            WHERE id = @id AND author_id = @authorId AND deleted_at IS NULL
+            """, new
+            {
+                id, authorId, visibility = draft.Visibility.ToDb(), draft.Title, draft.Body,
+                kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
+            }, tx);
+        if (n != 1) return EntryWriteStatus.NotFound;
+
+        var (check, refTargets) = await CheckLinksAsync(conn, tx, authorId, draft, selfId: id);
+        if (check != EntryWriteStatus.Ok) return check;
+
+        await DeletePartsAsync(conn, tx, id);
+        await WritePartsAsync(conn, tx, id, draft, refTargets);
+        await tx.CommitAsync();
+        return EntryWriteStatus.Ok;
+    }
+
+    /// <summary>
+    /// Soft delete: the row stays as a tombstone so replies keep their place, but its content,
+    /// ciphertext and parts are removed. Detached files become orphans for a later cleanup.
+    /// </summary>
+    public async Task<bool> DeleteAsync(long id)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        var n = await conn.ExecuteAsync("""
+            UPDATE entries
+            SET title = CASE WHEN parent_id IS NULL THEN '' ELSE NULL END,
+                body = '', kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
+                deleted_at = now(), updated_at = now()
+            WHERE id = @id AND deleted_at IS NULL
+            """, new { id }, tx);
+        if (n != 1) return false;
+
+        await DeletePartsAsync(conn, tx, id);
+        await tx.CommitAsync();
+        return true;
+    }
+
+    /// <summary>
+    /// Files must be the author's own uploads, encrypted exactly when the entry is protected.
+    /// Referenced entries must exist, be live, be visible to the author and not be the entry itself.
+    /// Returns internal ids for the referenced entries, by public id.
+    /// </summary>
+    private async Task<(EntryWriteStatus, Dictionary<string, long>)> CheckLinksAsync(
+        NpgsqlConnection conn, IDbTransaction tx, long authorId, EntryDraft draft, long? selfId)
+    {
+        var targets = new Dictionary<string, long>();
+
+        if (draft.FileIds.Count > 0)
+        {
+            var ids = draft.FileIds.ToArray();
+            var encrypted = draft.Visibility == Visibility.Protected;
+            var ok = await conn.ExecuteScalarAsync<int>("""
+                SELECT count(*)::int FROM files WHERE id = ANY(@ids) AND uploader_id = @authorId AND encrypted = @encrypted
+                """, new { ids, authorId, encrypted }, tx);
+            if (ok != ids.Length) return (EntryWriteStatus.InvalidFiles, targets);
+        }
+
+        var publicIds = draft.References.Where(r => r.EntryId is not null).Select(r => r.EntryId!).ToArray();
+        if (publicIds.Length > 0)
+        {
+            var rows = await conn.QueryAsync<(long Id, string PublicId)>(
+                "SELECT id, public_id FROM entries WHERE public_id = ANY(@publicIds) AND deleted_at IS NULL",
+                new { publicIds }, tx);
+            foreach (var (tid, pid) in rows) targets[pid] = tid;
+            if (targets.Count != publicIds.Length) return (EntryWriteStatus.InvalidReferences, targets);
+            if (selfId is { } self && targets.ContainsValue(self)) return (EntryWriteStatus.InvalidReferences, targets);
+
+            var access = await GetChainAccessAsync(targets.Values, authorId, conn, tx);
+            if (targets.Values.Any(t => access.GetValueOrDefault(t, ChainAccess.Missing).PrivateBlocked))
+                return (EntryWriteStatus.InvalidReferences, targets);
+        }
+        return (EntryWriteStatus.Ok, targets);
+    }
+
+    private static Task DeletePartsAsync(NpgsqlConnection conn, IDbTransaction tx, long id) =>
+        conn.ExecuteAsync("""
+            DELETE FROM entry_tags WHERE entry_id = @id;
+            DELETE FROM entry_files WHERE entry_id = @id;
+            DELETE FROM entry_references WHERE entry_id = @id;
+            """, new { id }, tx);
+
+    private static async Task WritePartsAsync(
+        NpgsqlConnection conn, IDbTransaction tx, long entryId, EntryDraft draft, Dictionary<string, long> refTargets)
+    {
+        if (draft.Tags.Count > 0)
+        {
+            var names = draft.Tags.ToArray();
+            await conn.ExecuteAsync("""
+                INSERT INTO tags (name) SELECT unnest(@names) ON CONFLICT (name) DO NOTHING;
+                INSERT INTO entry_tags (entry_id, tag_id, position)
+                SELECT @entryId, t.id, a.ord::int
+                FROM unnest(@names) WITH ORDINALITY AS a(name, ord)
+                JOIN tags t ON t.name = a.name;
+                """, new { entryId, names }, tx);
+        }
+
+        if (draft.FileIds.Count > 0)
+        {
+            var ids = draft.FileIds.ToArray();
+            await conn.ExecuteAsync("""
+                INSERT INTO entry_files (entry_id, file_id, position)
+                SELECT @entryId, a.id, a.ord::int FROM unnest(@ids) WITH ORDINALITY AS a(id, ord)
+                """, new { entryId, ids }, tx);
+        }
+
+        for (var i = 0; i < draft.References.Count; i++)
+        {
+            var r = draft.References[i];
+            long? target = r.EntryId is null ? null : refTargets[r.EntryId];
+            await conn.ExecuteAsync("""
+                INSERT INTO entry_references (entry_id, position, target_entry_id, url, label)
+                VALUES (@entryId, @position, @target, @Url, @Label)
+                """, new { entryId, position = i + 1, target, r.Url, r.Label }, tx);
+        }
+    }
+
+    private static ILookup<long, T> Empty<T>() => Array.Empty<T>().ToLookup(_ => 0L);
+}
