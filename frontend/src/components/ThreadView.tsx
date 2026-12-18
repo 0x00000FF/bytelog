@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api-client";
-import { entryHref, formatDateTime } from "@/lib/format";
+import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
 import type { Entry, Me, Thread } from "@/lib/types";
 import { Composer } from "./Composer";
 import { TagList } from "./EntryList";
 import { Files, PayloadReferences, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
 import { VisibilityBadge } from "./VisibilityBadge";
-import { Icon, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
+import { Icon, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
 
 export function ThreadView({ thread, me }: { thread: Thread; me: Me | null }) {
   return (
@@ -139,6 +139,11 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
     <header>
       {title && <TitleTag className="entry-title">{isPage ? title : <Link href={entryHref(entry.id)}>{title}</Link>}</TitleTag>}
       <div className="meta">
+        {entry.category && (
+          <Link href={categoryHref(entry.category.slug)} className="category-link">
+            <Icon icon={faFolder} /> {entry.category.name}
+          </Link>
+        )}
         <span className="author">{entry.author?.username}</span>
         <Link href={entryHref(entry.id)} className="permalink">
           <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>

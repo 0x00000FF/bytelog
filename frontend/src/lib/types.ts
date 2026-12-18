@@ -41,6 +41,7 @@ export interface Entry {
   rootId: string | null;
   depth: number;
   visibility: Visibility;
+  category: CategoryRef | null;
   title: string | null;
   body: string;
   author: Author | null;
@@ -58,6 +59,7 @@ export interface Entry {
 export interface EntrySummary {
   id: string;
   visibility: Visibility;
+  category: CategoryRef | null;
   title: string;
   excerpt: string;
   author: Author;
@@ -70,6 +72,11 @@ export interface EntrySummary {
 export interface CategoryRef {
   slug: string;
   name: string;
+}
+
+export interface Category extends CategoryRef {
+  position: number;
+  postCount: number;
 }
 
 export interface SearchHit {
@@ -127,6 +134,8 @@ export interface ReferenceInput {
 export interface EntryInput {
   parentId?: string;
   visibility: Visibility;
+  /** Category slug; posts only. */
+  category?: string;
   title?: string;
   body?: string;
   tags?: string[];

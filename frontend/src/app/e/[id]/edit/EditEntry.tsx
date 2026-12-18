@@ -31,6 +31,7 @@ export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedT
   const initial: ComposerInitial = unlocked
     ? {
         visibility: entry.visibility,
+        category: entry.category?.slug ?? null,
         title: isRoot ? entry.title ?? "" : unlocked.payload.title ?? "",
         body: unlocked.payload.body,
         tags: entry.tags,
@@ -41,6 +42,7 @@ export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedT
       }
     : {
         visibility: entry.visibility,
+        category: entry.category?.slug ?? null,
         title: entry.title ?? "",
         body: entry.body,
         tags: entry.tags,

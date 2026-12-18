@@ -32,8 +32,19 @@ await page.waitForURL(`${WEB}/`);
 check("login via UI", await page.locator(`text=${USER}`).first().isVisible());
 
 
+// categories: create one in the admin page (name may already exist from an earlier run)
+const CATEGORY = `E2E 분류 ${Date.now() % 100000}`;
+await page.click('a:has-text("카테고리")');
+await page.waitForSelector(".category-manager");
+await page.fill('input[placeholder="새 카테고리 이름"]', CATEGORY);
+await page.click('.new-category button[type="submit"]');
+await page.waitForSelector(`.category-manager input[value="${CATEGORY}"]`);
+check("admin creates a category", true);
+
 // public post with markup-looking text and a reference
 await page.goto(`${WEB}/write`);
+await page.waitForSelector(".category-select");
+await page.selectOption(".category-select", { label: CATEGORY });
 await page.fill(".title-input", "평문 테스트 <b>굵게?</b>");
 await page.fill(".body-input", "<script>alert('xss')</script>\n\n  들여쓰기와\n줄바꿈이 그대로 보여야 합니다.");
 const tagField = page.locator(".tag-input input");
@@ -63,6 +74,15 @@ check("entry text uses KoPubWorld 바탕", /batang/i.test(fonts.body), fonts.bod
 const loaded = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family); });
 check("KoPubWorld font files actually load", loaded.some((f) => /dotum/i.test(f)) && loaded.some((f) => /batang/i.test(f)), loaded.join(","));
 await page.screenshot({ path: `${SHOTS}/1-public-post.png`, fullPage: true });
+check("post shows its category", (await page.locator(".entry-page .category-link").innerText()).includes(CATEGORY));
+await page.click(`.sidebar a:has-text("${CATEGORY}")`);
+await page.waitForSelector(".entry-list", { state: "visible" });
+check("sidebar category leads to its posts", (await page.locator(".page-title >> visible=true").innerText()).includes(CATEGORY)
+  && (await page.locator(".entry-list >> visible=true").innerText()).includes("평문 테스트"));
+await page.goto(`${publicUrl}/edit`);
+await page.waitForSelector(".category-select");
+check("edit keeps the selected category", (await page.locator(".category-select option:checked").innerText()) === CATEGORY);
+await page.goto(publicUrl);
 
 // protected post with an encrypted image
 await page.goto(`${WEB}/write`);

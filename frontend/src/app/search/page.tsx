@@ -5,7 +5,7 @@ import { Highlight } from "@/components/Highlight";
 import { VisibilityBadge } from "@/components/VisibilityBadge";
 import { Icon, faChevronLeft, faChevronRight, faMagnifyingGlass, faReply } from "@/components/icons";
 import { apiGet } from "@/lib/api-server";
-import { entryHref, formatDateTime } from "@/lib/format";
+import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
 import type { Page, SearchHit } from "@/lib/types";
 
 export const metadata = { title: "검색", robots: { index: false } };
@@ -40,7 +40,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/search">["s
               <div className="meta">
                 <span>{h.author.username}</span>
                 <time dateTime={h.createdAt}>{formatDateTime(h.createdAt)}</time>
-                {h.category && <span>{h.category.name}</span>}
+                {h.category && <Link href={categoryHref(h.category.slug)} className="category-link">{h.category.name}</Link>}
               </div>
               <TagList tags={h.tags} />
             </li>

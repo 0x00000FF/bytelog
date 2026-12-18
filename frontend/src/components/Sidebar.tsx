@@ -1,13 +1,30 @@
 import Link from "next/link";
 import { apiGet } from "@/lib/api-server";
-import { Icon, faTag } from "./icons";
+import { categoryHref } from "@/lib/format";
+import type { Category } from "@/lib/types";
+import { Icon, faFolder, faTag } from "./icons";
 
 interface TagCount { name: string; count: number }
 
 export async function Sidebar() {
-  const tags = (await apiGet<TagCount[]>("/api/tags")) ?? [];
+  const [categories, tags] = await Promise.all([
+    apiGet<Category[]>("/api/categories").then((c) => c ?? []),
+    apiGet<TagCount[]>("/api/tags").then((t) => t ?? []),
+  ]);
   return (
     <>
+      {categories.length > 0 && (
+        <section className="side-section">
+          <h2 className="side-title"><Icon icon={faFolder} /> 카테고리</h2>
+          <ul className="side-categories">
+            {categories.map((c) => (
+              <li key={c.slug}>
+                <Link href={categoryHref(c.slug)}>{c.name}</Link> <span className="count">{c.postCount}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {tags.length > 0 && (
         <section className="side-section">
           <h2 className="side-title"><Icon icon={faTag} /> 태그</h2>

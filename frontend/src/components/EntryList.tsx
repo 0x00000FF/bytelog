@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { formatDateTime } from "@/lib/format";
+import { categoryHref, formatDateTime } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
 import { VisibilityBadge } from "./VisibilityBadge";
-import { Icon, faChevronLeft, faChevronRight, faReply, faTag } from "./icons";
+import { Icon, faChevronLeft, faChevronRight, faFolder, faReply, faTag } from "./icons";
 
 export function TagList({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
@@ -39,6 +39,11 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
             </h2>
             {e.excerpt && <p className="excerpt plain">{e.excerpt}</p>}
             <div className="meta">
+              {e.category && (
+                <Link href={categoryHref(e.category.slug)} className="category-link">
+                  <Icon icon={faFolder} /> {e.category.name}
+                </Link>
+              )}
               <span>{e.author.username}</span>
               <time dateTime={e.createdAt}>{formatDateTime(e.createdAt)}</time>
               {e.replyCount > 0 && (

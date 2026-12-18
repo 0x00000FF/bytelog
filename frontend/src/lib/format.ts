@@ -10,3 +10,5 @@ export function formatBytes(n: number): string {
 }
 
 export const entryHref = (id: string) => `/e/${id}`;
+
+export const categoryHref = (slug: string) => `/category/${encodeURIComponent(slug)}`;

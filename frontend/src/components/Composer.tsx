@@ -1,16 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, api, uploadFile } from "@/lib/api-client";
 import { formatBytes } from "@/lib/format";
 import { encryptFile, sealPayload, type EncryptedFileRef, type EntryPayload } from "@/lib/protected-crypto";
-import type { EntryInput, FileInfo, ReferenceInput, Visibility } from "@/lib/types";
+import type { Category, EntryInput, FileInfo, ReferenceInput, Visibility } from "@/lib/types";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
 import { Icon, faCircleExclamation, faPaperclip, faPlus, faSpinner, faXmark } from "./icons";
 
 export interface ComposerInitial {
   visibility: Visibility;
+  category?: string | null;
   title: string;
   body: string;
   tags: string[];
@@ -65,6 +66,14 @@ export function Composer({
   const allowed: Visibility[] = protectedThread ? ["protected", "private"] : ["public", "unlisted", "protected", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
     allowed.includes(initial.visibility) ? initial.visibility : allowed[0]);
+  const [category, setCategory] = useState(initial.category ?? "");
+  const [categories, setCategories] = useState<Category[] | null>(null);
+  useEffect(() => {
+    if (!isRoot) return;
+    let live = true;
+    api<Category[]>("/api/categories").then((c) => { if (live) setCategories(c); }).catch(() => {});
+    return () => { live = false; };
+  }, [isRoot]);
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
   const [tags, setTags] = useState<string[]>(initial.tags);
@@ -119,7 +128,7 @@ export function Composer({
         const sealed = await sealPayload(password, payload);
         input = {
           visibility,
-          ...(isRoot ? { title } : {}),
+          ...(isRoot ? { title, ...(category ? { category } : {}) } : {}),
           tags,
           fileIds: files.map((f) => f.id),
           protection: sealed,
@@ -130,7 +139,7 @@ export function Composer({
           setBusy(`올리는 중: ${f.name}`);
           ids.push((await uploadFile(f, f.name, false)).id);
         }
-        input = { visibility, title, body, tags, fileIds: ids, references };
+        input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags, fileIds: ids, references };
       }
 
       setBusy("저장하는 중…");
@@ -159,6 +168,13 @@ export function Composer({
           </label>
         ))}
       </fieldset>
+
+      {isRoot && categories && categories.length > 0 && (
+        <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="카테고리">
+          <option value="">카테고리 없음</option>
+          {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+        </select>
+      )}
 
       {(isRoot || !compact) && (
         <input
