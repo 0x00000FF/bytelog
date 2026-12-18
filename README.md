@@ -23,9 +23,10 @@ ASP.NET Core Web API + Next.js(React)로 만든 블로그 엔진.
 | --- | --- |
 | 제목 | 글은 필수, 댓글은 선택 |
 | 본문 | **순수 텍스트만**. 마크업으로 렌더링하지 않는다. 제어문자, bidi override, 짝 없는 서로게이트를 제거하고 NFC로 정규화한다 |
-| 태그 | 소문자로 정규화, 최대 10개 |
+| 카테고리 | 글만(댓글 X), 하나. 관리자가 관리하는 평면 목록 |
+| 태그 | 소문자로 정규화, 최대 10개. 쉼표·Enter로 뱃지가 되는 입력 |
 | 파일 | 먼저 업로드한 뒤 엔트리에 첨부. 서버가 바이트를 직접 검사해 형식을 판정한다(sniffing). 이미지만 인라인, 나머지는 다운로드 |
-| 레퍼런스 | 다른 엔트리 또는 외부 http(s) URL. 역참조("이 엔트리를 참조한 글")를 보여준다 |
+| 레퍼런스 | 논문·도서(저자, 일자, 제목, 출판사, 권(호), 시작쪽–끝쪽, DOI 또는 URL), 웹(저자, 제목, URL), 다른 엔트리. 그 순서로 표시하고, 엔트리 참조는 역참조("이 엔트리를 참조한 글")를 만든다 |
 
 ### 공개 범위(visibility)
 
@@ -39,6 +40,17 @@ ASP.NET Core Web API + Next.js(React)로 만든 블로그 엔진.
 판정은 **조상 체인 전체**로 한다. 남의 비공개 엔트리 아래에 있는 댓글은 보이지 않는다.
 링크공개 엔트리와 그 아래 댓글은 링크로만 보이고, 역참조 목록에는 나오지 않는다.
 스레드 안의 링크공개 또는 비공개 댓글은 그 하위 댓글까지 함께 숨겨진다.
+
+### 버전관리와 임시저장
+
+- `entries`가 최신 버전의 **캐시**다. 읽을 때 기록을 재생하지 않는다.
+- 수정마다 `entry_revisions`에 **증분**을 남긴다(본문은 줄 단위 diff, 나머지는 바뀐 필드만).
+  리비전 1, 11, 21…은 전체 스냅샷이라 어떤 리비전이든 증분을 최대 9개만 적용해 복원한다.
+  보호된 엔트리는 암호문을 diff할 수 없어 리비전마다 스냅샷이다.
+- 글과 댓글 모두 작성자는 기록 화면(`/e/{id}/history`)에서 비교하고 되돌릴 수 있다.
+  되돌리기도 새 리비전이다. 엔트리를 지우면 기록도 지운다.
+- 작성 중인 내용은 5초마다 임시저장된다(서버, 본인만). 보호됨으로 쓰는 중이면 같은 비밀번호로
+  봉인해서 저장하므로 평문이 서버에 남지 않는다.
 
 ### 보호된 엔트리 암호화
 
@@ -65,8 +77,16 @@ file    = AES-256-GCM(파일마다 랜덤 키, ...)   ← 그 키는 payload 안
 - 비밀번호 해시: **Argon2id**. PHC 문자열(`$argon2id$v=19$m=19456,t=2,p=1$…`)로 저장하고,
   파라미터가 바뀌면 로그인 성공 시 다시 해싱한다. libargon2(argon2-cffi)와의 호환을
   테스트로 확인한다.
-- 첫 가입자가 관리자다. 새 글은 관리자만 쓰고(`Blog:OnlyAdminsCanPost`), 댓글은 가입자
-  누구나 쓸 수 있다.
+- 첫 가입자가 관리자다. 새 글은 관리자만 쓴다(`Blog:OnlyAdminsCanPost`).
+- **댓글 작성자**: 관리자가 `/admin/settings`에서 회원, 비회원, SNS 계정(네이버, 카카오,
+  LinkedIn, X, Google, GitHub, Facebook)을 고른다. SNS는 서버에 OAuth 앱 키
+  (`Authentication:External:{key}:ClientId/ClientSecret`, 콜백 `https://{사이트}/api/auth/signin-{key}`)가
+  있는 것만 켤 수 있다. 키는 DB가 아니라 설정에 둔다.
+- **비회원 댓글**: 이름과 이메일을 받고, 화면에는 `이름(192.168.*.*)`으로 표시한다. 이메일은
+  공개하지 않는다. 비회원은 수정, 삭제, 첨부를 할 수 없고, IP당 10분에 5번까지만 쓸 수 있다.
+- **수집 정보**: 모든 작성과 수정마다 IP, User-Agent, Accept-Language, Referer,
+  Client Hints를 리비전에 저장한다. 관리자 화면에서 볼 수 있다.
+- 프로필: 표시 이름, 소개(텍스트), 프로필 사진(PNG, JPEG, GIF, WebP, 2MB 이하). `/u/{username}`에서 공개한다.
 - **로그인 제한(Redis)**: 15분 윈도우 안에서 앞선 실패가 n번이면 n×3초를 기다린 뒤에
   검증한다(0, 3, 6, 9, 12초). **5번째 실패에서 해당 IP를 30분 차단**한다(`429` +
   `Retry-After`).
@@ -89,6 +109,25 @@ API는 `ReverseProxy:KnownProxies`/`KnownNetworks`에 등록된 프록시의 헤
 API와 Next.js는 외부에 직접 노출하지 않는다. 개발 환경(Next rewrite)은 위조가 가능하다는
 점을 감안하고 쓴다.
 
+## 관리자 페이지와 접속 기록
+
+`/admin`에는 통계, 글, 댓글, 태그, 카테고리, 접속 기록, 댓글 설정이 있다.
+
+- 브라우저가 페이지를 볼 때마다 `/api/visits`로 보고한다. 서버는 경로, 엔트리, 리퍼러, 전체 IP,
+  User-Agent, Client Hints, 로그인 사용자를 저장한다.
+- 고유 방문자는 `HMAC(Visits:HashKey, 날짜|IP|UA)`로 센다. 운영에서는 `HashKey`를 설정해야
+  재시작 후에도 이어서 센다. 봇과 도구(headless 포함)는 표시만 하고 통계에서 뺀다.
+- `Visits:RetentionDays`(기본 90일)가 지난 기록은 매시간 지운다. 통계 시간대는
+  `Visits:TimeZone`(기본 Asia/Seoul)이다.
+- 관리자도 남의 비공개 엔트리 내용은 볼 수 없다(메타데이터만 보인다).
+
+### ⚠️ 개인정보
+
+비회원 이메일, IP, User-Agent와 접속 기록은 개인정보보호법상 개인정보다. 공개 운영 전에
+수집 항목, 목적, 보유기간을 고지하는 개인정보처리방침을 두고, 보유기간을 실제 설정
+(`Visits:RetentionDays` 등)과 맞춰야 한다. 엔트리 리비전의 수집 정보는 엔트리를 지울 때 함께
+지워지지만, 별도의 보유기간 정리는 아직 없다.
+
 ## 실행 (개발)
 
 요구 사항: .NET SDK 9 이상, Node.js 20.9 이상, Docker.
@@ -110,8 +149,8 @@ rewrite로 고정된다.
 
 ```sh
 cd backend && dotnet test                     # 단위: Argon2id(libargon2 호환), 텍스트 정규화, 검증 규칙
-python tests/smoke/api_smoke.py               # API E2E 70개 항목(빈 DB 필요) — tests/smoke/README.md
-cd tests/e2e && npm install && npm test       # 브라우저 E2E 28개 항목(Chrome headless)
+python tests/smoke/api_smoke.py               # API E2E(빈 DB 필요) — tests/smoke/README.md
+cd tests/e2e && npm install && npm test       # 브라우저 E2E(Chrome headless)
 node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/crosscheck.py
                                               # 브라우저 암호화를 pyca/cryptography로 교차 복호화
 ```
@@ -124,7 +163,8 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
   저작권은 문화체육관광부와 한국출판인회의에 있으며, 무료 사용과 임베딩이 허용된다.
   다만 woff2는 원본(OTF)을 변환한 것이라 약관상 "수정본"(제2조④)에 해당한다.
   공개 운영 전에 최신 약관을 공식 배포처에서 확인할 것.
-- 아이콘: Font Awesome Free(SVG, `@fortawesome/react-fontawesome`).
+- 아이콘: Font Awesome Free(SVG, `@fortawesome/react-fontawesome`, brands 포함). 네이버와
+  카카오는 Font Awesome에 없어서 브랜드색 배지로 대신한다.
 
 ## 남은 일 / 알려진 제약
 
@@ -137,3 +177,7 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
 - 세션 무효화(비밀번호 변경 시 기존 쿠키 폐기)와 Data Protection 키 영속화(다중 인스턴스)는
   아직 없다.
 - 한글 폰트 서브셋(unicode-range 분할)을 하면 첫 로딩이 크게 줄어든다.
+- 실제 SNS 로그인은 각 서비스의 키가 있어야 끝까지 검증할 수 있다. 지금은 공급자로 넘어가는
+  리다이렉트(콜백 URL 포함)만 더미 키로 테스트한다.
+- 프로필 사진은 리사이즈하지 않는다(CSS로 크기만 맞춘다).
+- 관리자의 태그 이름 변경과 병합은 리비전을 남기지 않는다(과거 리비전에는 옛 태그 이름이 남는다).
