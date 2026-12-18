@@ -72,12 +72,21 @@ builder.Services.AddRateLimiter(o =>
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
 });
 
-// The API sits behind the Next.js server. Only loopback proxies are trusted by default;
-// add KnownProxies/KnownNetworks for other deployments.
+// Client addresses (login throttle, rate limits) come from X-Forwarded-For, but only when the
+// connection is from a trusted reverse proxy. Loopback is trusted by default; list the edge
+// proxy (e.g. Caddy) under ReverseProxy:KnownProxies / KnownNetworks. That proxy must replace or
+// append to X-Forwarded-For itself, or clients could pick their own address.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.ForwardLimit = 1;
+    o.ForwardLimit = config.GetValue("ReverseProxy:ForwardLimit", 1);
+    foreach (var ip in config.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+        o.KnownProxies.Add(System.Net.IPAddress.Parse(ip));
+    foreach (var cidr in config.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
+    {
+        var net = System.Net.IPNetwork.Parse(cidr);
+        o.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(net.BaseAddress, net.PrefixLength));
+    }
 });
 
 var maxUpload = config.GetValue<long?>($"{FileStorageOptions.Section}:MaxBytes") ?? new FileStorageOptions().MaxBytes;
