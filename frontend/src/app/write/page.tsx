@@ -8,7 +8,7 @@ export const metadata = { title: "글쓰기", robots: { index: false } };
 async function Write() {
   const { user } = await getAuthState();
   if (!user) redirect("/login?next=/write");
-  if (!user.isAdmin) return <p className="muted">블로그 주인만 새 글을 쓸 수 있습니다. 글에는 댓글을 달 수 있어요.</p>;
+  if (!user.isAdmin) redirect("/");
   return <NewPost />;
 }
 

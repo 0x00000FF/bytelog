@@ -10,7 +10,7 @@ function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
 }
 
-export function AuthForm({ mode, intro }: { mode: "login" | "register"; intro?: string }) {
+export function AuthForm({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
   const params = useSearchParams();
   const [username, setUsername] = useState("");
@@ -50,12 +50,11 @@ export function AuthForm({ mode, intro }: { mode: "login" | "register"; intro?: 
 
   return (
     <form className="auth-form" onSubmit={submit}>
-      {intro && <p className="muted">{intro}</p>}
       <input autoComplete="username" placeholder="사용자 이름" value={username} onChange={(e) => setUsername(e.target.value)} required />
       <input
         type="password"
         autoComplete={mode === "login" ? "current-password" : "new-password"}
-        placeholder={mode === "login" ? "비밀번호" : "비밀번호 (8자 이상)"}
+        placeholder="비밀번호"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         required
@@ -64,7 +63,6 @@ export function AuthForm({ mode, intro }: { mode: "login" | "register"; intro?: 
         <ul className="error">{errors.map((m, i) => <li key={i}><Icon icon={faCircleExclamation} /> {m}</li>)}</ul>
       )}
       {blockedFor > 0 && <p className="error">{Math.floor(blockedFor / 60)}분 {blockedFor % 60}초 후에 다시 시도할 수 있습니다.</p>}
-      {busy && mode === "login" && <p className="muted">로그인에 여러 번 실패하면 확인이 점점 늦어집니다.</p>}
       <button type="submit" disabled={busy || blockedFor > 0}>
         {busy && <Icon icon={faSpinner} spin />} {mode === "login" ? "로그인" : "가입"}
       </button>

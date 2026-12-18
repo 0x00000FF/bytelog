@@ -2,7 +2,7 @@ import Link from "next/link";
 import { formatDateTime } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
 import { VisibilityBadge } from "./VisibilityBadge";
-import { Icon, faChevronLeft, faChevronRight, faLock, faReply, faTag } from "./icons";
+import { Icon, faChevronLeft, faChevronRight, faReply, faTag } from "./icons";
 
 export function TagList({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
@@ -37,13 +37,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
             <h2 className="entry-card-title">
               <Link href={`/e/${e.id}`}>{e.title}</Link> <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
             </h2>
-            {e.visibility === "protected" ? (
-              <p className="excerpt muted">
-                <Icon icon={faLock} /> 비밀번호로 보호된 글입니다.
-              </p>
-            ) : (
-              e.excerpt && <p className="excerpt plain">{e.excerpt}</p>
-            )}
+            {e.excerpt && <p className="excerpt plain">{e.excerpt}</p>}
             <div className="meta">
               <span>{e.author.username}</span>
               <time dateTime={e.createdAt}>{formatDateTime(e.createdAt)}</time>

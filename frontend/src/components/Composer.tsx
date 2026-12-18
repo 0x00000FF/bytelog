@@ -6,7 +6,7 @@ import { formatBytes } from "@/lib/format";
 import { encryptFile, sealPayload, type EncryptedFileRef, type EntryPayload } from "@/lib/protected-crypto";
 import type { EntryInput, FileInfo, ReferenceInput, Visibility } from "@/lib/types";
 import { VISIBILITY } from "./VisibilityBadge";
-import { Icon, faCircleExclamation, faLock, faPaperclip, faPlus, faSpinner, faXmark } from "./icons";
+import { Icon, faCircleExclamation, faPaperclip, faPlus, faSpinner, faXmark } from "./icons";
 
 export interface ComposerInitial {
   visibility: Visibility;
@@ -77,7 +77,6 @@ export function Composer({
     initial.password ? { pw: initial.password, pw2: initial.password } : null);
   const password = typedPassword?.pw ?? defaultPassword ?? "";
   const password2 = typedPassword?.pw2 ?? defaultPassword ?? "";
-  const usingThreadPassword = !typedPassword && !!defaultPassword;
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -104,12 +103,12 @@ export function Composer({
       if (isProtected) {
         const files: EncryptedFileRef[] = [...encryptedFiles];
         for (const f of newFiles) {
-          setBusy(`암호화하여 올리는 중: ${f.name}`);
+          setBusy(`올리는 중: ${f.name}`);
           const enc = await encryptFile(f);
           const up = await uploadFile(enc.blob, "encrypted.bin", true);
           files.push({ id: up.id, name: f.name, type: f.type || "application/octet-stream", size: f.size, key: enc.key, iv: enc.iv });
         }
-        setBusy("암호화하는 중…");
+        setBusy("저장하는 중…");
         const payload: EntryPayload = {
           v: 1,
           ...(isRoot ? {} : { title: title.trim() || undefined }),
@@ -154,13 +153,12 @@ export function Composer({
       <fieldset className="visibility-picker">
         <legend className="sr-only">공개 범위</legend>
         {allowed.map((v) => (
-          <label key={v} className={visibility === v ? "selected" : ""} title={VISIBILITY[v].hint}>
+          <label key={v} className={visibility === v ? "selected" : ""}>
             <input type="radio" name="visibility" value={v} checked={visibility === v} onChange={() => setVisibility(v)} />
             <Icon icon={VISIBILITY[v].icon} /> {VISIBILITY[v].label}
           </label>
         ))}
       </fieldset>
-      <p className="hint muted">{VISIBILITY[visibility].hint}</p>
 
       {(isRoot || !compact) && (
         <input
@@ -172,11 +170,10 @@ export function Composer({
           maxLength={200}
         />
       )}
-      {isProtected && isRoot && <p className="hint muted">제목과 태그는 목록에 보이도록 암호화하지 않습니다.</p>}
 
       <textarea
         className="body-input plain"
-        placeholder={isRoot ? "본문 (텍스트만)" : "댓글 (텍스트만)"}
+        placeholder={isRoot ? "본문" : "댓글"}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         rows={compact ? 4 : 14}
@@ -234,9 +231,7 @@ export function Composer({
           ))}
         </ul>
         {droppedFiles > 0 && (
-          <p className="hint warn">
-            기존 첨부 {droppedFiles}개는 {isProtected ? "암호화되지 않은" : "암호화된"} 파일이라 이 공개 범위로 저장하면 빠집니다.
-          </p>
+          <p className="hint warn">기존 첨부 {droppedFiles}개가 빠집니다.</p>
         )}
         <label className="link-button file-picker">
           <Icon icon={faPaperclip} /> 파일 첨부
@@ -253,13 +248,8 @@ export function Composer({
 
       {isProtected && (
         <div className="password-box">
-          <p className="muted">
-            <Icon icon={faLock} /> {isRoot ? "본문, 레퍼런스, 첨부파일" : "제목, 본문, 레퍼런스, 첨부파일"}은 이 브라우저에서 암호화되어 전송됩니다.
-            비밀번호는 서버로 보내지 않으며, 잊으면 복구할 수 없습니다.
-            {usingThreadPassword && " 이 스레드를 연 비밀번호를 그대로 씁니다."}
-          </p>
           <div className="row">
-            <input type="password" autoComplete="new-password" placeholder="비밀번호 (8자 이상)" value={password} onChange={(e) => setTypedPassword({ pw: e.target.value, pw2: password2 })} />
+            <input type="password" autoComplete="new-password" placeholder="비밀번호" value={password} onChange={(e) => setTypedPassword({ pw: e.target.value, pw2: password2 })} />
             <input type="password" autoComplete="new-password" placeholder="비밀번호 확인" value={password2} onChange={(e) => setTypedPassword({ pw: password, pw2: e.target.value })} />
           </div>
         </div>

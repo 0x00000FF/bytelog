@@ -79,10 +79,8 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
         if (password) void attempt(password, false);
       }}
     >
-      <p className="muted">
-        <Icon icon={faLock} /> 비밀번호로 보호된 내용입니다. 복호화는 이 브라우저에서만 이루어집니다.
-      </p>
       <div className="row">
+        <Icon icon={faLock} className="muted" />
         <input
           type="password"
           autoComplete="off"
@@ -156,7 +154,7 @@ function EncryptedFile({ file }: { file: EncryptedFileRef }) {
       <button type="button" className="link-button" onClick={download} disabled={busy}>
         <Icon icon={busy ? faSpinner : faFileArrowDown} spin={busy} /> {file.name}
       </button>{" "}
-      <span className="muted">{formatBytes(file.size)} · <Icon icon={faLock} /> 암호화됨</span>
+      <span className="muted">{formatBytes(file.size)}</span>
       {error && <span className="error"> {error}</span>}
     </li>
   );
