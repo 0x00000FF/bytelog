@@ -1,0 +1,168 @@
+import { chromium } from "playwright-core";
+
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const WEB = process.env.BYTELOG_WEB ?? "http://localhost:3000";
+const USER = process.env.BYTELOG_USER ?? "owner";
+const PASSWORD = process.env.BYTELOG_PASSWORD ?? "correct horse battery";
+const SHOTS = process.argv[2] ?? "screenshots";
+const PIXEL = fileURLToPath(new URL("./pixel.png", import.meta.url));
+mkdirSync(SHOTS, { recursive: true });
+let fails = 0;
+const check = (name, cond, extra = "") => {
+  console.log(`${cond ? "PASS" : "FAIL"} ${name}${!cond && extra ? `  [${extra}]` : ""}`);
+  if (!cond) fails++;
+};
+
+// Uses the installed Google Chrome; no browser download needed.
+const browser = await chromium.launch({ channel: process.env.BYTELOG_BROWSER ?? "chrome", headless: true });
+const ctx = await browser.newContext({ locale: "ko-KR", viewport: { width: 1100, height: 900 } });
+const page = await ctx.newPage();
+const consoleErrors = [];
+page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
+page.on("pageerror", (e) => consoleErrors.push(String(e)));
+
+// login
+await page.goto(`${WEB}/login`);
+await page.fill('input[autocomplete="username"]', USER);
+await page.fill('input[type="password"]', PASSWORD);
+await page.click('button[type="submit"]');
+await page.waitForURL(`${WEB}/`);
+check("login via UI", await page.locator(`text=${USER}`).first().isVisible());
+
+
+// public post with markup-looking text and a reference
+await page.goto(`${WEB}/write`);
+await page.fill(".title-input", "평문 테스트 <b>굵게?</b>");
+await page.fill(".body-input", "<script>alert('xss')</script>\n\n  들여쓰기와\n줄바꿈이 그대로 보여야 합니다.");
+await page.fill('input[placeholder="태그 (쉼표로 구분)"]', "테스트, E2E");
+await page.click("text=레퍼런스 추가");
+await page.fill('input[placeholder="URL 또는 엔트리 퍼멀링크/ID"]', "https://learn.microsoft.com/aspnet/core");
+await page.fill('input[placeholder="설명 (선택)"]', "ASP.NET Core 문서");
+await page.click('button:has-text("발행")');
+await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
+const publicUrl = page.url();
+const bodyText = await page.locator(".entry-page .body-text").innerText();
+check("plain text shown verbatim (no markup executed)", bodyText.includes("<script>alert('xss')</script>") && bodyText.includes("  들여쓰기와"), bodyText);
+check("no <script> injected into DOM", (await page.locator(".entry-page script").count()) === 0);
+check("reference rendered as external link", (await page.locator('a[href="https://learn.microsoft.com/aspnet/core"][rel*="noopener"]').count()) === 1);
+const fonts = await page.evaluate(() => ({
+  ui: getComputedStyle(document.querySelector(".meta")).fontFamily,
+  body: getComputedStyle(document.querySelector(".entry-page .body-text")).fontFamily,
+}));
+check("UI font is KoPubWorld 돋움 (next/font local)", /dotum/i.test(fonts.ui), fonts.ui);
+check("entry text uses KoPubWorld 바탕", /batang/i.test(fonts.body), fonts.body);
+const loaded = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family); });
+check("KoPubWorld font files actually load", loaded.some((f) => /dotum/i.test(f)) && loaded.some((f) => /batang/i.test(f)), loaded.join(","));
+await page.screenshot({ path: `${SHOTS}/1-public-post.png`, fullPage: true });
+
+// protected post with an encrypted image
+await page.goto(`${WEB}/write`);
+await page.fill(".title-input", "보호된 여행 기록");
+await page.click('label:has-text("보호됨")');
+await page.fill(".body-input", "이 내용은 브라우저에서 암호화됩니다.\n서버는 평문을 모릅니다.");
+await page.setInputFiles('input[type="file"]', PIXEL);
+await page.fill('input[placeholder="비밀번호 (8자 이상)"]', "여행비밀번호2026");
+await page.fill('input[placeholder="비밀번호 확인"]', "여행비밀번호2026");
+await page.click('button:has-text("발행")');
+await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/, { timeout: 30000 });
+const protectedUrl = page.url();
+const protectedId = protectedUrl.split("/").pop();
+await page.waitForSelector(".unlock");
+const rawHtml = await (await page.request.get(protectedUrl)).text();
+check("server-rendered protected page has no plaintext", rawHtml.includes("보호된 여행 기록") && !rawHtml.includes("서버는 평문을 모릅니다"));
+
+const apiJson = await (await page.request.get(`${WEB}/api/entries/${protectedId}`)).json();
+check("API holds no plaintext for protected entry",
+  apiJson.entry.body === "" && !JSON.stringify(apiJson).includes("평문을") && apiJson.entry.protection.iterations === 600000);
+
+await page.fill('.unlock input[type="password"]', "틀린비밀번호");
+await page.click('.unlock button[type="submit"]');
+await page.waitForSelector(".unlock .error", { timeout: 15000 });
+check("wrong password rejected", (await page.locator(".unlock .error").innerText()).includes("맞지 않습니다"));
+
+await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
+await page.click('.unlock button[type="submit"]');
+await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
+check("decrypted in browser", (await page.locator(".entry-page .body-text").innerText()).includes("서버는 평문을 모릅니다"));
+await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
+const imgOk = await page.locator('.entry-page img[src^="blob:"]').evaluate((img) => img.complete && img.naturalWidth === 160);
+check("encrypted attachment decrypted and displayed", imgOk);
+check("attachment shows original name", (await page.locator(".entry-page .file").innerText()).includes("pixel.png"));
+await page.screenshot({ path: `${SHOTS}/2-protected-unlocked.png`, fullPage: true });
+
+// reply inside the protected thread: must be encrypted, password carried over
+const replyBox = page.locator(".replies > .composer");
+const radios = await replyBox.locator(".visibility-picker label").allInnerTexts();
+check("protected thread only offers 보호됨/비공개 for replies", radios.length === 2 && radios[0].includes("보호됨"), radios);
+await replyBox.locator(".body-input").fill("보호된 글에 단 댓글");
+await replyBox.locator('button:has-text("댓글 달기")').click();
+await page.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
+check("reply encrypted with thread password and auto-unlocked",
+  (await page.locator(".reply-tree .body-text").innerText()).includes("보호된 글에 단 댓글"));
+const apiJson2 = await (await page.request.get(`${WEB}/api/entries/${protectedId}`)).json();
+check("reply stored as ciphertext", apiJson2.replies.length === 1 && apiJson2.replies[0].visibility === "protected"
+  && apiJson2.replies[0].body === "" && !JSON.stringify(apiJson2).includes("단 댓글"));
+
+// edit the protected post (unlock → edit → re-encrypt)
+await page.goto(`${protectedUrl}/edit`);
+await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
+await page.click('.unlock button[type="submit"]');
+await page.waitForSelector(".body-input", { timeout: 15000 });
+check("edit form prefilled from decrypted payload", (await page.inputValue(".body-input")).includes("서버는 평문을 모릅니다"));
+await page.fill(".body-input", "수정된 비밀 내용");
+await page.click('button:has-text("저장")');
+await page.waitForURL(protectedUrl, { timeout: 30000 });
+await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
+await page.click('.unlock button[type="submit"]');
+await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
+check("edited content decrypts", (await page.locator(".entry-page .body-text").innerText()) === "수정된 비밀 내용");
+await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
+check("attachment survives re-encryption (per-file key)", true);
+
+// private post: visible to author, hidden from list
+await page.click('a:has-text("글쓰기")');
+await page.waitForSelector(".title-input");
+check("composer starts empty after publishing", (await page.inputValue(".title-input")) === "" && (await page.inputValue(".body-input")) === "");
+await page.fill(".title-input", "나만 보는 메모");
+await page.click('label:has-text("비공개")');
+await page.fill(".body-input", "비공개 메모");
+await page.click('button:has-text("발행")');
+await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
+const privateUrl = page.url();
+
+// anonymous view
+const anon = await browser.newContext({ locale: "ko-KR", viewport: { width: 1100, height: 900 } });
+const ap = await anon.newPage();
+await ap.goto(WEB);
+const listText = await ap.locator(".entry-list").innerText();
+check("anon list shows protected title with lock", listText.includes("보호된 여행 기록") && listText.includes("비밀번호로 보호된 글입니다"));
+check("anon list hides private", !listText.includes("나만 보는 메모"));
+await ap.screenshot({ path: `${SHOTS}/3-front-page-anon.png`, fullPage: true });
+await ap.goto(privateUrl);
+await ap.waitForSelector("text=찾을 수 없습니다");
+check("anon gets not-found page for private (noindex)", !(await ap.content()).includes("비공개 메모")
+  && (await ap.locator('meta[name="robots"][content*="noindex"]').count()) > 0);
+await ap.goto(publicUrl);
+await ap.waitForSelector(".entry-page");
+await ap.screenshot({ path: `${SHOTS}/5-anon-public.png`, fullPage: true });
+check("anon sees login prompt instead of reply box",
+  (await ap.locator(".replies").innerText()).includes("하면 댓글을 달 수 있습니다") && (await ap.locator(".replies .composer").count()) === 0);
+const robots = await ap.locator('meta[name="robots"]').count();
+check("public entry is indexable", robots === 0);
+await ap.goto(protectedUrl);
+check("protected entry marked noindex", (await ap.locator('meta[name="robots"]').getAttribute("content"))?.includes("noindex"));
+
+// mobile layout
+const mobile = await browser.newContext({ locale: "ko-KR", viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+const mp = await mobile.newPage();
+await mp.goto(publicUrl);
+await mp.screenshot({ path: `${SHOTS}/4-mobile.png`, fullPage: true });
+const overflow = await mp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+check("no horizontal overflow on mobile", !overflow);
+
+check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));
+await browser.close();
+console.log(`\n${fails === 0 ? "ALL PASSED" : `${fails} FAILED`}`);
+process.exit(fails ? 1 : 0);
