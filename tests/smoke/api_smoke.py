@@ -274,6 +274,25 @@ check("protected revisions keep each ciphertext",
 admin.delete(f"{API}/api/entries/{hist}")
 check("deleting an entry removes its history", admin.get(f"{API}/api/entries/{hist}/revisions/1").status_code == 404)
 
+# drafts --------------------------------------------------------------------------------------
+d1 = admin.post(f"{API}/api/drafts", json={"target": "new", "title": "초안 1", "sealed": False, "data": {"body": "쓰는 중"}})
+d2 = admin.post(f"{API}/api/drafts", json={"target": "new", "title": "초안 2", "sealed": False, "data": {"body": "또"}})
+check("new drafts are separate", d1.status_code == 201 and d2.status_code == 201 and d1.json()["id"] != d2.json()["id"], d1.text)
+r1d = admin.post(f"{API}/api/drafts", json={"target": f"reply:{pub}", "sealed": False, "data": {"body": "a"}}).json()["id"]
+r2d = admin.post(f"{API}/api/drafts", json={"target": f"reply:{pub}", "sealed": False, "data": {"body": "b"}}).json()["id"]
+check("one draft per reply/edit target (upsert)", r1d == r2d and admin.get(f"{API}/api/drafts/{r1d}").json()["data"] == {"body": "b"})
+check("drafts can be found by target", [d["id"] for d in admin.get(f"{API}/api/drafts", params={"target": f"reply:{pub}"}).json()] == [r1d])
+did = d1.json()["id"]
+r = admin.put(f"{API}/api/drafts/{did}", json={"target": "new", "title": "초안 1 (봉인)", "sealed": True, "data": {"iterations": 600000, "ciphertext": "x"}})
+got = admin.get(f"{API}/api/drafts/{did}").json()
+check("draft update keeps opaque data and sealed flag", r.status_code == 200 and got["sealed"] and got["data"]["ciphertext"] == "x" and got["title"] == "초안 1 (봉인)")
+check("drafts are private (other user)", alice.get(f"{API}/api/drafts/{did}").status_code == 404 and alice.get(f"{API}/api/drafts").json() == [])
+check("drafts need login", anon.get(f"{API}/api/drafts").status_code == 401)
+check("invalid draft target -> 400", admin.post(f"{API}/api/drafts", json={"target": "reply:x", "sealed": False, "data": {}}).status_code == 400)
+check("draft data must be an object", admin.post(f"{API}/api/drafts", json={"target": "new", "sealed": False, "data": "text"}).status_code == 400)
+check("oversized draft -> 413", admin.post(f"{API}/api/drafts", json={"target": "new", "sealed": False, "data": {"b": "가" * 400_000}}).status_code == 413)
+check("delete draft", admin.delete(f"{API}/api/drafts/{did}").status_code == 204 and admin.get(f"{API}/api/drafts/{did}").status_code == 404)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []
