@@ -9,6 +9,7 @@ export {
   faChevronLeft,
   faChevronRight,
   faClockRotateLeft,
+  faComment,
   faCircleExclamation,
   faEyeSlash,
   faFeather,
@@ -37,3 +38,5 @@ export {
   faUserPlus,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
+
+export { faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "@fortawesome/free-brands-svg-icons";

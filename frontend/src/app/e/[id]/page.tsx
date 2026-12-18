@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { ThreadView } from "@/components/ThreadView";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
-import type { Thread } from "@/lib/types";
+import type { CommentOptions, Thread } from "@/lib/types";
 
 const getThread = (id: string) => apiGet<Thread>(`/api/entries/${encodeURIComponent(id)}`);
 
@@ -23,12 +23,14 @@ export async function generateMetadata({ params }: PageProps<"/e/[id]">): Promis
 
 async function EntryPage({ params }: { params: PageProps<"/e/[id]">["params"] }) {
   const { id } = await params;
-  const [thread, auth] = await Promise.all([getThread(id), getAuthState()]);
+  const [thread, auth, options] = await Promise.all([
+    getThread(id), getAuthState(), apiGet<CommentOptions>("/api/auth/comment-options"),
+  ]);
   // Whether an entry exists depends on who asks (private entries), so this is a request-time
   // check. With Cache Components it runs after the shell is sent: the status stays 200, and
   // Next.js renders not-found.tsx and injects <meta name="robots" content="noindex">.
   if (!thread) notFound();
-  return <ThreadView thread={thread} me={auth.user} />;
+  return <ThreadView thread={thread} me={auth.user} options={options ?? undefined} />;
 }
 
 export default function Page({ params }: PageProps<"/e/[id]">) {

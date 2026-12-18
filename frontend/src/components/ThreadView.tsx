@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api-client";
 import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
-import type { Entry, Me, Thread } from "@/lib/types";
+import type { CommentOptions, Entry, Me, Thread } from "@/lib/types";
+import { GuestReply } from "./GuestReply";
+import { SignInOptions } from "./SignInOptions";
 import { Composer } from "./Composer";
 import { TagList } from "./EntryList";
 import { Files, PlainText, References } from "./EntryParts";
@@ -14,15 +16,17 @@ import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { Icon, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
 
-export function ThreadView({ thread, me }: { thread: Thread; me: Me | null }) {
+const NO_OPTIONS: CommentOptions = { members: true, guests: false, providers: [] };
+
+export function ThreadView({ thread, me, options = NO_OPTIONS }: { thread: Thread; me: Me | null; options?: CommentOptions }) {
   return (
     <UnlockProvider>
-      <ThreadInner thread={thread} me={me} />
+      <ThreadInner thread={thread} me={me} options={options} />
     </UnlockProvider>
   );
 }
 
-function ThreadInner({ thread, me }: { thread: Thread; me: Me | null }) {
+function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; options: CommentOptions }) {
   const { entry, ancestors, replies, referencedBy, replyMustBeProtected } = thread;
   const children = new Map<string, Entry[]>();
   for (const r of replies) {
@@ -60,15 +64,20 @@ function ThreadInner({ thread, me }: { thread: Thread; me: Me | null }) {
         <h2>댓글 {replies.filter((r) => !r.deleted).length > 0 && <span className="muted">{replies.filter((r) => !r.deleted).length}</span>}</h2>
         {!entry.deleted && (me
           ? <ReplyBox parent={entry} protectedThread={replyMustBeProtected} startOpen />
-          : <p className="muted"><Link href="/login">로그인</Link>하면 댓글을 달 수 있습니다.</p>)}
-        <ReplyTree parentId={entry.id} children_={children} me={me} protectedThread={replyMustBeProtected} />
+          : (
+            <>
+              <SignInOptions options={options} returnUrl={`/e/${entry.id}`} />
+              {options.guests && <GuestReply parentId={entry.id} protectedThread={replyMustBeProtected} />}
+            </>
+          ))}
+        <ReplyTree parentId={entry.id} children_={children} me={me} protectedThread={replyMustBeProtected} guests={options.guests} />
       </section>
     </>
   );
 }
 
-function ReplyTree({ parentId, children_, me, protectedThread }: {
-  parentId: string; children_: Map<string, Entry[]>; me: Me | null; protectedThread: boolean;
+function ReplyTree({ parentId, children_, me, protectedThread, guests }: {
+  parentId: string; children_: Map<string, Entry[]>; me: Me | null; protectedThread: boolean; guests: boolean;
 }) {
   const list = children_.get(parentId);
   if (!list) return null;
@@ -76,8 +85,8 @@ function ReplyTree({ parentId, children_, me, protectedThread }: {
     <ol className="reply-tree">
       {list.map((r) => (
         <li key={r.id} id={`e-${r.id}`}>
-          <EntryArticle entry={r} me={me} protectedThread={protectedThread || r.visibility === "protected"} />
-          <ReplyTree parentId={r.id} children_={children_} me={me} protectedThread={protectedThread || r.visibility === "protected"} />
+          <EntryArticle entry={r} me={me} guests={guests} protectedThread={protectedThread || r.visibility === "protected"} />
+          <ReplyTree parentId={r.id} children_={children_} me={me} guests={guests} protectedThread={protectedThread || r.visibility === "protected"} />
         </li>
       ))}
     </ol>
@@ -112,8 +121,8 @@ function ReplyBox({ parent, protectedThread, startOpen = false, onClose }: {
 }
 
 /** One entry — a post or a reply; they are the same thing and render the same way. */
-function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
-  entry: Entry; isPage?: boolean; me: Me | null; protectedThread?: boolean;
+function EntryArticle({ entry, isPage = false, me, protectedThread = false, guests = false }: {
+  entry: Entry; isPage?: boolean; me: Me | null; protectedThread?: boolean; guests?: boolean;
 }) {
   const router = useRouter();
   const [replying, setReplying] = useState(false);
@@ -182,7 +191,7 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
       <TagList tags={entry.tags} />
 
       <footer className="entry-actions">
-        {me && !isPage && (
+        {(me || guests) && !isPage && (
           <button type="button" className="link-button" onClick={() => setReplying((r) => !r)}>
             <Icon icon={faReply} /> 답글
           </button>
@@ -198,7 +207,9 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false }: {
         )}
         {error && <span className="error">{error}</span>}
       </footer>
-      {replying && <ReplyBox parent={entry} protectedThread={protectedThread} startOpen onClose={() => setReplying(false)} />}
+      {replying && (me
+        ? <ReplyBox parent={entry} protectedThread={protectedThread} startOpen onClose={() => setReplying(false)} />
+        : <GuestReply parentId={entry.id} protectedThread={protectedThread} onDone={() => setReplying(false)} />)}
     </article>
   );
 }

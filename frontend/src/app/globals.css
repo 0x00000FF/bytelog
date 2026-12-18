@@ -321,3 +321,18 @@ ins { color: var(--added); text-decoration: none; }
 .field { display: flex; flex-direction: column; gap: 0.35rem; }
 .field > span { font-size: 0.85rem; color: var(--muted); }
 .profile-form .actions { display: flex; justify-content: flex-end; align-items: center; gap: 1rem; }
+
+/* ---- sign-in options ------------------------------------------------------------------------- */
+
+.signin-options { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; }
+.sns-button { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.9rem; border: 1px solid var(--line); border-radius: 999px; color: var(--text); background: var(--surface); font-size: 0.9rem; }
+.sns-button:hover { text-decoration: none; border-color: var(--accent); }
+.brand-badge { display: inline-flex; align-items: center; justify-content: center; width: 1.1em; height: 1.1em; border-radius: 3px; font-size: 0.8em; font-weight: 700; line-height: 1; }
+.brand-badge.naver { background: #03c75a; color: #fff; }
+.brand-badge.kakao { background: #fee500; color: #191919; border-radius: 50%; font-size: 0.7em; }
+.brand-icon.google { color: #4285f4; }
+.brand-icon.facebook { color: #1877f2; }
+.brand-icon.linkedin { color: #0a66c2; }
+.author .brand-icon, .author .brand-badge { font-size: 0.85em; }
+.author.guest { color: var(--muted); }
+.guest-reply .row { flex-wrap: wrap; }

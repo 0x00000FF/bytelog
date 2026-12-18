@@ -29,7 +29,7 @@ await page.fill('input[autocomplete="username"]', USER);
 await page.fill('input[type="password"]', PASSWORD);
 await page.click('.auth-form button[type="submit"]');
 await page.waitForURL(`${WEB}/`);
-check("login via UI", await page.locator(`text=${USER}`).first().isVisible());
+check("login via UI", await page.waitForSelector("header .nav-me").then(() => true, () => false));
 
 
 // categories: create one in the admin page (name may already exist from an earlier run)
@@ -293,8 +293,8 @@ check("anon gets not-found page for private (noindex)", !(await ap.content()).in
 await ap.goto(publicUrl);
 await ap.waitForSelector(".entry-page");
 await ap.screenshot({ path: `${SHOTS}/5-anon-public.png`, fullPage: true });
-check("anon sees login prompt instead of reply box",
-  (await ap.locator(".replies").innerText()).includes("하면 댓글을 달 수 있습니다") && (await ap.locator(".replies .composer").count()) === 0);
+check("anon sees sign-in options instead of the reply box",
+  (await ap.locator(".replies .signin-options").count()) === 1 && (await ap.locator(".replies .composer:not(.guest-reply)").count()) === 0);
 const robots = await ap.locator('meta[name="robots"]').count();
 check("public entry is indexable", robots === 0);
 await ap.goto(protectedUrl);
@@ -313,6 +313,30 @@ check("search does not reveal private posts", !(await ap.content()).includes("�
 await ap.goto(`${WEB}/search?q=${encodeURIComponent("서버는 평문을")}`);
 await ap.waitForSelector(".search-summary", { state: "visible" });
 check("search cannot see protected bodies", (await ap.locator(".search-summary").innerText()).startsWith("0"));
+
+// guest comments: turned on by the admin, shown as 이름(a.b.*.*)
+const W = { headers: { "X-Bytelog-Request": "1" } };
+const before = await (await page.request.get(`${WEB}/api/admin/settings/comments`)).json();
+await page.request.put(`${WEB}/api/admin/settings/comments`, { ...W, data: { allowMembers: true, allowGuests: true, providers: [] } });
+// No edge proxy in development: the test supplies the client address the proxy would.
+const guestCtx = await browser.newContext({ locale: "ko-KR", extraHTTPHeaders: { "X-Forwarded-For": "203.0.113.45" } });
+const gp = await guestCtx.newPage();
+await gp.goto(publicUrl);
+await gp.waitForSelector(".guest-reply");
+check("signed-out visitors see the login option", (await gp.locator(".signin-options").innerText()).includes("로그인"));
+await gp.fill('.guest-reply input[placeholder="이름"]', "지나가던손님");
+await gp.fill('.guest-reply input[placeholder="이메일"]', "visitor@example.com");
+await gp.fill(".guest-reply textarea", "비회원으로 남기는 댓글");
+await gp.click('.guest-reply button[type="submit"]');
+await gp.waitForSelector('.reply-tree .author.guest:has-text("지나가던손님")');
+const guestName = (await gp.locator('.reply-tree .author.guest > span:not(.avatar)').last().innerText()).trim();
+check("guest comment shows 이름(a.b.*.*)", guestName === "지나가던손님(203.0.*.*)", guestName);
+check("guest email is not published", !(await (await gp.request.get(publicUrl)).text()).includes("visitor@example.com"));
+await gp.screenshot({ path: `${SHOTS}/8-guest-comment.png`, fullPage: true });
+await guestCtx.close();
+await page.request.put(`${WEB}/api/admin/settings/comments`, { ...W, data: {
+  allowMembers: before.allowMembers, allowGuests: before.allowGuests,
+  providers: before.providers.filter((p) => p.enabled).map((p) => p.key) } });
 
 // mobile layout
 const mobile = await browser.newContext({ locale: "ko-KR", viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });

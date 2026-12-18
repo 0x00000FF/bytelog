@@ -4,9 +4,22 @@ export type Visibility = "public" | "unlisted" | "protected" | "private";
 
 export interface Author {
   username: string;
-  /** Display name, or the username. */
+  /** Display name or username; for guests "이름(192.168.*.*)". */
   name: string;
   avatarUrl: string | null;
+  kind: "member" | "sns" | "guest";
+  provider: string | null;
+}
+
+export interface ProviderOption {
+  key: string;
+  name: string;
+}
+
+export interface CommentOptions {
+  members: boolean;
+  guests: boolean;
+  providers: ProviderOption[];
 }
 
 export interface Profile {
