@@ -247,4 +247,12 @@ export const errors: Messages["errors"] = {
   "code.fetch": "ファイルを読み込めませんでした。",
   "video.invalid": "無効な動画です。",
   "video.not_found": "動画が見つかりません。",
+  "backup.password_length": "バックアップのパスワードは {0} 文字以上 {1} 文字以下にしてください。",
+  "backup.not_a_backup": "bytelog のバックアップファイルではありません。",
+  "backup.unsupported_version": "このバージョンの bytelog では読めないバックアップ形式です。",
+  "backup.verification_failed": "バックアップを確認できませんでした。パスワードが違うか、ファイルが変更されています。",
+  "backup.corrupt": "バックアップファイルが壊れています。",
+  "backup.schema_newer": "新しい bytelog で作られたバックアップです（{0}）。このサーバーは {1} までです。",
+  "backup.schema_unknown": "この bytelog と履歴が合わないバックアップです。",
+  "backup.no_admin": "バックアップに管理者アカウントがありません。",
 };

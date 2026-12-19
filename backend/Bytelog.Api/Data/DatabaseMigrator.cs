@@ -15,7 +15,7 @@ public sealed class DatabaseMigrator(NpgsqlDataSource dataSource, ILogger<Databa
 
     public async Task MigrateAsync(CancellationToken ct = default)
     {
-        var scripts = LoadScripts();
+        var scripts = Scripts;
 
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await conn.ExecuteAsync("SELECT pg_advisory_lock(@LockKey)", new { LockKey });
@@ -46,7 +46,41 @@ public sealed class DatabaseMigrator(NpgsqlDataSource dataSource, ILogger<Databa
         }
     }
 
-    private static List<(string Version, string Sql)> LoadScripts()
+    /// <summary>The embedded scripts, oldest first. The last one's version is the app's schema version.</summary>
+    internal static IReadOnlyList<(string Version, string Sql)> Scripts => _scripts.Value;
+
+    /// <summary>The newest migration the app knows: what a backup records as its schema version.</summary>
+    internal static string LatestVersion => Scripts[^1].Version;
+
+    private static readonly Lazy<IReadOnlyList<(string Version, string Sql)>> _scripts = new(LoadScripts);
+
+    /// <summary>
+    /// Applies <paramref name="versions"/> (embedded scripts, in order) on an open transaction and records
+    /// them, without committing: a restore builds the schema, loads the data and finishes the schema in one
+    /// transaction. The caller holds the advisory lock (<see cref="LockAsync"/>).
+    /// </summary>
+    internal static async Task ApplyAsync(NpgsqlConnection conn, NpgsqlTransaction tx, IEnumerable<string> versions, ILogger log)
+    {
+        await conn.ExecuteAsync("""
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version    text        PRIMARY KEY,
+                applied_at timestamptz NOT NULL DEFAULT now()
+            )
+            """, transaction: tx);
+        var byVersion = Scripts.ToDictionary(s => s.Version, s => s.Sql, StringComparer.Ordinal);
+        foreach (var version in versions)
+        {
+            await conn.ExecuteAsync(byVersion[version], transaction: tx);
+            await conn.ExecuteAsync("INSERT INTO schema_migrations (version) VALUES (@version)", new { version }, tx);
+            log.LogInformation("Applied migration {Version}", version);
+        }
+    }
+
+    /// <summary>The migrations' advisory lock, for as long as the transaction lasts.</summary>
+    internal static Task LockAsync(NpgsqlConnection conn, NpgsqlTransaction tx) =>
+        conn.ExecuteAsync("SELECT pg_advisory_xact_lock(@LockKey)", new { LockKey }, tx);
+
+    private static IReadOnlyList<(string Version, string Sql)> LoadScripts()
     {
         var asm = Assembly.GetExecutingAssembly();
         const string prefix = "Bytelog.Api.Data.Migrations.";

@@ -208,6 +208,72 @@ API와 Next.js는 외부에 직접 노출하지 않는다. 개발 환경(Next re
   `link_previews`·`link_preview_images`·`video_posters`, 코드 임베드 `code_embeds`). DB는 다른 디스크나
   서버에 있을 수 있어 디스크 막대에 넣지 않고 따로 보여 준다.
 
+### 백업
+
+관리 → 설정 → 저장 공간의 "백업"에서 사이트 전체를 파일 하나(`.bytelog-backup`)로 내려받는다.
+관리자 비밀번호를 다시 확인하고(`usePasswordPrompt`), 백업 비밀번호를 두 번 받는다.
+
+- **담는 것**: DB 전체(테이블마다 `COPY … TO STDOUT (FORMAT binary)`, 한 스냅샷에서), 비밀 키
+  (`secret.key`), 사용 중인 사이트 아이콘, 업로드 파일. 저절로 다시 만들어지는 캐시(`link_previews`,
+  `code_embeds`)는 빼고, 글 썸네일(`entry_thumbnails`)은 넣을지 고른다(빼면 복원한 서버가 시작할 때
+  다시 만든다). GeoIP DB는 `scripts/fetch-geoip.sh`로 다시 받는다. `pg_dump`는 쓰지 않는다.
+- **흐름**: `POST /api/admin/backups`(관리자 비밀번호, 백업 비밀번호, 암호화·썸네일 여부)가 키를
+  유도하고 2분짜리 1회용 티켓을 준다. 브라우저가 `GET /api/admin/backups/{티켓}`을 내려받는 동안 서버는
+  응답에 바로 써 넣는다(메모리에 모으지도, 임시 파일을 남기지도 않는다). 화면은
+  `…/{티켓}/progress`로 진행을 따라간다. 한 번에 하나만 만든다.
+- **기록**: 백업(완료·중단, 크기, 옵션, 누가, 어느 IP)과 복원, 설치는 `admin_events`에 남고 같은 화면의
+  "기록"에 보인다.
+
+#### 백업 파일 형식 (형식 1)
+
+정수는 빅엔디언.
+
+```
+파일     = 헤더 | 본문 | 트레일러
+헤더     = "BYTELOGB" (8) | 형식 버전 (1) = 1 | 플래그 (1, bit0 암호화) | JSON 길이 (4)
+           | JSON { kdf: { name: "PBKDF2-SHA384", iterations: 100000, salt }, mac: "HMAC-SHA384",
+                    encryption: { cipher: "AES-256-GCM", chunkSize: 1048576 } | null }
+본문     = 레코드들 그대로, 또는 (암호화) 청크로 나눈 것
+청크     = 플래그 (1, bit0 마지막) | 길이 (4) | nonce (12, 무작위) | 암호문 | GCM 태그 (16)
+레코드   = 종류 (1: P 머리말, T 테이블, K 비밀 키, F 파일, M 매니페스트) | 이름 길이 (2) | 이름
+           | (조각 길이 (4) | 바이트)* | 0 (4)
+트레일러 = HMAC 태그 (48) | "BYTELOGE" (8) | 헤더+본문 길이 (8)                         — 64바이트
+
+마스터 키 = PBKDF2-HMAC-SHA384(비밀번호 NFC UTF-8, salt 32B, 100,000회) → 48바이트
+암호화 키 = HKDF-Expand-SHA384(마스터, "bytelog-backup/v1/enc", 32)    AES-256-GCM
+HMAC 키   = HKDF-Expand-SHA384(마스터, "bytelog-backup/v1/mac", 48)    HMAC-SHA384
+HMAC 태그 = HMAC-SHA384(HMAC 키, 헤더 | 본문 | 길이 (8))                 쓰인 바이트 그대로(암호화면 암호문)
+청크 AAD  = "bytelog-backup:v1" | SHA-256(헤더) | 청크 번호 (8) | 마지막 여부 (1)
+```
+
+- **HMAC**: 헤더(형식 버전, KDF 파라미터, salt, 암호화 여부, 청크 크기), 모든 청크, 매니페스트까지
+  파일의 모든 바이트와 그 길이를 덮는다. 바이트 하나가 바뀌거나, 잘리거나, 덧붙거나, 청크 순서가
+  바뀌면 검증에 실패한다. 마스터 키는 두 용도에 직접 쓰지 않고 HKDF로 나눈 키만 쓴다.
+- **암호화하지 않아도 비밀번호는 받는다**: HMAC 키가 비밀이어야 무결성 검증이 의미가 있기
+  때문이다. 이때 비밀번호는 검증에만 쓰인다(화면의 라벨이 "검증 비밀번호"로 바뀐다).
+- **청크**: 1MiB씩. AAD가 각 청크를 이 헤더, 자기 순서, 마지막인지에 묶어서 HMAC 없이도 순서
+  바꾸기와 잘라내기가 드러난다. nonce는 청크마다 무작위, salt가 백업마다 달라 키도 백업마다 다르다.
+- **머리말**(첫 레코드): 형식, 만든 시각, 사이트 이름, 앱 버전, 스키마 버전(마지막 마이그레이션)과
+  마이그레이션 목록, 테이블별 열 목록. **매니페스트**(마지막 레코드): 머리말을 다시 적고 모든
+  레코드의 크기와 SHA-256, 머리말의 SHA-256, 시퀀스 값. 그 뒤에는 아무것도 올 수 없다.
+
+#### 복원
+
+복원은 설치 마법사의 "마이그레이션 설치"에서 한다(빈 DB에만).
+
+1. 올린 파일을 한 번 끝까지 읽으며 HMAC을 검증한다(본문은 임시 파일로, 권한 600). 비밀번호가
+   틀린 것과 파일이 바뀐 것은 같은 오류(`backup.verification_failed`) 하나로 답하고, 그때까지 DB와
+   파일은 하나도 건드리지 않는다. 비교는 상수 시간이다.
+2. 통과하면 임시 파일에서 복호화하며 한 트랜잭션 안에서: 백업의 마이그레이션까지 스키마를 만들고,
+   외래 키를 잠시 내리고, 테이블을 `COPY … FROM STDIN (FORMAT binary)`로 채우고, 매니페스트의 해시와
+   모두 맞는지 확인한 뒤, 외래 키를 다시 걸고(검증), 시퀀스를 맞추고, 남은 마이그레이션을 적용한다.
+   파일과 비밀 키는 준비 폴더에 풀었다가 이때 제자리로 옮기고, 마지막에 커밋한다. 실패하면 롤백하고
+   준비 폴더와 임시 파일을 지운다.
+3. 백업의 스키마가 이 앱보다 새것이면(모르는 마이그레이션) 거절한다. 기록이 앱의 마이그레이션 앞부분과
+   맞지 않아도 거절한다.
+4. 비밀 키가 함께 복원되므로 봉인된 SNS·SMTP·LLM 키가 그대로 열린다. 단, `Secrets:Key`를 설정으로 준
+   서버라면 키 파일을 쓰지 않으니 같은 키를 설정해야 한다.
+
 ### ⚠️ 개인정보
 
 회원·비회원 이메일, IP, User-Agent, 접속 기록, 로그인 기록의 위치(GeoIP)와 브라우저
@@ -277,8 +343,11 @@ rewrite로 고정된다. `SITE_URL`(예: `https://blog.example.com`)도 빌드 �
 ## 테스트
 
 ```sh
-cd backend && dotnet test                     # 단위: Argon2id(libargon2 호환), 텍스트 정규화, 검증 규칙
+cd backend && dotnet test                     # 단위: Argon2id(libargon2 호환), 텍스트 정규화, 검증 규칙, 백업 형식
+BYTELOG_TEST_PG="Host=localhost;Username=bytelog;Password=bytelog;Database=postgres" dotnet test
+                                              # + 실제 PostgreSQL로 백업→복원 왕복(임시 DB를 만들고 지운다)
 python tests/smoke/api_smoke.py               # API E2E(빈 DB 필요) — tests/smoke/README.md
+python tests/smoke/backup_smoke.py            # 백업: 권한, 다운로드, 형식·HMAC을 따로 구현해 검증
 cd tests/e2e && npm install && npm test       # 브라우저 E2E(Chrome headless)
 node tests/e2e/i18n.mjs                       # 영어·일본어 화면, 언어 선택, 오류 번역
 node tests/e2e/account.mjs                    # 계정 보안(비밀번호, 2단계 인증, 기기, 기록)

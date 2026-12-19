@@ -246,4 +246,12 @@ export const errors = {
   "code.fetch": "파일을 불러오지 못했습니다.",
   "video.invalid": "올바르지 않은 영상입니다.",
   "video.not_found": "영상을 찾을 수 없습니다.",
+  "backup.password_length": "백업 비밀번호는 {0}자 이상 {1}자 이하여야 합니다.",
+  "backup.not_a_backup": "bytelog 백업 파일이 아닙니다.",
+  "backup.unsupported_version": "이 버전의 bytelog가 읽을 수 없는 백업 형식입니다.",
+  "backup.verification_failed": "백업 파일을 확인하지 못했습니다. 비밀번호가 틀렸거나 파일이 바뀌었습니다.",
+  "backup.corrupt": "백업 파일이 손상되었습니다.",
+  "backup.schema_newer": "더 새로운 bytelog에서 만든 백업입니다({0}). 이 서버는 {1}까지 압니다.",
+  "backup.schema_unknown": "이 bytelog와 기록이 맞지 않는 백업입니다.",
+  "backup.no_admin": "백업에 관리자 계정이 없습니다.",
 };

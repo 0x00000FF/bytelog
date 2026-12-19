@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Loading } from "@/components/Loading";
 import { Icon, faCircleExclamation, faDatabase, faHardDrive } from "@/components/icons";
 import { useI18n } from "@/i18n/client";
@@ -8,6 +8,7 @@ import { api } from "@/lib/api-client";
 import { formatBytes } from "@/lib/format";
 import "@/components/charts/charts.css";
 import "@/styles/storage.css";
+import { BackupSection, EventList, type AdminEvent } from "./BackupSection";
 
 interface Part { bytes: number; count?: number | null }
 
@@ -80,10 +81,15 @@ export function StoragePanel() {
   const t = m.storage;
   const [info, setInfo] = useState<StorageInfo | null>(null);
   const [failed, setFailed] = useState(false);
+  const [events, setEvents] = useState<AdminEvent[] | null>(null);
+  const loadEvents = useCallback(() => {
+    api<AdminEvent[]>("/api/admin/events?limit=20").then(setEvents, () => setEvents([]));
+  }, []);
 
   useEffect(() => {
     api<StorageInfo>("/api/admin/storage").then(setInfo, () => setFailed(true));
-  }, []);
+    loadEvents();
+  }, [loadEvents]);
 
   if (failed) return <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>;
   if (!info) return <Loading />;
@@ -120,6 +126,8 @@ export function StoragePanel() {
           { label: t.rest, bytes: Math.max(0, db.bytes - caches) },
         ]} />
       </section>
+      <BackupSection onRecorded={loadEvents} />
+      <EventList events={events} />
     </div>
   );
 }

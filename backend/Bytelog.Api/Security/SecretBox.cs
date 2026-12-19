@@ -26,8 +26,34 @@ public sealed class SecretBox
     public static SecretBox FromConfiguration(IConfiguration config, IHostEnvironment env)
     {
         if (config["Secrets:Key"] is { Length: > 0 } b64) return new SecretBox(Convert.FromBase64String(b64));
-        var path = Path.GetFullPath(Path.Combine(env.ContentRootPath, config["Secrets:KeyPath"] ?? "storage/secret.key"));
-        return new SecretBox(LoadOrCreateKeyFile(path));
+        return new SecretBox(LoadOrCreateKeyFile(KeyPathOf(config, env)!));
+    }
+
+    /// <summary>The key file (Secrets:KeyPath), or null when the key comes from Secrets:Key instead.</summary>
+    internal static string? KeyPathOf(IConfiguration config, IHostEnvironment env) =>
+        config["Secrets:Key"] is { Length: > 0 } ? null
+            : Path.GetFullPath(Path.Combine(env.ContentRootPath, config["Secrets:KeyPath"] ?? "storage/secret.key"));
+
+    /// <summary>The key itself, for a backup of the site (a backup without it could not open the sealed values).</summary>
+    internal byte[] ExportKey() => (byte[])_key.Clone();
+
+    /// <summary>Puts a key file in place at once (owner-only), replacing any there: a new install, or a restored site's key.</summary>
+    internal static void WriteKeyFile(string path, ReadOnlySpan<byte> key)
+    {
+        if (key.Length != 32) throw new ArgumentException("The key must be 32 bytes.", nameof(key));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp-" + Guid.NewGuid().ToString("N");
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        try
+        {
+            using (var w = new StreamWriter(temp, Encoding.ASCII, options)) w.Write(Convert.ToBase64String(key));
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 
     public byte[] Seal(ReadOnlySpan<byte> plaintext, string aad)

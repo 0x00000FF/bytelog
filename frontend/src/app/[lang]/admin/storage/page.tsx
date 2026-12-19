@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { PasswordPromptProvider } from "@/components/PasswordPrompt";
 import { getI18n } from "@/i18n/server";
+import { getAuthState } from "@/lib/session";
 import { StoragePanel } from "./StoragePanel";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -8,11 +10,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function Page() {
-  const { m } = await getI18n();
+  const [{ m }, { user }] = await Promise.all([getI18n(), getAuthState()]);
   return (
-    <>
+    <PasswordPromptProvider account={{ username: user?.username ?? "", name: user?.name, avatarUrl: user?.avatarUrl }}>
       <h1 className="admin-title">{m.admin.titles.storage}</h1>
       <StoragePanel />
-    </>
+    </PasswordPromptProvider>
   );
 }

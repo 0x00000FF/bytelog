@@ -72,6 +72,7 @@ builder.Services.AddSingleton<Bytelog.Api.Translation.LlmTranslator>();
 Bytelog.Api.Translation.LlmHttp.Configure(builder.Services);
 builder.Services.AddHostedService<Bytelog.Api.Translation.TranslationWorker>();
 builder.Services.AddSingleton<FileStorage>();
+Bytelog.Api.Maintenance.BackupEndpoints.AddBackups(builder.Services); // backups: one-time download tickets, the writer, the record
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 {
@@ -134,6 +135,9 @@ builder.Services.AddRateLimiter(o =>
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
+    // Admin actions that ask for the password again (backups, removing the install).
+    o.AddPolicy("reauth", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
 });
 
 // Client addresses (login throttle, rate limits) come from X-Forwarded-For, but only when the
@@ -188,6 +192,7 @@ Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(adminApi);
 Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
 Bytelog.Api.Admin.UserAdminEndpoints.MapUserAdminEndpoints(adminApi);
 Bytelog.Api.Maintenance.StorageEndpoints.MapStorageEndpoints(adminApi); // disk and database usage
+Bytelog.Api.Maintenance.BackupEndpoints.MapBackupEndpoints(adminApi); // backups to download, and the install/backup/restore record
 Bytelog.Api.Settings.SiteEndpoints.MapSiteEndpoints(app, adminApi);
 Bytelog.Api.Mail.MailEndpoints.MapMailEndpoints(app, adminApi);
 Bytelog.Api.Translation.TranslationEndpoints.MapTranslationEndpoints(app, adminApi);

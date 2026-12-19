@@ -247,4 +247,12 @@ export const errors: Messages["errors"] = {
   "code.fetch": "Couldn't load the file.",
   "video.invalid": "Invalid video.",
   "video.not_found": "Couldn't find the video.",
+  "backup.password_length": "The backup password must be {0} to {1} characters.",
+  "backup.not_a_backup": "This is not a bytelog backup file.",
+  "backup.unsupported_version": "This version of bytelog can't read this backup format.",
+  "backup.verification_failed": "The backup couldn't be verified: the password is wrong or the file was changed.",
+  "backup.corrupt": "The backup file is damaged.",
+  "backup.schema_newer": "This backup was made by a newer bytelog ({0}). This server knows up to {1}.",
+  "backup.schema_unknown": "This backup's history doesn't match this bytelog.",
+  "backup.no_admin": "The backup has no admin account.",
 };
