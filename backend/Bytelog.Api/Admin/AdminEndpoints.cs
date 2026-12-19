@@ -86,7 +86,8 @@ public static class AdminEndpoints
             AND (@vis::text IS NULL OR e.visibility = @vis::text)
             AND (@pattern::text IS NULL
                  OR u.username ILIKE @pattern::text OR u.display_name ILIKE @pattern::text
-                 OR ((e.visibility <> 'private' OR e.author_id = @adminId)
+                 OR ((e.visibility <> 'private' OR e.author_id = @adminId
+                      OR (e.parent_id IS NOT NULL AND (SELECT p.author_id FROM entries p WHERE p.id = e.root_id) = @adminId))
                      AND (coalesce(e.title, '') || ' ' || e.body) ILIKE @pattern::text))
             """;
 
@@ -111,7 +112,7 @@ public static class AdminEndpoints
         var total = await conn.ExecuteScalarAsync<long>(
             $"SELECT count(*) FROM entries e JOIN users u ON u.id = e.author_id WHERE {filter}", args);
 
-        // "Private means author only" holds for admins too, including replies inside private threads.
+        // Admins see private content only where anyone would: their own, or private replies to their posts.
         var access = await entries.GetChainAccessAsync(rows.Select(r => r.InternalId).ToList(), adminId);
         var items = rows.Select(r =>
         {

@@ -16,6 +16,29 @@ public class EntryRulesTests
         return (ok, d, e);
     }
 
+    [Theory]
+    [InlineData("protected")]
+    [InlineData("unlisted")]
+    public void Replies_cannot_pick_protected_or_unlisted(string visibility)
+        => Assert.Contains("visibility", Validate(isRoot: false, title: null, visibility: visibility, body: null, protection: ValidProtection).Errors.Keys);
+
+    [Theory]
+    [InlineData("public")]
+    [InlineData("private")]
+    public void Replies_are_public_or_private(string visibility)
+        => Assert.True(Validate(isRoot: false, title: null, visibility: visibility).Ok);
+
+    [Fact]
+    public void A_reply_is_encrypted_when_it_carries_protection()
+    {
+        var r = Validate(isRoot: false, title: null, visibility: "private", body: null, protection: ValidProtection);
+        Assert.True(r.Ok, string.Join(",", r.Errors.Keys));
+        Assert.True(r.Draft.Encrypted);
+        Assert.Equal(Visibility.Private, r.Draft.Visibility);
+        Assert.Contains("body", Validate(isRoot: false, title: null, body: "평문", protection: ValidProtection).Errors.Keys);
+        Assert.False(Validate(isRoot: false, title: null).Draft.Encrypted);
+    }
+
     [Fact]
     public void Defaults_to_public()
         => Assert.Equal(Visibility.Public, Validate().Draft.Visibility);

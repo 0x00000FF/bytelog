@@ -25,9 +25,17 @@ public sealed record CreateEntryRequest(
     string? ParentId, string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection);
 
-/// <summary>Replaces the whole entry: a missing category means "uncategorized".</summary>
+/// <summary>
+/// Replaces the whole entry: a missing category means "uncategorized". When a post's protection
+/// changes, <see cref="Replies"/> carries every live reply re-encoded to match.
+/// </summary>
 public sealed record UpdateEntryRequest(
     string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
+    EntryReferenceInput[]? References, ProtectionInput? Protection, ReplyRewriteInput[]? Replies = null);
+
+/// <summary>One reply, as read at <see cref="Revision"/>, re-encoded for its post's new protection.</summary>
+public sealed record ReplyRewriteInput(
+    string? Id, int? Revision, string? Visibility, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection);
 
 public static class ReferenceKinds
@@ -50,7 +58,11 @@ public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byt
 /// <param name="Category">Category slug, or null for none. Only top-level entries have one.</param>
 public sealed record EntryDraft(
     Visibility Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
-    IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection);
+    IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection)
+{
+    /// <summary>The content is ciphertext: a protected post, or a reply in a protected post's thread.</summary>
+    public bool Encrypted => Protection is not null;
+}
 
 public static partial class EntryRules
 {
@@ -81,7 +93,10 @@ public static partial class EntryRules
     /// <summary>
     /// Validates and normalizes one entry, whether it is a post or a reply.
     /// Top-level entries need a title. Every entry needs some content: a body, a file or a
-    /// reference — or, when protected, its ciphertext (which holds body, references and file names).
+    /// reference — or, when encrypted, its ciphertext (which holds body, references and file names).
+    /// A post picks any visibility and is encrypted exactly when protected. A reply is public or
+    /// private, and is encrypted when it carries protection parameters; whether it must be is the
+    /// thread's call (its post's protection), checked when it is stored.
     /// </summary>
     public static bool TryValidate(
         bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
@@ -93,7 +108,9 @@ public static partial class EntryRules
 
         if (!VisibilityNames.TryParse(visibility, out var vis))
             errors["visibility"] = ["Visibility must be one of public, unlisted, protected, private."];
-        var isProtected = vis == Visibility.Protected;
+        else if (!isRoot && vis is not (Visibility.Public or Visibility.Private))
+            errors["visibility"] = ["댓글은 공개 또는 비공개만 고를 수 있습니다."];
+        var isProtected = isRoot ? vis == Visibility.Protected : protection is not null;
 
         string? categorySlug = null;
         if (!string.IsNullOrWhiteSpace(category))
@@ -107,7 +124,7 @@ public static partial class EntryRules
         if (isRoot && t.Length == 0) errors["title"] = ["Title is required for a top-level entry."];
         else if (PlainText.Length(t) > MaxTitleLength) errors["title"] = [$"Title must be at most {MaxTitleLength} characters."];
         else if (isProtected && !isRoot && t.Length > 0)
-            errors["title"] = ["A protected reply keeps its title inside the ciphertext."];
+            errors["title"] = ["An encrypted reply keeps its title inside the ciphertext."];
 
         var b = PlainText.Normalize(body);
         if (PlainText.Length(b) > MaxBodyLength) errors["body"] = [$"Body must be at most {MaxBodyLength} characters."];

@@ -35,6 +35,7 @@ public sealed class EntryRow
     public byte[]? KdfSalt { get; init; }
     public byte[]? CipherIv { get; init; }
     public byte[]? Ciphertext { get; init; }
+    public int Revision { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
     public DateTime? DeletedAt { get; init; }
@@ -97,9 +98,12 @@ public sealed class BacklinkRow
 /// <summary>
 /// What a viewer may do with an entry, given the entry and all of its ancestors.
 /// </summary>
-/// <param name="PrivateBlocked">Some entry on the chain is private and not the viewer's: the entry is invisible.</param>
+/// <param name="PrivateBlocked">
+/// Some entry on the chain is private and hidden from the viewer: a private post shows only to its
+/// author, a private reply to its author and the post's author. The entry is invisible.
+/// </param>
 /// <param name="Unlisted">Some entry on the chain is unlisted and not the viewer's: reachable by link only, never listed.</param>
-/// <param name="InProtectedThread">The entry or an ancestor is protected: every reply below it must be protected too.</param>
+/// <param name="InProtectedThread">The thread's post is protected: every reply in it is encrypted with the post's key.</param>
 public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProtectedThread)
 {
     public static readonly ChainAccess Missing = new(true, true, false);
@@ -109,7 +113,24 @@ public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProt
 public sealed record EntryParts(
     ILookup<long, EntryTagRow> Tags, ILookup<long, EntryFileRow> Files, ILookup<long, EntryReferenceRow> References);
 
-public enum EntryWriteStatus { Ok, NotFound, ParentNotFound, ProtectedThread, UnprotectedReplies, InvalidFiles, InvalidReferences, InvalidCategory }
+public enum EntryWriteStatus
+{
+    Ok, NotFound, ParentNotFound,
+    /// <summary>A reply in a protected post's thread is not encrypted with the post's key.</summary>
+    ProtectedThread,
+    /// <summary>A reply outside a protected thread is encrypted.</summary>
+    UnprotectedThread,
+    /// <summary>The post's protection changes but not every live reply comes along re-encoded.</summary>
+    RepliesMustFollow,
+    /// <summary>A reply rewrite is not for a reply of this post, changes its visibility, or is not expected.</summary>
+    InvalidReplyRewrite,
+    /// <summary>A reply changed after the client read it.</summary>
+    ReplyConflict,
+    InvalidFiles, InvalidReferences, InvalidCategory,
+}
+
+/// <summary>A reply re-encoded by the post's author when the post's protection changes.</summary>
+public sealed record ReplyRewrite(string PublicId, int Revision, EntryDraft Draft);
 
 /// <summary>
 /// Data access for entries. Top-level posts and replies share one table and one code path;
@@ -124,7 +145,7 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
         host(e.client_ip) AS client_ip, e.visibility,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body,
-        e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.created_at, e.updated_at, e.deleted_at
+        e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.created_at, e.updated_at, e.deleted_at
         """;
 
     private const string EntryJoins = """
@@ -225,16 +246,19 @@ public sealed class EntryRepository(NpgsqlDataSource db)
 
         const string sql = """
             WITH RECURSIVE chain AS (
-                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id
-                FROM entries e WHERE e.id = ANY(@ids)
+                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id,
+                       coalesce(r.author_id, e.author_id) AS root_author
+                FROM entries e LEFT JOIN entries r ON r.id = e.root_id
+                WHERE e.id = ANY(@ids)
                 UNION ALL
-                SELECT c.start_id, x.parent_id, x.visibility, x.author_id
+                SELECT c.start_id, x.parent_id, x.visibility, x.author_id, c.root_author
                 FROM chain c JOIN entries x ON x.id = c.parent_id
             )
             SELECT start_id AS id,
-                   bool_or(visibility = 'private'  AND author_id IS DISTINCT FROM @viewerId::bigint) AS private_blocked,
+                   bool_or(visibility = 'private' AND author_id IS DISTINCT FROM @viewerId::bigint
+                           AND (parent_id IS NULL OR root_author IS DISTINCT FROM @viewerId::bigint)) AS private_blocked,
                    bool_or(visibility = 'unlisted' AND author_id IS DISTINCT FROM @viewerId::bigint) AS unlisted,
-                   bool_or(visibility = 'protected') AS in_protected_thread
+                   bool_or(parent_id IS NULL AND visibility = 'protected') AS in_protected_thread
             FROM chain
             GROUP BY start_id
             """;
@@ -383,20 +407,12 @@ public sealed class EntryRepository(NpgsqlDataSource db)
                 new { parentPublicId }, tx);
             if (parentId is null) return (EntryWriteStatus.ParentNotFound, null);
 
-            // Hold the ancestors until commit: an ancestor turning protected meanwhile (UpdateAsync
-            // locks it FOR UPDATE) would otherwise end up with this plain reply below it.
-            await conn.ExecuteAsync("""
-                WITH RECURSIVE up AS (
-                    SELECT id, parent_id FROM entries WHERE id = @parentId
-                    UNION ALL
-                    SELECT x.id, x.parent_id FROM entries x JOIN up ON x.id = up.parent_id
-                )
-                SELECT e.id FROM entries e WHERE e.id IN (SELECT id FROM up) FOR SHARE
-                """, new { parentId }, tx);
+            // Hold the post until commit: if its protection changes meanwhile (UpdateAsync locks it
+            // FOR UPDATE), this reply must be among the ones re-encoded, or be written after.
+            var thread = await LockThreadAsync(conn, tx, parentId.Value, forUpdate: false);
             var access = (await GetChainAccessAsync([parentId.Value], authorId, conn, tx)).GetValueOrDefault(parentId.Value, ChainAccess.Missing);
             if (access.PrivateBlocked) return (EntryWriteStatus.ParentNotFound, null);
-            if (access.InProtectedThread && draft.Visibility != Visibility.Protected)
-                return (EntryWriteStatus.ProtectedThread, null);
+            if (thread.Check(draft) is var fit and not EntryWriteStatus.Ok) return (fit, null);
         }
 
         var (check, refTargets) = await CheckLinksAsync(conn, tx, authorId, draft, selfId: null);
@@ -431,42 +447,91 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         return (EntryWriteStatus.Ok, publicId);
     }
 
-    /// <summary>Replaces a live entry's content and parts. Only the author may edit.</summary>
-    public async Task<EntryWriteStatus> UpdateAsync(long id, long authorId, EntryDraft draft, RequestMeta? meta = null)
+    /// <summary>
+    /// Replaces a live entry's content and parts. Only the author may edit.
+    /// A reply must fit its thread: encrypted with the post's key exactly when the post is protected.
+    /// When a post's protection changes (protected or not, or a new password), every live reply
+    /// changes with it: <paramref name="replies"/> must hold each one re-encoded by the post's author,
+    /// at the revision the author read. Everything is stored in one transaction.
+    /// </summary>
+    public async Task<EntryWriteStatus> UpdateAsync(
+        long id, long authorId, EntryDraft draft, RequestMeta? meta = null, IReadOnlyList<ReplyRewrite>? replies = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
 
-        // Lock first: replies being written below wait for this to commit (see CreateAsync).
-        await conn.ExecuteAsync("SELECT id FROM entries WHERE id = @id FOR UPDATE", new { id }, tx);
+        // Lock order is post, then replies, everywhere: a reply waits while its post re-keys.
+        var thread = await LockThreadAsync(conn, tx, id, forUpdate: true);
+        if (thread.RootId is null) return EntryWriteStatus.NotFound;
+        var isRoot = thread.RootId == id;
+
         var access = (await GetChainAccessAsync([id], authorId, conn, tx)).GetValueOrDefault(id, ChainAccess.Missing);
         if (access.PrivateBlocked) return EntryWriteStatus.NotFound;
 
-        // Everything below a protected entry is protected. Whether the entry itself is protected
-        // right now does not matter here, so check against its ancestors only.
-        var parentInProtected = await conn.ExecuteScalarAsync<bool>("""
-            WITH RECURSIVE up AS (
-                SELECT parent_id AS id FROM entries WHERE id = @id
-                UNION ALL
-                SELECT x.parent_id FROM entries x JOIN up ON x.id = up.id WHERE up.id IS NOT NULL
-            )
-            SELECT EXISTS (SELECT 1 FROM up JOIN entries a ON a.id = up.id WHERE a.visibility = 'protected')
-            """, new { id }, tx);
-        if (parentInProtected && draft.Visibility != Visibility.Protected)
-            return EntryWriteStatus.ProtectedThread;
+        var rewrites = replies ?? [];
+        List<(long Id, ReplyRewrite Rewrite)> plan = [];
+        if (!isRoot)
+        {
+            if (rewrites.Count > 0) return EntryWriteStatus.InvalidReplyRewrite;
+            if (thread.Check(draft) is var fit and not EntryWriteStatus.Ok) return fit;
+        }
+        else
+        {
+            var next = ThreadKey.Of(draft);
+            if (!thread.SameKey(next))
+            {
+                var live = (await conn.QueryAsync<(long Id, string PublicId, int Revision, string Visibility)>("""
+                    SELECT id, public_id, revision, visibility FROM entries
+                    WHERE root_id = @id AND deleted_at IS NULL
+                    ORDER BY id
+                    FOR UPDATE
+                    """, new { id }, tx)).ToList();
+                var byId = rewrites.GroupBy(r => r.PublicId).ToDictionary(g => g.Key, g => g.First());
+                if (byId.Count != rewrites.Count) return EntryWriteStatus.InvalidReplyRewrite;
+                foreach (var reply in live)
+                {
+                    if (!byId.Remove(reply.PublicId, out var rw)) return EntryWriteStatus.RepliesMustFollow;
+                    if (rw.Revision != reply.Revision) return EntryWriteStatus.ReplyConflict;
+                    if (rw.Draft.Visibility.ToDb() != reply.Visibility) return EntryWriteStatus.InvalidReplyRewrite;
+                    if (next.Check(rw.Draft) != EntryWriteStatus.Ok) return EntryWriteStatus.InvalidReplyRewrite;
+                    plan.Add((reply.Id, rw));
+                }
+                // Left over: replies deleted since the author read the thread are fine to skip;
+                // anything else is not a reply of this post.
+                if (byId.Count > 0)
+                {
+                    var leftover = byId.Keys.ToArray();
+                    var deleted = await conn.ExecuteScalarAsync<int>(
+                        "SELECT count(*)::int FROM entries WHERE public_id = ANY(@leftover) AND root_id = @id AND deleted_at IS NOT NULL",
+                        new { leftover, id }, tx);
+                    if (deleted != leftover.Length) return EntryWriteStatus.InvalidReplyRewrite;
+                }
+            }
+            else if (rewrites.Count > 0)
+            {
+                return EntryWriteStatus.InvalidReplyRewrite;
+            }
+        }
 
-        // Becoming protected: the replies below would stay readable, so every live one must be
-        // protected already. The server cannot encrypt them; only their authors could.
-        if (draft.Visibility == Visibility.Protected && await conn.ExecuteScalarAsync<bool>("""
-            WITH RECURSIVE down AS (
-                SELECT id, visibility, deleted_at FROM entries WHERE parent_id = @id
-                UNION ALL
-                SELECT x.id, x.visibility, x.deleted_at FROM entries x JOIN down ON x.parent_id = down.id
-            )
-            SELECT EXISTS (SELECT 1 FROM down WHERE deleted_at IS NULL AND visibility <> 'protected')
-            """, new { id }, tx))
-            return EntryWriteStatus.UnprotectedReplies;
+        var status = await ApplyAsync(conn, tx, id, authorId, draft, meta, editorIsAuthor: true);
+        if (status != EntryWriteStatus.Ok) return status;
+        foreach (var (replyId, rw) in plan)
+        {
+            status = await ApplyAsync(conn, tx, replyId, authorId, rw.Draft, meta, editorIsAuthor: false);
+            if (status != EntryWriteStatus.Ok) return status;
+        }
+        await tx.CommitAsync();
+        return EntryWriteStatus.Ok;
+    }
 
+    /// <summary>
+    /// Writes one entry's new version and its revision. The caller holds the transaction and has
+    /// checked the thread rules. <paramref name="editorIsAuthor"/> is false only for replies a
+    /// post's author re-encodes; those keep their own author and may keep their own files.
+    /// </summary>
+    private async Task<EntryWriteStatus> ApplyAsync(
+        NpgsqlConnection conn, IDbTransaction tx, long id, long editorId, EntryDraft draft, RequestMeta? meta, bool editorIsAuthor)
+    {
         var (categoryOk, categoryId) = await ResolveCategoryAsync(conn, tx, draft.Category);
         if (!categoryOk) return EntryWriteStatus.InvalidCategory;
 
@@ -483,15 +548,15 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             SET visibility = @visibility, category_id = @categoryId, title = @Title, body = @Body, revision = revision + 1,
                 kdf_iterations = @kdfIterations, kdf_salt = @kdfSalt, cipher_iv = @cipherIv, ciphertext = @ciphertext,
                 updated_at = now()
-            WHERE id = @id AND author_id = @authorId AND deleted_at IS NULL
+            WHERE id = @id AND (NOT @editorIsAuthor OR author_id = @editorId) AND deleted_at IS NULL
             """, new
             {
-                id, authorId, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
+                id, editorId, editorIsAuthor, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
                 kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
             }, tx);
         if (n != 1) return EntryWriteStatus.NotFound;
 
-        var (check, refTargets) = await CheckLinksAsync(conn, tx, authorId, draft, selfId: id);
+        var (check, refTargets) = await CheckLinksAsync(conn, tx, editorId, draft, selfId: id);
         if (check != EntryWriteStatus.Ok) return check;
 
         await DeletePartsAsync(conn, tx, id);
@@ -501,15 +566,53 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         var hasHistory = await conn.ExecuteScalarAsync<bool>(
             "SELECT EXISTS (SELECT 1 FROM entry_revisions WHERE entry_id = @id)", new { id }, tx);
         if (!hasHistory)
+        {
+            var authorId = await conn.ExecuteScalarAsync<long>("SELECT author_id FROM entries WHERE id = @id", new { id }, tx);
             await InsertRevisionAsync(conn, tx, id, current.Revision, authorId, isSnapshot: true,
                 RevisionCodec.Snapshot(current.Content), current.UpdatedAt, meta: null);
+        }
 
         var revision = current.Revision + 1;
         var snapshot = RevisionCodec.NeedsSnapshot(revision, current.Content, next);
-        await InsertRevisionAsync(conn, tx, id, revision, authorId, snapshot,
+        await InsertRevisionAsync(conn, tx, id, revision, editorId, snapshot,
             snapshot ? RevisionCodec.Snapshot(next) : delta, createdAt: null, meta);
-        await tx.CommitAsync();
         return EntryWriteStatus.Ok;
+    }
+
+    /// <summary>A thread's post and the key its replies must be encrypted with (none when it is not protected).</summary>
+    private sealed record ThreadKey(bool Protected, int? Iterations, byte[]? Salt)
+    {
+        public long? RootId { get; init; }
+
+        public static ThreadKey Of(EntryDraft post) =>
+            new(post.Visibility == Visibility.Protected, post.Protection?.Iterations, post.Protection?.Salt);
+
+        /// <summary>Same password and parameters: replies encrypted under one stay readable under the other.</summary>
+        public bool SameKey(ThreadKey other) =>
+            Protected == other.Protected
+            && (!Protected || (Iterations == other.Iterations && Salt!.AsSpan().SequenceEqual(other.Salt)));
+
+        /// <summary>Replies use the post's salt and iterations, so one derived key opens the whole thread.</summary>
+        public EntryWriteStatus Check(EntryDraft reply) => Protected
+            ? reply.Protection is { } p && p.Iterations == Iterations && p.Salt.AsSpan().SequenceEqual(Salt)
+                ? EntryWriteStatus.Ok : EntryWriteStatus.ProtectedThread
+            : reply.Encrypted ? EntryWriteStatus.UnprotectedThread : EntryWriteStatus.Ok;
+    }
+
+    /// <summary>
+    /// Locks the post of <paramref name="entryId"/>'s thread and reads its key: FOR UPDATE when
+    /// <paramref name="entryId"/> is that post and <paramref name="forUpdate"/> is set, FOR SHARE otherwise.
+    /// </summary>
+    private static async Task<ThreadKey> LockThreadAsync(NpgsqlConnection conn, IDbTransaction tx, long entryId, bool forUpdate)
+    {
+        var rootId = await conn.ExecuteScalarAsync<long?>(
+            "SELECT coalesce(root_id, id) FROM entries WHERE id = @entryId AND deleted_at IS NULL", new { entryId }, tx);
+        if (rootId is null) return new ThreadKey(false, null, null);
+        var row = await conn.QuerySingleAsync<(string Visibility, int? Iterations, byte[]? Salt)>($"""
+            SELECT visibility, kdf_iterations, kdf_salt FROM entries WHERE id = @rootId
+            {(forUpdate && rootId == entryId ? "FOR UPDATE" : "FOR SHARE")}
+            """, new { rootId }, tx);
+        return new ThreadKey(row.Visibility == "protected", row.Iterations, row.Salt) { RootId = rootId };
     }
 
     public sealed record LoadedContent(RevisionContent Content, int Revision, DateTime UpdatedAt);
@@ -608,10 +711,14 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         if (draft.FileIds.Count > 0)
         {
             var ids = draft.FileIds.ToArray();
-            var encrypted = draft.Visibility == Visibility.Protected;
+            var encrypted = draft.Encrypted;
+            // Your own uploads, or files the entry already has (a post's author re-encoding a reply).
             var ok = await conn.ExecuteScalarAsync<int>("""
-                SELECT count(*)::int FROM files WHERE id = ANY(@ids) AND uploader_id = @authorId AND encrypted = @encrypted
-                """, new { ids, authorId, encrypted }, tx);
+                SELECT count(*)::int FROM files f
+                WHERE f.id = ANY(@ids) AND f.encrypted = @encrypted
+                  AND (f.uploader_id = @authorId
+                       OR EXISTS (SELECT 1 FROM entry_files ef WHERE ef.file_id = f.id AND ef.entry_id = @selfId::bigint))
+                """, new { ids, authorId, encrypted, selfId }, tx);
             if (ok != ids.Length) return (EntryWriteStatus.InvalidFiles, targets);
         }
 

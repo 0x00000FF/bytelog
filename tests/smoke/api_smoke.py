@@ -85,15 +85,25 @@ check("protected thread flags encrypted replies", pt["replyMustBeProtected"] is 
 # replies -------------------------------------------------------------------------------------
 r1 = create(alice, parentId=pub, body="댓글입니다").json()["id"]
 r1a = create(admin, parentId=r1, body="대댓글").json()["id"]
-rp = create(alice, parentId=pub, body="앨리스만 보는 댓글", visibility="private").json()["id"]
-ru = create(alice, parentId=pub, body="링크공개 댓글", visibility="unlisted").json()["id"]
-ru_child = create(admin, parentId=ru, body="링크공개 댓글의 답").json()["id"]
+rp = create(alice, parentId=pub, body="앨리스와 글쓴이만 보는 댓글", visibility="private").json()["id"]
+rp_child = create(admin, parentId=rp, body="비공개 댓글에 글쓴이가 단 답").json()["id"]
+bob, _ = session("bob", "bob-password-123")
+for vis in ("unlisted", "protected"):
+    r = create(alice, parentId=pub, body="댓글", visibility=vis)
+    check(f"replies cannot be {vis}", r.status_code == 400 and "visibility" in r.json().get("errors", {}), r.text)
+r = create(alice, parentId=pub, visibility="public", protection=prot_payload)
+check("replies to an unprotected post cannot be encrypted", r.status_code == 422, r.status_code)
 
 t = anon.get(f"{API}/api/entries/{pub}").json()
 rids = [x["id"] for x in t["replies"]]
 check("thread shows public replies, nested", r1 in rids and r1a in rids, rids)
-check("thread hides private reply from others", rp not in rids)
-check("thread hides unlisted reply and its subtree", ru not in rids and ru_child not in rids)
+check("thread hides private reply and its subtree from others", rp not in rids and rp_child not in rids)
+tb = bob.get(f"{API}/api/entries/{pub}").json()
+check("other members do not see a private reply", rp not in [x["id"] for x in tb["replies"]]
+      and bob.get(f"{API}/api/entries/{rp}").status_code == 404)
+tw = admin.get(f"{API}/api/entries/{pub}").json()
+check("the post's author sees private replies to it", rp in [x["id"] for x in tw["replies"]] and rp_child in [x["id"] for x in tw["replies"]]
+      and admin.get(f"{API}/api/entries/{rp}").status_code == 200)
 check("reply links to parent and root", next(x for x in t["replies"] if x["id"] == r1a)["parentId"] == r1
       and next(x for x in t["replies"] if x["id"] == r1a)["rootId"] == pub)
 ta = alice.get(f"{API}/api/entries/{pub}").json()
@@ -101,31 +111,77 @@ check("author sees own private reply in thread", rp in [x["id"] for x in ta["rep
 
 tr = anon.get(f"{API}/api/entries/{r1a}").json()
 check("reply permalink includes ancestors", [a["id"] for a in tr["ancestors"]] == [pub, r1])
-check("unlisted reply reachable by link", anon.get(f"{API}/api/entries/{ru}").status_code == 200)
 
 r = create(alice, parentId=prv, body="비공개에 댓글")
 check("cannot reply to someone else's private entry", r.status_code == 422, r.status_code)
 r = create(alice, parentId=prot, body="평문 댓글")
 check("plain reply in protected thread -> 422", r.status_code == 422, r.status_code)
-r = create(alice, parentId=prot, visibility="protected", protection=prot_payload)
+own_salt = dict(prot_payload, salt=base64.b64encode(os.urandom(16)).decode())
+r = create(alice, parentId=prot, protection=own_salt)
+check("reply under another salt (another key) -> 422", r.status_code == 422, r.status_code)
+r = create(alice, parentId=prot, protection=prot_payload)
 check("encrypted reply in protected thread ok", r.status_code == 201, r.text)
 enc_reply = r.json()["id"]
-r = create(alice, parentId=prot, body="비공개 댓글", visibility="private")
-check("private reply in protected thread -> 422", r.status_code == 422, r.status_code)
-r = alice.put(f"{API}/api/entries/{enc_reply}", json={"body": "평문으로", "visibility": "private"})
-check("reply in protected thread cannot become private", r.status_code == 422, r.status_code)
+check("encrypted reply is listed as a public reply with ciphertext",
+      next(x for x in anon.get(f"{API}/api/entries/{prot}").json()["replies"] if x["id"] == enc_reply)["protection"] is not None)
+r = create(alice, parentId=prot, visibility="private", protection=prot_payload)
+check("private encrypted reply in protected thread ok", r.status_code == 201, r.text)
+enc_private = r.json()["id"]
+r = alice.put(f"{API}/api/entries/{enc_reply}", json={"body": "평문으로"})
+check("reply in protected thread cannot be stored in the clear", r.status_code == 422, r.status_code)
+
+# a post's protection carries its replies along -----------------------------------------------
+def enc(payload_salt=None):
+    return dict(prot_payload, salt=payload_salt or prot_payload["salt"], iv=base64.b64encode(os.urandom(12)).decode(),
+                ciphertext=base64.b64encode(os.urandom(64)).decode())
+def thread_of(s, eid): return s.get(f"{API}/api/entries/{eid}").json()
 
 sw = create(admin, title="나중에 보호할 글", body="처음엔 공개").json()["id"]
 sw_reply = create(alice, parentId=sw, body="공개 댓글").json()["id"]
-sw_unlisted = create(alice, parentId=sw_reply, body="링크공개 대댓글", visibility="unlisted").json()["id"]
-r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload})
-check("post with plain replies cannot become protected", r.status_code == 422 and "보호" in r.text, r.status_code)
-alice.delete(f"{API}/api/entries/{sw_unlisted}")
-r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload})
-check("one plain reply left still blocks it", r.status_code == 422, r.status_code)
-alice.delete(f"{API}/api/entries/{sw_reply}")
-r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload})
-check("once only deleted replies remain, it can become protected", r.status_code in (200, 204), r.text)
+sw_private = create(alice, parentId=sw_reply, body="비공개 대댓글", visibility="private").json()["id"]
+sw_gone = create(alice, parentId=sw, body="지울 댓글").json()["id"]
+alice.delete(f"{API}/api/entries/{sw_gone}")
+to_prot = {"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload}
+r = admin.put(f"{API}/api/entries/{sw}", json=to_prot)
+check("protecting a post without its replies -> 422", r.status_code == 422 and "댓글" in r.text, r.status_code)
+live = {x["id"]: x for x in thread_of(admin, sw)["replies"] if not x["deleted"]}
+check("the post's author reads every live reply, private ones too", set(live) == {sw_reply, sw_private}, list(live))
+rw = [{"id": i, "revision": x["revision"], "visibility": x["visibility"], "protection": enc()} for i, x in live.items()]
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "replies": rw[:1]})
+check("protecting with only some replies -> 422", r.status_code == 422, r.status_code)
+bad = [dict(x, protection=enc(base64.b64encode(os.urandom(16)).decode())) for x in rw]
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "replies": bad})
+check("replies re-encoded under another key -> 422", r.status_code == 422, r.status_code)
+stale = [dict(x, revision=x["revision"] + 5) for x in rw]
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "replies": stale})
+check("replies changed since they were read -> 409", r.status_code == 409, r.status_code)
+flip = [dict(x, visibility="public") for x in rw]
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "replies": flip})
+check("re-encoding cannot change a reply's visibility", r.status_code == 422, r.status_code)
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "replies": rw + [{"id": sw_gone, "revision": 1, "visibility": "public", "protection": enc()}]})
+check("protecting a post re-encodes all its replies at once", r.status_code == 204, r.text)
+after = {x["id"]: x for x in thread_of(admin, sw)["replies"] if not x["deleted"]}
+check("its replies are now encrypted with the post's salt", all(x["protection"] and x["protection"]["salt"] == prot_payload["salt"] for x in after.values())
+      and after[sw_private]["visibility"] == "private" and after[sw_reply]["body"] == "", after)
+check("re-encoded reply keeps its author", after[sw_reply]["author"]["username"] == "alice")
+crev = alice.get(f"{API}/api/entries/{sw_reply}/revisions").json()
+check("re-encoding is a revision by the post's author", len(crev) == 2 and crev[0]["editor"] != crev[1]["editor"], crev)
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "body": None})
+check("same key: no replies needed", r.status_code == 204, r.text)
+new_salt = base64.b64encode(os.urandom(16)).decode()
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "protection": enc(new_salt)})
+check("new password without replies -> 422", r.status_code == 422, r.status_code)
+cur = {x["id"]: x for x in thread_of(admin, sw)["replies"] if not x["deleted"]}
+rw2 = [{"id": i, "revision": x["revision"], "visibility": x["visibility"], "protection": enc(new_salt)} for i, x in cur.items()]
+r = admin.put(f"{API}/api/entries/{sw}", json={**to_prot, "protection": enc(new_salt), "replies": rw2})
+check("new password re-encodes replies", r.status_code == 204, r.text)
+cur = {x["id"]: x for x in thread_of(admin, sw)["replies"] if not x["deleted"]}
+plain = [{"id": i, "revision": x["revision"], "visibility": x["visibility"], "body": f"다시 평문 {i}"} for i, x in cur.items()]
+r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "body": "다시 공개", "replies": plain})
+check("unprotecting a post decrypts its replies too", r.status_code == 204
+      and all(x["protection"] is None and x["body"].startswith("다시 평문") for x in thread_of(admin, sw)["replies"] if not x["deleted"]), r.text)
+r = alice.put(f"{API}/api/entries/{sw_reply}", json={"body": "x", "replies": plain})
+check("only a post carries reply rewrites", r.status_code == 422, r.status_code)
 
 # references & backlinks ----------------------------------------------------------------------
 r = create(alice, parentId=pub, body="참조", references=[{"entryId": prv}])
@@ -407,9 +463,9 @@ check("admin lists posts of every visibility", {"public", "unlisted", "private",
 comments = admin.get(f"{API}/api/admin/entries", params={"kind": "comments", "pageSize": 100}).json()["items"]
 gc = next(c for c in comments if c["author"]["kind"] == "guest")
 check("admin sees guest email and full IP", gc["email"] == "guest@example.com" and gc["clientIp"] == "192.168.10.20" and "SmokeGuest" in gc["userAgent"], gc)
-hidden = next(c for c in comments if c["id"] == rp)
-check("someone else's private comment stays hidden from admins", hidden["hidden"] and hidden["snippet"] is None, hidden)
-check("admin search does not match hidden private text", not any(c["id"] == rp for c in admin.get(f"{API}/api/admin/entries", params={"kind": "comments", "q": "앨리스만"}).json()["items"]))
+shown = next(c for c in comments if c["id"] == rp)
+check("a private comment on the admin's post is visible to the admin", not shown["hidden"] and "글쓴이만" in (shown["snippet"] or ""), shown)
+check("admin search matches it", any(c["id"] == rp for c in admin.get(f"{API}/api/admin/entries", params={"kind": "comments", "q": "글쓴이만"}).json()["items"]))
 victims = [c["id"] for c in comments if c["author"]["kind"] == "guest"]
 check("bulk delete", admin.post(f"{API}/api/admin/entries/delete", json={"ids": victims}).json() == len(victims))
 check("bulk-deleted comments are gone", all(anon.get(f"{API}/api/entries/{v}").json()["entry"]["deleted"] for v in victims))

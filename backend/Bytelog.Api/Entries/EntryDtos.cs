@@ -49,7 +49,7 @@ public sealed record EntryDto(
     string? Title, string Body, AuthorDto? Author,
     IReadOnlyList<string> Tags, IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References,
     ProtectionDto? Protection, bool Deleted, bool CanEdit, bool CanDelete,
-    DateTime CreatedAt, DateTime UpdatedAt);
+    DateTime CreatedAt, DateTime UpdatedAt, int Revision);
 
 public sealed record EntrySummaryDto(
     string Id, string Visibility, CategoryRefDto? Category, string Title, string Excerpt, AuthorDto Author,
@@ -65,6 +65,7 @@ public sealed record BacklinkDto(string Id, string? RootId, string? Title);
 /// <param name="Ancestors">Root first; context for a reply opened by its permalink.</param>
 /// <param name="Replies">Flat, oldest first; nest them by parentId.</param>
 /// <param name="ReplyMustBeProtected">The thread is protected: replies must be encrypted (or private).</param>
+/// <param name="ReplyMustBeProtected">The thread's post is protected: replies are encrypted with its key (salt and iterations).</param>
 public sealed record ThreadDto(
     EntryDto Entry, IReadOnlyList<EntryDto> Ancestors, IReadOnlyList<EntryDto> Replies,
     IReadOnlyList<BacklinkDto> ReferencedBy, bool ReplyMustBeProtected);

@@ -12,10 +12,11 @@ public sealed record Viewer(long? UserId, bool IsAdmin)
 /// <list type="bullet">
 /// <item>public / protected — listed and readable (protected content is ciphertext);</item>
 /// <item>unlisted — readable by link, never listed (front page, threads, backlinks);</item>
-/// <item>private — the author only.</item>
+/// <item>private — a post: its author only; a reply: its author and the post's author.</item>
 /// </list>
-/// An entry is judged together with its ancestors: a reply inside someone else's private entry is
-/// invisible, and one inside an unlisted entry is not listed.
+/// Replies are public or private. In a protected post's thread they are encrypted too.
+/// An entry is judged together with its ancestors: a reply inside a private entry the viewer cannot
+/// see is invisible, and one inside an unlisted entry is not listed.
 /// </summary>
 public sealed class EntryService(EntryRepository entries)
 {
@@ -87,7 +88,8 @@ public sealed class EntryService(EntryRepository entries)
         if (access.PrivateBlocked) return null;
 
         var ancestors = await entries.GetAncestorsAsync(entry.Id);
-        var replies = Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer);
+        var postAuthorId = ancestors.Count > 0 ? ancestors[0].AuthorId : entry.AuthorId;
+        var replies = Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer, postAuthorId);
 
         var all = ancestors.Append(entry).Concat(replies).ToList();
         var parts = await entries.GetPartsAsync(all.Where(e => !e.IsDeleted).Select(e => e.Id).ToList());
@@ -108,11 +110,11 @@ public sealed class EntryService(EntryRepository entries)
     }
 
     /// <summary>
-    /// Keeps the replies a viewer may see in a thread. A reply is listed when it is public or
-    /// protected, or the viewer wrote it; an unlisted or private reply hides its whole subtree.
-    /// Tombstones stay only when something below them is shown.
+    /// Keeps the replies a viewer may see in a thread. A reply is listed when it is public, or the
+    /// viewer wrote it, or it is private and the viewer wrote the post; anything else hides its
+    /// whole subtree. Tombstones stay only when something below them is shown.
     /// </summary>
-    internal static List<EntryRow> Prune(EntryRow root, IReadOnlyList<EntryRow> descendants, Viewer viewer)
+    internal static List<EntryRow> Prune(EntryRow root, IReadOnlyList<EntryRow> descendants, Viewer viewer, long postAuthorId)
     {
         var children = descendants.ToLookup(d => d.ParentId);
         var keep = new HashSet<long>();
@@ -122,7 +124,8 @@ public sealed class EntryService(EntryRepository entries)
             var anyChild = false;
             foreach (var c in children[node.Id])
             {
-                var listed = c.Vis is Visibility.Public or Visibility.Protected || c.AuthorId == viewer.UserId;
+                var listed = c.Vis is Visibility.Public or Visibility.Protected || c.AuthorId == viewer.UserId
+                    || (c.Vis == Visibility.Private && viewer.UserId == postAuthorId);
                 if (listed && Visit(c)) anyChild = true;
             }
             var shown = !node.IsDeleted || anyChild;
@@ -141,10 +144,10 @@ public sealed class EntryService(EntryRepository entries)
         if (e.IsDeleted)
         {
             return new EntryDto(e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, null,
-                null, "", null, [], [], [], null, Deleted: true, CanEdit: false, CanDelete: false, e.CreatedAt, e.UpdatedAt);
+                null, "", null, [], [], [], null, Deleted: true, CanEdit: false, CanDelete: false, e.CreatedAt, e.UpdatedAt, e.Revision);
         }
 
-        var isProtected = e.Vis == Visibility.Protected;
+        var isProtected = e.Ciphertext is not null;
         var protection = isProtected
             ? new ProtectionDto(Kdf, Cipher, e.KdfIterations!.Value, Convert.ToBase64String(e.KdfSalt!),
                 Convert.ToBase64String(e.CipherIv!), Convert.ToBase64String(e.Ciphertext!))
@@ -171,7 +174,7 @@ public sealed class EntryService(EntryRepository entries)
             e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, CategoryOf(e),
             e.Title, e.Body, AuthorDto.Of(e),
             parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
-            Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt);
+            Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision);
     }
 
     public static string FileUrl(Guid id) => $"/api/files/{id}";

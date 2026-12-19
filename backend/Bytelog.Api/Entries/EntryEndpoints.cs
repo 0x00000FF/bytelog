@@ -16,6 +16,9 @@ public sealed class BlogOptions
 /// <summary>One set of endpoints for posts and comments alike: both are entries.</summary>
 public static class EntryEndpoints
 {
+    /// <summary>Replies one post update may re-encode (its whole thread when its protection changes).</summary>
+    public const int MaxReplyRewrites = 5000;
+
     public const int MaxPageSize = 50;
 
     public static void MapEntryEndpoints(this IEndpointRouteBuilder app)
@@ -104,7 +107,22 @@ public static class EntryEndpoints
                 req.References, req.Protection, out var draft, out var errors))
             return TypedResults.ValidationProblem(errors);
 
-        var status = await repo.UpdateAsync(existing.Id, existing.AuthorId, draft, Http.RequestMeta.From(ctx));
+        var rewrites = new List<ReplyRewrite>();
+        var replies = req.Replies ?? [];
+        if (replies.Length > MaxReplyRewrites)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["replies"] = ["Too many replies."] });
+        for (var i = 0; i < replies.Length; i++)
+        {
+            var r = replies[i];
+            if (!PublicId.IsValid(r.Id) || r.Revision is not > 0)
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { [$"replies[{i}]"] = ["Invalid reply id or revision."] });
+            if (!EntryRules.TryValidate(false, r.Visibility, null, r.Title, r.Body, r.Tags, r.FileIds, r.References, r.Protection,
+                    out var replyDraft, out var replyErrors))
+                return TypedResults.ValidationProblem(replyErrors.ToDictionary(kv => $"replies[{i}].{kv.Key}", kv => kv.Value));
+            rewrites.Add(new ReplyRewrite(r.Id!, r.Revision.Value, replyDraft));
+        }
+
+        var status = await repo.UpdateAsync(existing.Id, existing.AuthorId, draft, Http.RequestMeta.From(ctx), rewrites);
         return status switch
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),
@@ -162,8 +180,8 @@ public static class EntryEndpoints
             errors["email"] = ["A valid email address is required."];
         if (string.IsNullOrWhiteSpace(req.ParentId) || !PublicId.IsValid(req.ParentId.Trim()))
             errors["parentId"] = ["Guests can only reply."];
-        if (req.Visibility is { } v && v is not ("public" or "protected"))
-            errors["visibility"] = ["Guest comments are public or protected."];
+        if (req.Visibility is { } v && v != "public")
+            errors["visibility"] = ["비회원 댓글은 공개로만 쓸 수 있습니다."];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         if (!EntryRules.TryValidate(false, req.Visibility, null, req.Title, req.Body, null, null, req.References, req.Protection,
@@ -181,9 +199,15 @@ public static class EntryEndpoints
     {
         EntryWriteStatus.ParentNotFound => TypedResults.Problem("The entry you are replying to does not exist.", statusCode: 422),
         EntryWriteStatus.ProtectedThread => TypedResults.Problem(
-            "보호된 글의 댓글은 보호됨으로만 쓸 수 있습니다.", statusCode: 422),
-        EntryWriteStatus.UnprotectedReplies => TypedResults.Problem(
-            "보호되지 않은 댓글이 달려 있어 보호됨으로 바꿀 수 없습니다.", statusCode: 422),
+            "보호된 글의 댓글은 글의 비밀번호로 암호화해야 합니다.", statusCode: 422),
+        EntryWriteStatus.UnprotectedThread => TypedResults.Problem(
+            "보호되지 않은 글의 댓글은 암호화할 수 없습니다.", statusCode: 422),
+        EntryWriteStatus.RepliesMustFollow => TypedResults.Problem(
+            "글의 보호 설정이 바뀌면 모든 댓글을 함께 다시 저장해야 합니다.", statusCode: 422),
+        EntryWriteStatus.InvalidReplyRewrite => TypedResults.Problem(
+            "다시 저장할 댓글이 이 글의 댓글과 맞지 않습니다.", statusCode: 422),
+        EntryWriteStatus.ReplyConflict => TypedResults.Problem(
+            "그사이 댓글이 바뀌었습니다. 다시 시도해 주세요.", statusCode: 409),
         EntryWriteStatus.InvalidFiles => TypedResults.Problem(
             "Files must be your own uploads, encrypted exactly when the entry is protected.", statusCode: 422),
         EntryWriteStatus.InvalidReferences => TypedResults.Problem(
