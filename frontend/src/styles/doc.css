@@ -352,7 +352,7 @@ h4.doc-h { font-size: 1.06rem; }
 
 .doc a.doc-file-button { text-decoration: none; }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) {
   .doc-refs { font-size: 0.94rem; }
 }
 /* Phones: the file's buttons go under its name, so the name and SHA-256 get the full width. */

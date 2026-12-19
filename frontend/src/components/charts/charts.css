@@ -53,3 +53,5 @@
   .rank-list { gap: 0; }
   .rank-label a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 2.5rem; }
 }
+/* Until the plot has measured its box (first paint, server HTML) the drawing scales to fit it. */
+.viz-plot > svg { display: block; max-width: 100%; height: auto; }

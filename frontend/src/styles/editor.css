@@ -309,11 +309,22 @@ a.ed-embed-source:hover { text-decoration: underline; }
   .ed-chrome .ed-add-below { translate: 0 1.9rem; }
   /* Blocks stack on a phone; putting one beside another is in the handle's menu. */
   .ed-chrome .ed-add-beside { display: none; }
+  /* Link and citation forms span the frame instead of starting under their button and running off. */
+  .ed-frame > .ed-popover:not(.ed-table-size) { left: 0.5rem !important; right: 0.5rem; width: auto; }
 }
 @media (pointer: coarse) {
   .ed-tool { min-width: 2.5rem; height: 2.5rem; }
   .ed-kind .select-trigger { min-height: 2.5rem; }
   .ed-span-handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2.5rem; height: 2.5rem; transform: translate(-50%, -50%); }
+  /* Reference list: the jump-back marks and the URL get whole 40px lines when they wrap. */
+  .ed-ref-back .link-button { min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
+  .ed-ref-url { display: inline-flex; align-items: center; min-height: 2.5rem; }
+}
+@media (min-width: 721px) and (pointer: coarse) {
+  .ed-frame { padding-right: 3rem; }
+  .ed-chrome :is(.ed-handle, .ed-add) { width: 2.5rem; height: 2.5rem; }
+  .ed-chrome :is(.ed-handle, .ed-add-below) { left: 0.4rem !important; }
+  .ed-chrome .ed-add-below { translate: 0 2.65rem; }
 }
 @media (max-width: 720px) and (pointer: coarse) {
   .ed-frame { padding-left: 3rem; }

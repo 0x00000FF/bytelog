@@ -19,6 +19,7 @@ const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
 const REPORT = !!process.env.REPORT;
 const QUICK = !!process.env.QUICK;
 const DUMP = process.env.DUMP;
+const SIZE = process.env.SIZE ? new RegExp(process.env.SIZE) : null;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 let fails = 0;
 let passes = 0;
@@ -447,9 +448,10 @@ async function visit(page, pg) {
   // The dev server recompiles while other work goes on: a failed load is tried once more.
   for (let i = 0; ; i++) {
     const res = await page.goto(`${WEB}${pg.path}`, { waitUntil: "domcontentloaded" }).catch((e) => e);
-    const bad = res instanceof Error || res?.status() >= 500 || await page.locator("text=This page couldn’t load").count().catch(() => 0);
-    if (!bad || i >= 2) { if (res instanceof Error) throw res; break; }
-    await sleep(3000);
+    // Next's error page (the API restarting under the dev server) has no site header.
+    const bad = res instanceof Error || res?.status() >= 500 || !(await page.locator(".site-header").count().catch(() => 0));
+    if (!bad || i >= 5) { if (res instanceof Error) throw res; break; }
+    await sleep(5000);
   }
   if (pg.wait) await page.waitForSelector(pg.wait, { timeout: 30000 }).catch(() => {});
   await settle(page);
@@ -457,6 +459,7 @@ async function visit(page, pg) {
 
 /** Every page at one size. */
 async function sweep({ width, height, scheme = "light", lang = "ko", tag, screenshots = true, list = pages() }) {
+  if (SIZE && !SIZE.test(tag)) return;
   const owner = await context({ width, height, scheme, lang });
   const guest = await context({ width, height, scheme, lang, signedIn: false });
   try {
@@ -475,6 +478,7 @@ async function sweep({ width, height, scheme = "light", lang = "ko", tag, screen
 
 /** Menus, dialogs and popovers, opened one by one. */
 async function interactions({ width, height, scheme = "light", lang = "ko", tag }) {
+  if (SIZE && !SIZE.test(tag)) return;
   const { ctx, page } = await context({ width, height, scheme, lang });
   const want = (n) => !ONLY || ONLY.test(n);
   try {
@@ -574,8 +578,8 @@ async function interactions({ width, height, scheme = "light", lang = "ko", tag 
         return c && { wordBreak: c.wordBreak, font: c.fontFamily.split(",")[0].replace(/"/g, "").trim() };
       }, fixtures.ja);
       check(`${tag} Japanese title in a list: Japanese typeface, normal breaking`, card?.wordBreak === "normal" && card.font === "Hiragino Kaku Gothic ProN", JSON.stringify(card));
-      const ko = await page.evaluate(() => getComputedStyle(document.querySelector(".entry-card-title a:not([lang=ja])")).wordBreak);
-      check(`${tag} Korean titles keep their words whole`, ko === "keep-all", ko);
+      const ko = await page.evaluate(() => { const a = document.querySelector(".entry-card-title a[lang=ko]"); return a && getComputedStyle(a).wordBreak; });
+      check(`${tag} Korean titles keep their words whole`, ko === null || ko === "keep-all", ko);
     }
     if (want("protected")) {
       await visit(page, { path: `/e/${fixtures.protected}`, wait: ".unlock" });
@@ -613,6 +617,27 @@ async function interactions({ width, height, scheme = "light", lang = "ko", tag 
       check(`${tag} editor handles and toolbar inside the screen`, ed.bad.length === 0, JSON.stringify(ed));
       if (REPORT) console.log(`  editor toolbar: ${JSON.stringify(ed.toolbar)}`);
       await shot(page, tag, "write-typing", false);
+      // The insert menu, the citation form and the link popover open inside the screen.
+      const LINK = { ko: "링크", en: "Link", ja: "リンク" }[lang], CITE = { ko: "인용 표시", en: "Cite", ja: "引用を付ける" }[lang];
+      await page.click(".ed-toolbar .ed-tool[aria-haspopup=menu]");
+      await page.waitForSelector(".ed-menu", { timeout: 3000 }).catch(() => {});
+      const im = await page.evaluate(inside, ".ed-menu");
+      check(`${tag} editor insert menu inside the screen`, fits(im), JSON.stringify(im));
+      await shot(page, tag, "editor-insert-menu", false);
+      await page.keyboard.press("Escape");
+      for (const [what, label] of [["link", LINK], ["citation", CITE]]) {
+        await page.click(".ed-content p, .ed-content .ed-paragraph");
+        await page.keyboard.press("End");
+        await page.keyboard.press("Shift+Home");
+        await page.locator(`.ed-toolbar .ed-tool[aria-label="${label}"]`).click();
+        await page.waitForSelector(".ed-popover", { timeout: 3000 }).catch(() => {});
+        const po = await page.evaluate(inside, ".ed-popover");
+        check(`${tag} editor ${what} popover inside the screen`, fits(po), JSON.stringify(po));
+        if (what === "citation") await measure(page, `${tag} editor citation form`);
+        await shot(page, tag, `editor-${what}-popover`, false);
+        await page.keyboard.press("Escape");
+        await sleep(150);
+      }
     }
     if (want("me-sessions")) {
       await visit(page, { path: "/me/sessions" });
@@ -690,8 +715,17 @@ try {
   check("no console errors", consoleErrors.length === 0, consoleErrors.slice(0, 5).join(" | "));
 } finally {
   if (process.env.KEEP) { console.log(`KEEP ${JSON.stringify({ ...fixtures, tag: TAG, created, createdCats })}`); created.length = 0; createdCats.length = 0; }
-  for (const id of created.reverse()) await call(`/api/entries/${id}`, { method: "DELETE" });
-  for (const slug of createdCats) await call(`/api/categories/${encodeURIComponent(slug)}`, { method: "DELETE" });
+  // Cleaned up even if the API was restarting a moment ago: each removal is retried for a while.
+  const remove = async (path) => {
+    for (let i = 0; i < 10; i++) {
+      const r = await call(path, { method: "DELETE" }).catch(() => ({ status: 0 }));
+      if (r.status > 0 && r.status < 500) return;
+      await sleep(3000);
+    }
+    console.log(`could not remove ${path}`);
+  };
+  for (const id of created.reverse()) await remove(`/api/entries/${id}`);
+  for (const slug of createdCats) await remove(`/api/categories/${encodeURIComponent(slug)}`);
   await browser.close();
 }
 

@@ -126,6 +126,8 @@
   .vp-button { min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
   .vp-seek { height: 2.5rem; margin-bottom: -0.35rem; }
   .vp-menu button { min-height: 2.5rem; }
+  /* Opens on hover, which touch screens do not have; the device's own volume does the job. */
+  .vp-volume-slider { display: none; }
 }
 /* Phones: picture-in-picture goes (the system offers it) so the bar fits on one line. */
 @media (max-width: 420px) {
@@ -133,6 +135,5 @@
   .vp-controls { gap: 0; }
   .vp-speed-value { min-width: 0; }
 }
-
 /* A video this browser can't play (an HEVC .mov, say): offered for download. */
 .vp-download { margin-left: 0.6rem; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
