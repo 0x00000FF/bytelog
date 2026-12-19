@@ -66,7 +66,12 @@ public static class TranslationRules
         as a JSON object with "title" and "body". Reply with the same object, translated:
         - Translate faithfully and completely into the target language, in a natural register for that language.
         - Keep the structure exactly: line breaks, blank lines between paragraphs, lists and their markers, indentation.
-        - Keep proper nouns, URLs, email addresses, code, commands, file names and identifiers as they are.
+        - Keep URLs, email addresses, code, commands, file names and identifiers exactly as they are.
+        - Write names (people, places, shops, works, products) the way readers of the target language know them:
+          the established name or published title in that language when there is one, otherwise transliterated
+          into its usual script. Keep a name in its original form only where that is the usual form in the target
+          language too (most Latin-script brand and product names). Never leave text in a script the target
+          language doesn't use.
         - The title and body are plain text, not Markdown or HTML: do not add formatting.
         - Do not add notes, explanations, a preface or anything that is not in the original.
         - If the title is null, keep it null.
