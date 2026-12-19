@@ -15,16 +15,24 @@ import { Icon, faCircleExclamation, faFileArrowDown, faLock, faSpinner, faUnlock
 interface UnlockCtx {
   known: string[];
   remember: (password: string) => void;
+  /** Inside a provider (a nested one then shares it). */
+  provided: boolean;
 }
 
-const Ctx = createContext<UnlockCtx>({ known: [], remember: () => {} });
+const Ctx = createContext<UnlockCtx>({ known: [], remember: () => {}, provided: false });
 
-/** Shares passwords entered on this page, so replies in a protected thread open with the root's. */
+/**
+ * Shares passwords entered in this tab (memory only), so replies in a protected thread open with
+ * the root's, and a post opened once opens again while moving around the site. The site layout
+ * holds one; a nested provider uses the outer one.
+ */
 export function UnlockProvider({ children }: { children: React.ReactNode }) {
+  const outer = useContext(Ctx);
   const [known, setKnown] = useState<string[]>([]);
   const remember = useCallback(
     (pw: string) => setKnown((k) => (k.includes(pw) ? k : [pw, ...k].slice(0, 3))), []);
-  const value = useMemo(() => ({ known, remember }), [known, remember]);
+  const value = useMemo(() => ({ known, remember, provided: true }), [known, remember]);
+  if (outer.provided) return <>{children}</>;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
@@ -58,6 +66,8 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tried = useRef(new Set<string>());
+  // While passwords known on the page are tried, show nothing rather than the form.
+  const [checking, setChecking] = useState(known.length > 0);
 
   const attempt = useCallback(async (pw: string, quiet: boolean) => {
     tried.current.add(pw);
@@ -72,8 +82,9 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
       if (!quiet) setError(e instanceof WrongPasswordError ? m.protect.wrongPassword : m.protect.decryptFailed);
     } finally {
       setBusy(false);
+      if (quiet) setChecking(known.some((k) => !tried.current.has(k)));
     }
-  }, [protection, remember, onUnlocked, m]);
+  }, [protection, remember, onUnlocked, m, known]);
 
   useEffect(() => {
     if (payload || busy) return;
@@ -82,6 +93,7 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
   }, [known, payload, busy, attempt]);
 
   if (payload) return <>{children(payload)}</>;
+  if (checking) return null;
 
   return (
     <form noValidate

@@ -10,10 +10,11 @@ import {
 import { categoryPath } from "@/lib/categories";
 import { formatBytes } from "@/lib/format";
 import {
-  encryptFile, openDraft, sealDraft, sealPayload, WrongPasswordError,
+  accessToken, encryptFile, openDraft, sealDraft, sealPayload, WrongPasswordError,
   type EncryptedFileRef, type EntryPayload, type Sealed,
 } from "@/lib/protected-crypto";
 import { RekeyError } from "@/lib/rekey";
+import { accessHeaders } from "@/lib/access";
 import type { Category, EntryInput, FileInfo, ReferenceInput, ReplyRewriteInput, ThreadKey, Visibility } from "@/lib/types";
 import { ReferenceEditor, toInput, toRow, type ReferenceRow } from "./ReferenceEditor";
 import { useCryptoErrorText } from "./Protected";
@@ -294,6 +295,10 @@ export function Composer({
           fileIds: encrypted.map((f) => f.id),
           protection: await sealPayload(password, payload, keyParams),
         };
+        // A protected post carries its access proof; a reply shows it on the request instead.
+        if (isRoot && input.protection) {
+          input.protection.accessToken = await accessToken(password, input.protection.salt, input.protection.iterations);
+        }
       } else {
         input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags, fileIds: plain.map((f) => f.id), references };
       }
@@ -313,7 +318,9 @@ export function Composer({
       const language = isRoot ? { lang, translateTo: isProtected ? [] : translateTo } : {};
       let id: string;
       if (mode === "create") {
-        id = (await api<{ id: string }>("/api/entries", { method: "POST", json: { ...input, ...language, parentId } })).id;
+        id = (await api<{ id: string }>("/api/entries", {
+          method: "POST", json: { ...input, ...language, parentId }, headers: await accessHeaders(isRoot ? null : threadKey),
+        })).id;
       } else {
         await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...language, ...(replies ? { replies } : {}) } });
         id = entryId!;

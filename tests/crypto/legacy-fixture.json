@@ -1,0 +1,8 @@
+{
+  "password": "legacy-비밀번호",
+  "body": "deriveKey 시절에 봉인한 본문",
+  "iterations": 600000,
+  "salt": "o/mSSE38CBBKJzuAZVMfKg==",
+  "iv": "sEtP8EBRnU60IvRt",
+  "ciphertext": "aH9kWgPYRNsbFicOPe36TNw5fRHzKsaKh+bKXHS/EZ+i293CKSdSrB7OwMGlCHs7zhFIWYUNk3XTyN5ZJAyYEs+zOwR6dnZG4WsaIa2HkvK3Nb90qnHChnIhg5n5SA92"
+}

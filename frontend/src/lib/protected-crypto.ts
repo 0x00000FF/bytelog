@@ -13,6 +13,11 @@ import type { ReferenceInput } from "./types";
  *
  * Replies in a protected post's thread use the post's salt and iterations (with their own IV),
  * so one derived key opens the whole thread.
+ *
+ *   access token = HMAC-SHA256(entry key bytes, "bytelog:access:v1")
+ *
+ * shows the server that the reader knows the password (it then hands out the thread's replies);
+ * the server stores only SHA-256(access token).
  */
 
 export const KDF_ITERATIONS = 600_000;
@@ -21,6 +26,7 @@ const IV_BYTES = 12;
 const ENTRY_AAD = new TextEncoder().encode("bytelog:entry:v1");
 const DRAFT_AAD = new TextEncoder().encode("bytelog:draft:v1");
 const FILE_AAD = new TextEncoder().encode("bytelog:file:v1");
+const ACCESS_INFO = new TextEncoder().encode("bytelog:access:v1");
 
 export interface EncryptedFileRef {
   id: string;
@@ -44,6 +50,8 @@ export interface EntryPayload {
   body: string;
   references: PayloadReference[];
   files: EncryptedFileRef[];
+  /** "doc": `body` is a post document's JSON (its files and references live inside it). Left out: plain text. */
+  format?: "doc";
 }
 
 export interface Sealed {
@@ -88,28 +96,52 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 // ---- keys --------------------------------------------------------------------------------------
 
 /** Derived keys for this tab, so a thread sharing one salt costs one PBKDF2 run. */
-const keyCache = new Map<string, Promise<CryptoKey>>();
+const keyCache = new Map<string, Promise<DerivedKeys>>();
 
-export function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
-  const id = `${iterations}:${toBase64(salt)}:${password}`;
-  let key = keyCache.get(id);
-  if (!key) {
-    key = deriveUncached(password, salt, iterations);
-    keyCache.set(id, key);
-    key.catch(() => keyCache.delete(id));
-  }
-  return key;
+interface DerivedKeys {
+  key: CryptoKey;
+  /** base64 access token: HMAC-SHA256(key bytes, "bytelog:access:v1"). */
+  access: string;
 }
 
-async function deriveUncached(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
-    material,
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
+function derive(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<DerivedKeys> {
+  const id = `${iterations}:${toBase64(salt)}:${password}`;
+  let keys = keyCache.get(id);
+  if (!keys) {
+    keys = deriveUncached(password, salt, iterations);
+    keyCache.set(id, keys);
+    keys.catch(() => keyCache.delete(id));
+  }
+  return keys;
+}
+
+export async function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+  return (await derive(password, salt, iterations)).key;
+}
+
+/**
+ * Proves knowledge of a protected post's password to the server without revealing the key:
+ * HMAC-SHA256 of the derived key bytes. The server keeps only SHA-256 of it. `salt` is base64.
+ */
+export async function accessToken(password: string, salt: string, iterations: number): Promise<string> {
+  return (await derive(password, fromBase64(salt), iterations)).access;
+}
+
+/**
+ * The 256 PBKDF2 bits are the AES key (the same key deriveKey would give, so older ciphertexts
+ * open unchanged) and the HMAC key of the access token. The raw bytes never leave this function.
+ */
+async function deriveUncached(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<DerivedKeys> {
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256));
+  try {
+    const key = await crypto.subtle.importKey("raw", bits, "AES-GCM", false, ["encrypt", "decrypt"]);
+    const mac = await crypto.subtle.importKey("raw", bits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const access = toBase64(await crypto.subtle.sign("HMAC", mac, ACCESS_INFO));
+    return { key, access };
+  } finally {
+    bits.fill(0);
+  }
 }
 
 // ---- entry payload -----------------------------------------------------------------------------
@@ -167,7 +199,9 @@ function sanitizePayload(raw: unknown): EntryPayload {
   return {
     v: 1,
     title: str(o.title, 200),
-    body: str(o.body, 100_000) ?? "",
+    // A document may be up to MAX_DOC_JSON_BYTES (2 MiB); its own parts are checked by sanitizeDoc when it renders.
+    body: str(o.body, o.format === "doc" ? 2 * 1024 * 1024 : 100_000) ?? "",
+    ...(o.format === "doc" ? { format: "doc" as const } : {}),
     references: refs.slice(0, 20).flatMap((r): PayloadReference[] => {
       const x = (r ?? {}) as Record<string, unknown>;
       const label = str(x.label, 200);

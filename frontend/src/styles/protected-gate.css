@@ -1,0 +1,19 @@
+/* ---- protected post: the password card shown before the post ------------------------------------ */
+
+/* The card stands alone under the site header: no sidebar beside it. */
+.layout:has(.protected-gate) { grid-template-columns: minmax(0, 1fr); }
+.layout:has(.protected-gate) > .sidebar { display: none; }
+
+.protected-gate {
+  display: grid; place-items: start center;
+  padding: clamp(1rem, 6vh, 4rem) 0 3rem;
+}
+/* The card's form is the unlock form, without the inline unlock box around it. */
+.protected-gate .auth-form.unlock { border: none; padding: 0; margin: 0; background: none; }
+.protected-gate .auth-head h1 { font-size: 1.3rem; }
+.protected-gate-meta {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.35rem 0.75rem;
+  font-size: 0.88rem; color: var(--muted);
+}
+.protected-gate-meta .author { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text); }
+.protected-gate .auth-alert { margin: 0; }

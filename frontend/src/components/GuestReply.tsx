@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useI18n } from "@/i18n/client";
+import { accessHeaders } from "@/lib/access";
 import { api } from "@/lib/api-client";
 import { sealPayload } from "@/lib/protected-crypto";
 import type { ThreadKey } from "@/lib/types";
@@ -33,7 +34,7 @@ export function GuestReply({ parentId, replyKey, onDone }: {
       const content = key
         ? { protection: await sealPayload(key.password, { v: 1, body, references: [], files: [] }, { salt: key.salt, iterations: key.iterations }) }
         : { body };
-      await api("/api/entries/guest", { method: "POST", json: { parentId, name, email, ...content } });
+      await api("/api/entries/guest", { method: "POST", json: { parentId, name, email, ...content }, headers: await accessHeaders(key) });
       setBody("");
       onDone?.();
       router.refresh();
