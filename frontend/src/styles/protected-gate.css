@@ -1,8 +1,10 @@
 /* ---- protected post: the password card shown before the post ------------------------------------ */
 
 /* The card stands alone under the site header: no sidebar beside it. */
-.layout:has(.protected-gate) { grid-template-columns: minmax(0, 1fr); }
-.layout:has(.protected-gate) > .sidebar { display: none; }
+/* Only the gate on screen counts: after a client-side navigation Next.js keeps the page it left in
+   the document, hidden with an inline display: none, and that one must not take the sidebar away. */
+.layout:has(.protected-gate:not([style*="display: none"], [style*="display: none"] *)) { grid-template-columns: minmax(0, 1fr); }
+.layout:has(.protected-gate:not([style*="display: none"], [style*="display: none"] *)) > .sidebar { display: none; }
 
 .protected-gate {
   display: grid; place-items: start center;

@@ -103,6 +103,17 @@ check("the card's password field is focused", await member.evaluate(() => docume
 await member.click(".protected-gate .auth-reveal");
 check("show password toggles the field", (await member.getAttribute('.protected-gate input[name="post-password"]', "type")) === "text");
 await member.click(".protected-gate .auth-reveal");
+// Leaving the card for the home page (a client-side navigation keeps the card's page in the
+// document, hidden): the home page has its sidebar back. Then back to the card.
+await member.waitForSelector("aside.sidebar", { state: "hidden" });
+await member.click("header a.brand");
+await member.waitForURL((u) => u.pathname === "/");
+await member.waitForSelector("aside.sidebar", { state: "visible", timeout: 10000 }).catch(() => {});
+check("leaving the card by the site's logo: the home page keeps its sidebar",
+  (await member.locator("aside.sidebar").boundingBox())?.height > 0);
+await member.goBack();
+await member.waitForSelector(".protected-gate", { state: "visible" });
+check("back on the card: the sidebar is gone again", !(await member.locator("aside.sidebar").isVisible()));
 await member.screenshot({ path: `${SHOTS}/protected-gate.png`, fullPage: true });
 await unlock(member, "틀린 비밀번호");
 await member.waitForSelector(".protected-gate .error", { timeout: 15000 });
