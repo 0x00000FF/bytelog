@@ -107,7 +107,7 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
               <tr key={e.id}>
                 <td><input type="checkbox" aria-label={t.select} checked={selected.has(e.id)}
                   onChange={(ev) => { const n = new Set(selected); if (ev.target.checked) n.add(e.id); else n.delete(e.id); setSelected(n); }} /></td>
-                <td>
+                <td className="wrap">
                   <Link href={entryHref(e.id)}>{e.hidden ? t.hidden : e.title || (e.isReply ? t.untitledComment : e.id)}</Link>{" "}
                   <VisibilityBadge visibility={e.visibility} />
                   {e.category && <span className="muted"> · {e.category}</span>}

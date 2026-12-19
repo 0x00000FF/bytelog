@@ -52,7 +52,7 @@ export function VisitLog() {
             ) : data?.items.map((v) => (
               <tr key={v.id}>
                 <td className="nowrap"><time dateTime={v.at}>{dateTime(v.at)}</time></td>
-                <td>{v.entryTitle ?? v.path}{v.entryTitle && <div className="muted">{v.path}</div>}</td>
+                <td className="wrap">{v.entryTitle ?? v.path}{v.entryTitle && <div className="muted">{v.path}</div>}</td>
                 <td className="ua">{v.referrer ?? "—"}</td>
                 <td className="nowrap"><button type="button" className="link-button" onClick={() => { setPage(1); setIp(v.clientIp); }}>{v.clientIp ?? "—"}</button></td>
                 <td className="nowrap">{v.user ?? "—"}</td>

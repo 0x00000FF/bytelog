@@ -33,4 +33,15 @@
   .sticky-post-top span { display: none; }
   .sticky-post-top { padding: 0.45rem 0.55rem; }
 }
+/* Phones: the title and the way back up; the category is one tap away on the page itself. */
+@media (max-width: 480px) {
+  .sticky-post-category { display: none; }
+}
+@media (pointer: coarse) {
+  .sticky-post-bar-inner { min-height: 3.25rem; }
+  .sticky-post-category, .sticky-post-title, .sticky-post-top { min-height: 2.5rem; }
+  .sticky-post-top { min-width: 2.5rem; justify-content: center; }
+}
+/* Under a notch: the bar's contents start below it. */
+.sticky-post-bar { padding-top: env(safe-area-inset-top); }
 @media (prefers-reduced-motion: reduce) { .sticky-post-bar { transition: none; } }

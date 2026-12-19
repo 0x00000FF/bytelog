@@ -1,9 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
+import "@/styles/mobile.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -22,6 +23,9 @@ import { ConfirmProvider } from "@/components/ConfirmDialog";
  * which a prerendered shell could not. Data stays cached ("use cache" in lib/site, lib/feed).
  */
 export const instant = false;
+
+/** Edge to edge on phones with a notch; the page keeps clear of it with env(safe-area-inset-*). */
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export function generateStaticParams() {
   return LOCALES.map((lang) => ({ lang }));

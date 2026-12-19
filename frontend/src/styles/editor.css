@@ -299,3 +299,30 @@ a.ed-embed-source:hover { text-decoration: underline; }
 .ed-embed-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .ed-embed-allow { align-self: flex-start; margin-top: 0.45rem; font-size: 0.82rem; padding: 0.25rem 0.7rem; }
 .ed-embed-allowed { display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.45rem; font-size: 0.82rem; color: var(--added); }
+
+/* ---- phones and touch screens ------------------------------------------------------------------- */
+
+@media (max-width: 720px) {
+  /* One row of tools that scrolls sideways, instead of three rows stuck over the text. */
+  .ed-toolbar { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .ed-toolbar::-webkit-scrollbar { display: none; }
+  .ed-toolbar > * { flex: none; }
+  .ed-toolbar > .ed-tool-spacer { flex: 1 0 0.5rem; }
+  /* The scrolling row would clip the block-kind list: it opens over the page, under its button. */
+  .ed-toolbar .ed-kind .select-list { position: fixed; top: auto; left: auto; }
+  /* The block's handle and insert buttons stack in the frame's left margin, never off the screen. */
+  .ed-chrome :is(.ed-handle, .ed-add) { left: 0.2rem !important; }
+  .ed-chrome .ed-add-below { translate: 0 1.9rem; }
+  /* Blocks stack on a phone; putting one beside another is in the handle's menu. */
+  .ed-chrome .ed-add-beside { display: none; }
+}
+@media (pointer: coarse) {
+  .ed-tool { min-width: 2.5rem; height: 2.5rem; }
+  .ed-kind .select-trigger { min-height: 2.5rem; }
+  .ed-span-handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2.5rem; height: 2.5rem; transform: translate(-50%, -50%); }
+}
+@media (max-width: 720px) and (pointer: coarse) {
+  .ed-frame { padding-left: 3rem; }
+  .ed-chrome :is(.ed-handle, .ed-add) { width: 2.5rem; height: 2.5rem; left: 0.15rem !important; }
+  .ed-chrome .ed-add-below { translate: 0 2.65rem; }
+}

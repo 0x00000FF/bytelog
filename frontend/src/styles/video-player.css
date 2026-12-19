@@ -119,3 +119,17 @@
 @media (prefers-reduced-motion: reduce) {
   .vp *, .vp { transition: none !important; }
 }
+
+/* Touch: 40px buttons and a 40px tall seek area (the track itself stays thin). */
+@media (pointer: coarse) {
+  .vp-video .vp-bar { padding-top: 0.9rem; padding-bottom: 0.15rem; }
+  .vp-button { min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
+  .vp-seek { height: 2.5rem; margin-bottom: -0.35rem; }
+  .vp-menu button { min-height: 2.5rem; }
+}
+/* Phones: picture-in-picture goes (the system offers it) so the bar fits on one line. */
+@media (max-width: 420px) {
+  .vp-pip { display: none; }
+  .vp-controls { gap: 0; }
+  .vp-speed-value { min-width: 0; }
+}

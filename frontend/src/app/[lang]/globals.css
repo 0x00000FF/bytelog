@@ -14,6 +14,8 @@
   --radius: 8px;
   --page-max: 1500px;
   --sidebar: 280px;
+  /* The page's side margin, everywhere: the header, pages, the sticky bar, sign-in cards. */
+  --gutter: clamp(1.25rem, 4.5vw, 4rem);
   color-scheme: light;
 }
 
@@ -49,12 +51,35 @@ body {
   overflow-wrap: anywhere;
 }
 
+/*
+ * Japanese and Chinese: their own typefaces first (KoPubWorld has kana and hanzi, but in another
+ * weight and with narrow punctuation), and lines that break between any two letters under the
+ * strict kinsoku rules — keep-all is for Korean, whose words are spaced. Every rule that names
+ * var(--font-ui) or var(--font-body) follows; a Korean passage inside goes back to KoPubWorld.
+ */
+html { --font-ui-ko: var(--font-ui); --font-body-ko: var(--font-body); }
+:lang(ja):not(html) {
+  --font-ui: "Hiragino Kaku Gothic ProN", "Yu Gothic", "YuGothic", "Noto Sans JP", sans-serif;
+  --font-body: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif JP", serif;
+}
+:lang(zh):not(html) {
+  --font-ui: "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  --font-body: "Songti SC", "STSong", "Noto Serif CJK SC", "Noto Serif SC", serif;
+}
+:is(:lang(ja), :lang(zh)):not(html) { word-break: normal; line-break: strict; overflow-wrap: anywhere; }
+[lang|="ko"]:not(html) { --font-ui: var(--font-ui-ko); --font-body: var(--font-body-ko); word-break: keep-all; }
+/* Small UI pieces in another language (a list title, a language's own name) take its UI face. */
+:is(a, span, button, label, li)[lang]:not(html) { font-family: var(--font-ui), sans-serif; }
+
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 /* Desktop view area: at most 1500px wide. */
 /* Side margins grow with the window, so content never hugs the edges of a laptop screen. */
-.container { max-width: var(--page-max); margin: 0 auto; padding-inline: clamp(1.25rem, 4.5vw, 4rem); }
+.container {
+  max-width: var(--page-max); margin: 0 auto;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
+}
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: 2.75rem; padding-bottom: 5rem; }
 .content { min-width: 0; }
@@ -318,7 +343,8 @@ button.secondary { background: transparent; color: var(--text); border-color: va
 .chip-remove { background: none; border: none; padding: 0 0.2rem; color: inherit; opacity: 0.6; font-size: 0.85em; }
 .chip-remove:hover { opacity: 1; }
 .tag-input-field { flex: 1; min-width: 8rem; }
-.tag-input-field input:not([type]) { border: none; background: transparent; padding: 0.2rem 0.25rem; width: 100%; }
+/* Beats the generic field rule: the box around the chips is the field, the input inside has no frame of its own. */
+.tag-input .tag-input-field input:not([type]):not([type="file"]) { border: none; background: transparent; padding: 0.2rem 0.25rem; width: 100%; min-height: 2rem; }
 .tag-input .error { margin-top: 0.35rem; }
 
 .refs-editor, .files-editor { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
@@ -357,7 +383,6 @@ button.secondary { background: transparent; color: var(--text); border-color: va
   .entry-page .entry-title { font-size: 1.6rem; }
   .row { flex-wrap: wrap; }
   .reply-tree .reply-tree { margin-left: 0.4rem; padding-left: 0.75rem; }
-  .container { padding-inline: 1.1rem; }
   .layout, .admin-layout { padding-top: 1.75rem; }
 }
 

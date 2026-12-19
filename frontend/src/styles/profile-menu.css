@@ -25,4 +25,10 @@
 .profile-menu-sep { height: 1px; margin: 0.3rem 0.4rem; background: var(--line); }
 @media (max-width: 640px) {
   .profile-menu .nav-me-name { display: none; }
+  /* The trigger sits at the page's right margin; the menu lines up with it and never runs past it. */
+  .profile-menu-list { max-width: calc(100vw - 2 * var(--gutter)); }
+}
+@media (pointer: coarse) {
+  .profile-menu .nav-me { min-height: 2.5rem; min-width: 2.5rem; justify-content: center; padding-inline: 0.4rem; }
+  .profile-menu-list [role="menuitem"] { min-height: 2.75rem; }
 }

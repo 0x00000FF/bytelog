@@ -60,3 +60,8 @@
 .csp-preset-sources dd { margin: 0; }
 .csp-preset-sources code { font-size: 0.76rem; word-break: break-all; }
 .csp-save-bar { position: sticky; bottom: 0; padding: 0.75rem 0; background: linear-gradient(to top, var(--bg) 70%, transparent); }
+
+@media (pointer: coarse) {
+  .csp-preset label { min-height: 2.5rem; }
+  .csp-row-actions button.secondary { min-height: 2.5rem; }
+}

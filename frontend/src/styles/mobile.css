@@ -1,0 +1,137 @@
+/*
+ * Phones and touch screens: rules shared by many pages. Rules for one component's own parts sit at
+ * the end of that component's stylesheet. Width queries change the layout; (pointer: coarse)
+ * changes only the size of things a finger has to hit, so a narrow desktop window keeps its look.
+ */
+
+/* ---- safe areas (viewport-fit=cover) ---------------------------------------------------------- */
+
+.site-header { padding-top: env(safe-area-inset-top); }
+.layout, .admin-layout, .solo { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+
+/* ---- narrow screens: layout ------------------------------------------------------------------- */
+
+@media (max-width: 1023px) {
+  /* The last post's rule and the sidebar's rule would stack two lines with a gap between. */
+  .layout > .content > .entry-list:last-child > .entry-card:last-child,
+  .layout > .content > :last-child > .entry-list:last-child > .entry-card:last-child { border-bottom: 0; padding-bottom: 0; }
+}
+
+@media (max-width: 640px) {
+  /* Tab rows scroll sideways edge to edge; their rule stays inside the page margins. */
+  .page-tabs, .admin-nav {
+    flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+    margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter);
+    border-bottom: 0;
+    background: linear-gradient(var(--line), var(--line)) center bottom / calc(100% - 2 * var(--gutter)) 1px no-repeat;
+  }
+  .page-tabs::-webkit-scrollbar, .admin-nav::-webkit-scrollbar { display: none; }
+  .page-tabs { gap: 0 1.4rem; }
+  .page-tabs a { flex: none; }
+  .admin-nav a { flex: none; }
+
+  /* Toolbars above lists: the search field takes a row, filters share the next one. */
+  .admin-toolbar input[type="search"] { max-width: none; flex: 1 1 100%; }
+  .admin-toolbar > .select { flex: 1 1 8rem; min-width: 0; }
+  .admin-toolbar > .spacer { display: none; }
+  .admin-toolbar > .muted:last-child, .admin-toolbar > .muted:has(+ button) { margin-left: auto; }
+
+  /* An admin user's facts: one per line, labels in a column. */
+  .user-facts { flex-direction: column; gap: 0.3rem; }
+  .user-facts > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0.75rem; }
+  .user-actions > button { flex: 1 1 12rem; justify-content: center; }
+
+  .page-head { flex-wrap: wrap; row-gap: 0.25rem; }
+  .composer .actions .error { flex-basis: 100%; order: -1; text-align: right; }
+}
+
+/* Tables (admin and account pages) scroll sideways as a whole, edge to edge: cells keep their words
+   whole instead of being squeezed to a letter per line. Long text columns wrap at a fixed width. */
+@media (max-width: 720px) {
+  .admin-table-wrap {
+    margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter);
+    overscroll-behavior-x: contain;
+  }
+  .admin-table th, .admin-table td { overflow-wrap: break-word; }
+  .admin-table:not(.login-kv) td { white-space: nowrap; }
+  .admin-table:not(.login-kv) td:is(.wrap, .ua, .csp-blocked, .csp-page), .admin-table:not(.login-kv) td:has(> .snippet) { white-space: normal; min-width: 13rem; }
+  .admin-table:not(.login-kv) td.ua { min-width: 19rem; }
+  .admin-table .ua { max-width: none; }
+}
+
+/* ---- touch: everything a finger taps is at least 40×40 ---------------------------------------- */
+
+@media (pointer: coarse) {
+  /* Controls that grow: the box itself becomes 40px. */
+  .brand { min-height: 2.5rem; }
+  .header-start .language-menu .select-trigger { height: 2.5rem; min-width: 2.5rem; justify-content: center; }
+  .nav > .nav-link { min-height: 2.5rem; min-width: 2.5rem; justify-content: center; }
+  .search-box input[type="search"] { height: 2.5rem; }
+  .search-box button { right: 0; width: 2.5rem; height: 2.5rem; padding: 0; justify-content: center; }
+
+  button.small, .segmented button, .visibility-picker label, .range-picker > *, .admin-toolbar :is(input:not([type="checkbox"]), button:not(.link-button)) {
+    min-height: 2.5rem;
+  }
+  .range-picker > * { display: inline-flex; align-items: center; }
+  .icon-button { min-width: 2.5rem; min-height: 2.5rem; justify-content: center; }
+  label.check { min-height: 2.5rem; }
+  .setting-rows > li { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+  .side-categories { gap: 0; }
+  .side-categories a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+  .side-categories.nested { margin-top: 0; }
+  .page-tabs a { min-width: 2.5rem; text-align: center; }
+  .revision-list button { min-height: 2.5rem; }
+  .tag { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2rem; padding: 0 0.7rem; font-size: 0.85rem; }
+  .tags, .side-tags, .tag-input-list { gap: 0.6rem; }
+  .tags { margin-top: 0.85rem; }
+  .meta { row-gap: 0.6rem; }
+  .entry-actions { gap: 0 1.25rem; margin-top: 0.35rem; }
+  .entry-actions .link-button, .pager a, .pager .link-button { min-height: 2.5rem; }
+  .pager a { display: inline-flex; align-items: center; gap: 0.35rem; }
+  .drafts ul { gap: 0; }
+  .drafts li { min-height: 2.5rem; row-gap: 0; }
+  .drafts li > a { display: inline-flex; align-items: center; min-height: 2.5rem; }
+  .tag-chip { padding-right: 0; }
+  .tag-chip .chip-remove { align-self: stretch; width: 2rem; justify-content: center; }
+  .tag-input .tag-input-field input:not([type]):not([type="file"]) { min-height: 2.5rem; }
+  .viz-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 2.5rem; min-height: 2.5rem; }
+  .admin-table th { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+  .admin-table td { padding-top: 0.65rem; padding-bottom: 0.65rem; }
+
+  /* Small links and buttons inside text and tables: the tap area grows to 40px around them, the
+     layout does not move. */
+  :is(.meta a, a.tag, .link-button, .admin-table a, .admin-table input[type="checkbox"], .drafts a,
+    .admin-back a, .login-back a, .profile-link, .verify-links a, .doc-ref-body a, .doc-ref-back a, .ed-ref-back button,
+    .side-feed, .chip-remove, .category-path a, .protected-gate-meta a, .category-breadcrumb a, .side-categories a) {
+    position: relative;
+  }
+  :is(.meta a, a.tag, .link-button, .admin-table a, .admin-table input[type="checkbox"], .drafts a,
+    .admin-back a, .login-back a, .profile-link, .verify-links a, .doc-ref-body a, .doc-ref-back a, .ed-ref-back button,
+    .side-feed, .chip-remove, .category-path a, .protected-gate-meta a, .category-breadcrumb a, .side-categories a)::after {
+    content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: max(100%, 2.5rem); height: max(100%, 2.5rem);
+  }
+  /* A wrapped meta line's rows sit close: their links share the space between them. */
+  html .meta a[href]::after { height: max(100%, 1.875rem); }
+}
+
+/* ---- sideways scrollers: a fade on each side that has more to see ----------------------------- */
+
+/* Driven by the box's own scroll position (no script). A box with nothing to scroll has an
+   inactive timeline, so both fades stay at zero; browsers without scroll timelines show no fade. */
+@property --fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes scroll-fade {
+  0% { --fade-start: 0px; --fade-end: 1.75rem; }
+  6% { --fade-start: 1.75rem; }
+  94% { --fade-end: 1.75rem; }
+  100% { --fade-start: 1.75rem; --fade-end: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  :is(.doc-table-wrap, .doc-code pre, .ed-code-block pre, .doc-math, .admin-table-wrap, .diff, .ed-toolbar, .page-tabs, .admin-nav) {
+    -webkit-mask-image: linear-gradient(to right, #0000 calc(var(--fade-start) - 1.75rem), #000 var(--fade-start), #000 calc(100% - var(--fade-end)), #0000 calc(100% - var(--fade-end) + 1.75rem));
+    mask-image: linear-gradient(to right, #0000 calc(var(--fade-start) - 1.75rem), #000 var(--fade-start), #000 calc(100% - var(--fade-end)), #0000 calc(100% - var(--fade-end) + 1.75rem));
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}

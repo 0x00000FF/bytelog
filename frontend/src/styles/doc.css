@@ -340,6 +340,35 @@ h4.doc-h { font-size: 1.06rem; }
   color: var(--muted); opacity: 0.7; user-select: none;
 }
 
+/* ---- phones and touch screens -------------------------------------------------------------- */
+
+/* Table cells keep words and numbers whole (no "30 / 00" over two lines): a table wider than the
+   column scrolls inside its frame instead. */
+.doc-table th, .doc-table td { overflow-wrap: break-word; }
+/* An equation wider than the column scrolls; its number stays after it, not on top of it. */
+.doc-math-body { flex: 1 0 auto; }
+.doc-lightbox-bar.top { padding-top: max(0.5rem, env(safe-area-inset-top)); padding-right: max(0.75rem, env(safe-area-inset-right)); }
+.doc-lightbox-caption { padding-bottom: max(0.8rem, env(safe-area-inset-bottom)); }
+
+.doc a.doc-file-button { text-decoration: none; }
+
+@media (max-width: 760px) {
+  .doc-refs { font-size: 0.94rem; }
+}
+/* Phones: the file's buttons go under its name, so the name and SHA-256 get the full width. */
+@media (max-width: 520px) {
+  .doc-file-head { flex-wrap: wrap; }
+  .doc-file-actions { flex-basis: 100%; padding-left: calc(1.4rem + 0.75rem); }
+}
+@media (pointer: coarse) {
+  .doc-copy, .doc-file-button { min-height: 2.5rem; padding-inline: 0.75rem; justify-content: center; }
+  .doc-file-sha .doc-copy { min-width: 2.5rem; padding-inline: 0.5rem; }
+  .doc-file-toggle { min-height: 2.75rem; }
+  .doc-archive-dir > details > summary { min-height: 2.5rem; align-items: center; }
+  .doc-lightbox button { min-width: 2.5rem; min-height: 2.5rem; display: inline-flex; align-items: center; justify-content: center; }
+  .doc-lightbox-bar { gap: 0.35rem; }
+}
+
 /* An embed the CSP won't let this page frame: the poster as a card that opens the video. */
 .doc-video-card { position: relative; display: grid; place-items: center; overflow: hidden; text-decoration: none; background: #111; color: #fff; }
 .doc-video-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.85; }

@@ -47,3 +47,9 @@
 .rank-bar { height: 8px; background: var(--viz-grid); border-radius: 4px; overflow: hidden; }
 .rank-bar > span { display: block; height: 100%; background: var(--series-1); border-radius: 4px; }
 .rank-value { text-align: right; font-variant-numeric: tabular-nums; color: var(--viz-text); }
+
+/* Touch: each ranked row's link fills a 40px tall row (the label clips, so it cannot grow past it). */
+@media (pointer: coarse) {
+  .rank-list { gap: 0; }
+  .rank-label a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 2.5rem; }
+}
