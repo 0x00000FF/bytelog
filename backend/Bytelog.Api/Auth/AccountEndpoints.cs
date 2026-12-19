@@ -1,0 +1,144 @@
+using System.Security.Claims;
+using Bytelog.Api.Data;
+using Bytelog.Api.Security;
+using Microsoft.AspNetCore.Http.HttpResults;
+
+namespace Bytelog.Api.Auth;
+
+public sealed record TwoFactorStateDto(bool Enabled, int RecoveryCodesLeft);
+public sealed record SecurityDto(string Kind, string? Provider, bool HasPassword, TwoFactorStateDto TwoFactor);
+public sealed record PasswordChangeInput(string? CurrentPassword, string? NewPassword);
+public sealed record PasswordInput(string? Password);
+public sealed record RecoveryCodesDto(string[] RecoveryCodes);
+public sealed record LoginPageDto(IReadOnlyList<LoginEventDto> Items, int Page, int PageSize, long Total);
+
+/// <summary>The signed-in user's own security: password, two-step verification, sessions, sign-in history.</summary>
+public static class AccountEndpoints
+{
+    public static void MapAccountEndpoints(this IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/me").WithTags("Account").RequireAuthorization();
+        g.MapGet("/security", Security);
+        g.MapPut("/password", ChangePassword);
+        g.MapPost("/2fa/setup", SetupTwoFactor);
+        g.MapPost("/2fa/enable", EnableTwoFactor);
+        g.MapPost("/2fa/disable", DisableTwoFactor);
+        g.MapPost("/2fa/recovery-codes", NewRecoveryCodes);
+        g.MapGet("/sessions", Sessions);
+        g.MapDelete("/sessions/{id:guid}", RevokeSession);
+        g.MapPost("/sessions/revoke-others", RevokeOtherSessions);
+        g.MapGet("/logins", Logins);
+    }
+
+    private static async Task<Results<Ok<SecurityDto>, NotFound>> Security(
+        ClaimsPrincipal principal, UserRepository users, TwoFactorService twoFactor)
+    {
+        if (await users.FindByIdAsync(principal.Id()!.Value) is not { } u) return TypedResults.NotFound();
+        var left = u.TwoFactor ? await twoFactor.RecoveryCodesLeftAsync(u.Id) : 0;
+        return TypedResults.Ok(new SecurityDto(u.Kind, u.Provider, u.Kind == "local", new TwoFactorStateDto(u.TwoFactor, left)));
+    }
+
+    private static async Task<IResult> ChangePassword(
+        PasswordChangeInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, SessionStore sessions)
+    {
+        var (user, problem) = await LocalUserAsync(principal, users);
+        if (problem is not null) return problem;
+
+        var current = input.CurrentPassword ?? "";
+        var next = input.NewPassword ?? "";
+        if (current.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(current, user!.PasswordHash!) == PasswordVerification.Failed)
+            return Invalid("currentPassword", "auth.wrong_password");
+        if (next.Length is < AuthEndpoints.MinPasswordLength or > AuthEndpoints.MaxPasswordLength)
+            return Invalid("newPassword", $"auth.password_length|{AuthEndpoints.MinPasswordLength}|{AuthEndpoints.MaxPasswordLength}");
+        if (next == current) return Invalid("newPassword", "auth.password_same");
+
+        await users.ChangePasswordAsync(user.Id, hasher.Hash(next));
+        await sessions.RevokeAllAsync(user.Id, keep: SessionStore.CurrentId(principal));
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> SetupTwoFactor(
+        PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, TwoFactorService twoFactor)
+    {
+        var (user, problem) = await CheckPasswordAsync(principal, users, hasher, input.Password);
+        if (problem is not null) return problem;
+        return TypedResults.Ok(await twoFactor.BeginSetupAsync(user!.Id, user.Username));
+    }
+
+    private static async Task<IResult> EnableTwoFactor(
+        TwoFactorCodeInput input, ClaimsPrincipal principal, UserRepository users, TwoFactorService twoFactor)
+    {
+        var (user, problem) = await LocalUserAsync(principal, users);
+        if (problem is not null) return problem;
+        var (result, codes) = await twoFactor.EnableAsync(user!.Id, input.Code ?? "");
+        return result switch
+        {
+            TwoFactorService.EnableResult.Ok => TypedResults.Ok(new RecoveryCodesDto(codes)),
+            TwoFactorService.EnableResult.NoSetup => TypedResults.Problem("auth.2fa_no_setup", statusCode: StatusCodes.Status409Conflict),
+            _ => Invalid("code", "auth.2fa_invalid"),
+        };
+    }
+
+    private static async Task<IResult> DisableTwoFactor(
+        PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, TwoFactorService twoFactor)
+    {
+        var (user, problem) = await CheckPasswordAsync(principal, users, hasher, input.Password);
+        if (problem is not null) return problem;
+        await twoFactor.DisableAsync(user!.Id);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> NewRecoveryCodes(
+        PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, TwoFactorService twoFactor)
+    {
+        var (user, problem) = await CheckPasswordAsync(principal, users, hasher, input.Password);
+        if (problem is not null) return problem;
+        if (!user!.TwoFactor) return TypedResults.Problem("auth.2fa_no_setup", statusCode: StatusCodes.Status409Conflict);
+        return TypedResults.Ok(new RecoveryCodesDto(await twoFactor.NewRecoveryCodesAsync(user.Id)));
+    }
+
+    private static async Task<Ok<IReadOnlyList<SessionDto>>> Sessions(ClaimsPrincipal principal, SessionStore sessions) =>
+        TypedResults.Ok(await sessions.ListAsync(principal.Id()!.Value, SessionStore.CurrentId(principal)));
+
+    private static async Task<Results<NoContent, NotFound>> RevokeSession(Guid id, ClaimsPrincipal principal, SessionStore sessions) =>
+        await sessions.RevokeAsync(principal.Id()!.Value, id) ? TypedResults.NoContent() : TypedResults.NotFound();
+
+    private static async Task<NoContent> RevokeOtherSessions(ClaimsPrincipal principal, SessionStore sessions)
+    {
+        await sessions.RevokeAllAsync(principal.Id()!.Value, keep: SessionStore.CurrentId(principal));
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<Results<Ok<LoginPageDto>, ValidationProblem>> Logins(
+        int? page, int? pageSize, ClaimsPrincipal principal, LoginEvents events)
+    {
+        var p = page ?? 1;
+        var s = pageSize ?? 20;
+        if (p is < 1 or > 10_000 || s is < 1 or > 100) return Invalid("page", "page.invalid|10000|100");
+        var (items, total) = await events.ListAsync(principal.Id()!.Value, (p - 1) * s, s);
+        return TypedResults.Ok(new LoginPageDto(items, p, s, total));
+    }
+
+    /// <summary>The signed-in user when it has a password (a local account); 409 for SNS accounts.</summary>
+    private static async Task<(UserRow? User, ProblemHttpResult? Problem)> LocalUserAsync(ClaimsPrincipal principal, UserRepository users)
+    {
+        var user = await users.FindByIdAsync(principal.Id()!.Value);
+        return user is { Kind: "local", PasswordHash: not null }
+            ? (user, null)
+            : (null, TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict));
+    }
+
+    private static async Task<(UserRow? User, IResult? Problem)> CheckPasswordAsync(
+        ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, string? password)
+    {
+        var (user, problem) = await LocalUserAsync(principal, users);
+        if (problem is not null) return (null, problem);
+        var pw = password ?? "";
+        if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user!.PasswordHash!) == PasswordVerification.Failed)
+            return (null, Invalid("password", "auth.wrong_password"));
+        return (user, null);
+    }
+
+    private static ValidationProblem Invalid(string key, string code) =>
+        TypedResults.ValidationProblem(new Dictionary<string, string[]> { [key] = [code] });
+}

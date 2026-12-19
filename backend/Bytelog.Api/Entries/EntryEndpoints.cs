@@ -77,7 +77,7 @@ public static class EntryEndpoints
         Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials)
     {
         var isRoot = string.IsNullOrWhiteSpace(req.ParentId);
-        if (isRoot && blog.Value.OnlyAdminsCanPost && !user.IsAdmin())
+        if (isRoot && (await settings.GetSiteAsync()).OnlyAdminsCanPost && !user.IsAdmin())
             return TypedResults.Problem("entry.owner_only", statusCode: StatusCodes.Status403Forbidden);
         if (!isRoot && !user.IsAdmin() && !await MayCommentAsync(user, settings, credentials))
             return TypedResults.Problem("comment.not_allowed", statusCode: StatusCodes.Status403Forbidden);

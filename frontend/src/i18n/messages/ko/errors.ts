@@ -102,4 +102,19 @@ export const errors = {
 
   // requests
   "request.header_missing": "요청이 올바르지 않습니다.",
+  "site.name": "사이트 이름을 1~{0}자로 입력해 주세요.",
+  "site.description": "사이트 소개는 {0}자 이하여야 합니다.",
+  "site.url": "사이트 주소는 http(s)로 시작하는 주소여야 합니다.",
+  "site.post_policy": "글쓰기 권한이 올바르지 않습니다.",
+  "site.retention": "보존 기간은 {0}~{1}일이어야 합니다.",
+  "account.no_password": "이 계정은 비밀번호를 쓰지 않습니다.",
+  "auth.wrong_password": "비밀번호가 맞지 않습니다.",
+  "auth.password_same": "지금과 다른 비밀번호를 입력해 주세요.",
+  "auth.2fa_invalid": "인증 코드가 맞지 않습니다.",
+  "auth.2fa_no_setup": "2단계 인증 설정을 다시 시작해 주세요.",
+  "auth.2fa_expired": "시간이 지났습니다. 다시 로그인해 주세요.",
+  "auth.suspended": "정지된 계정입니다.",
+  "admin.self": "자기 계정에는 할 수 없습니다.",
+  "admin.suspend_admin": "관리자는 정지할 수 없습니다. 먼저 관리자에서 해제해 주세요.",
+  "admin.guest": "비회원에게는 할 수 없습니다.",
 };

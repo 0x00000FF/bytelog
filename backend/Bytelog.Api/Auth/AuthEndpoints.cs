@@ -22,6 +22,9 @@ public sealed record Credentials(string? Username, string? Password);
 /// <param name="Name">Display name, or the username.</param>
 public sealed record MeDto(string Username, bool IsAdmin, string? Name = null, string? AvatarUrl = null);
 public sealed record AuthStateDto(bool SetupRequired, bool RegistrationOpen, MeDto? User);
+/// <summary>The password was right; the second step (<c>POST /api/auth/login/2fa</c>) is next.</summary>
+public sealed record TwoFactorRequiredDto(bool TwoFactorRequired = true);
+public sealed record TwoFactorCodeInput(string? Code);
 
 public static partial class AuthEndpoints
 {
@@ -35,11 +38,12 @@ public static partial class AuthEndpoints
         g.MapGet("/me", Me).RequireAuthorization();
         g.MapPost("/register", Register).RequireRateLimiting("register");
         g.MapPost("/login", Login);
+        g.MapPost("/login/2fa", LoginSecondStep);
         g.MapPost("/logout", (Delegate)Logout);
     }
 
     private static async Task<Ok<AuthStateDto>> State(
-        ClaimsPrincipal principal, UserRepository users, Users.ProfileRepository profiles, IOptions<AuthOptions> opt)
+        ClaimsPrincipal principal, UserRepository users, Users.ProfileRepository profiles, Settings.SiteSettingsService settings)
     {
         var any = await users.AnyAsync();
         var me = ToMe(principal);
@@ -48,13 +52,13 @@ public static partial class AuthEndpoints
             var author = Entries.AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId, p.Kind, p.Provider, p.ExternalAvatarUrl);
             me = me with { Name = author.Name, AvatarUrl = author.AvatarUrl };
         }
-        return TypedResults.Ok(new AuthStateDto(!any, !any || opt.Value.AllowRegistration, me));
+        return TypedResults.Ok(new AuthStateDto(!any, !any || (await settings.GetSiteAsync()).AllowRegistration, me));
     }
 
     private static Ok<MeDto> Me(ClaimsPrincipal principal) => TypedResults.Ok(ToMe(principal)!);
 
     private static async Task<Results<Ok<MeDto>, ValidationProblem, ProblemHttpResult>> Register(
-        Credentials body, HttpContext ctx, UserRepository users, IPasswordHasher hasher, IOptions<AuthOptions> opt)
+        Credentials body, HttpContext ctx, UserRepository users, IPasswordHasher hasher, Settings.SiteSettingsService settings)
     {
         var username = body.Username?.Trim() ?? "";
         var password = body.Password ?? "";
@@ -65,7 +69,7 @@ public static partial class AuthEndpoints
             errors["password"] = [$"auth.password_length|{MinPasswordLength}|{MaxPasswordLength}"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
-        var result = await users.CreateAsync(username, hasher.Hash(password), opt.Value.AllowRegistration);
+        var result = await users.CreateAsync(username, hasher.Hash(password), (await settings.GetSiteAsync()).AllowRegistration);
         switch (result.Status)
         {
             case CreateUserStatus.RegistrationClosed:
@@ -78,9 +82,9 @@ public static partial class AuthEndpoints
         return TypedResults.Ok(new MeDto(result.User!.Username, result.User.IsAdmin));
     }
 
-    private static async Task<Results<Ok<MeDto>, ProblemHttpResult>> Login(
+    private static async Task<Results<Ok<MeDto>, Ok<TwoFactorRequiredDto>, ProblemHttpResult>> Login(
         Credentials body, HttpContext ctx, UserRepository users, IPasswordHasher hasher, LoginThrottle throttle,
-        ILoggerFactory loggers)
+        LoginEvents events, TwoFactorTickets tickets, ILoggerFactory loggers)
     {
         var log = loggers.CreateLogger("Bytelog.Auth");
         var client = ClientAddress.Key(ctx);
@@ -118,8 +122,10 @@ public static partial class AuthEndpoints
             verdict = hasher.Verify(password, user.PasswordHash!);
         }
 
+        var meta = RequestMeta.From(ctx);
         if (verdict == PasswordVerification.Failed)
         {
+            await events.AddAsync(user?.Id, username, "password", user is null ? "unknown_user" : "wrong_password", meta);
             var nowBlocked = await throttle.FailAsync(client, attempt);
             log.LogWarning("Failed login for {Username} from {Client} (attempt {Attempt}{Blocked})",
                 username, client, attempt.Attempt, nowBlocked ? ", now blocked" : "");
@@ -130,12 +136,83 @@ public static partial class AuthEndpoints
         if (verdict == PasswordVerification.SuccessRehashNeeded)
             await users.UpdatePasswordHashAsync(user!.Id, hasher.Hash(password));
 
-        await SignInAsync(ctx, user!);
-        return TypedResults.Ok(new MeDto(user!.Username, user.IsAdmin));
+        if (user!.Suspended)
+        {
+            await events.AddAsync(user.Id, user.Username, "password", "suspended", meta);
+            return TypedResults.Problem("auth.suspended", statusCode: StatusCodes.Status403Forbidden);
+        }
+        if (user.TwoFactor)
+        {
+            tickets.Issue(ctx, user.Id);
+            return TypedResults.Ok(new TwoFactorRequiredDto());
+        }
+
+        await SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "password", "success", meta);
+        return TypedResults.Ok(new MeDto(user.Username, user.IsAdmin));
     }
 
-    private static async Task<NoContent> Logout(HttpContext ctx)
+    /// <summary>
+    /// Second step of a sign-in with two-step verification: a code from the authenticator app or a
+    /// recovery code, within a few minutes of the password step. Throttled per address and per account.
+    /// </summary>
+    private static async Task<Results<Ok<MeDto>, ProblemHttpResult>> LoginSecondStep(
+        TwoFactorCodeInput body, HttpContext ctx, UserRepository users, TwoFactorService twoFactor, TwoFactorTickets tickets,
+        LoginThrottle throttle, LoginEvents events, ILoggerFactory loggers)
     {
+        var userId = tickets.Read(ctx);
+        if (userId is null) return TypedResults.Problem("auth.2fa_expired", statusCode: StatusCodes.Status401Unauthorized);
+
+        var client = ClientAddress.Key(ctx);
+        var account = $"2fa:{userId}";
+        LoginAttempt byClient, byAccount;
+        try
+        {
+            byClient = await throttle.BeginAsync(client);
+            byAccount = await throttle.BeginAsync(account);
+        }
+        catch (RedisException ex)
+        {
+            loggers.CreateLogger("Bytelog.Auth").LogError(ex, "Login throttle unavailable");
+            return TypedResults.Problem("auth.unavailable", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        if (byClient.Blocked || byAccount.Blocked)
+            return TooManyAttempts(ctx, byClient.RetryAfter > byAccount.RetryAfter ? byClient.RetryAfter : byAccount.RetryAfter);
+        var delay = byClient.Delay > byAccount.Delay ? byClient.Delay : byAccount.Delay;
+        if (delay > TimeSpan.Zero) await Task.Delay(delay, ctx.RequestAborted);
+
+        var user = await users.FindByIdAsync(userId.Value);
+        var meta = RequestMeta.From(ctx);
+        if (user is null || !user.TwoFactor)
+        {
+            tickets.Clear(ctx);
+            return TypedResults.Problem("auth.2fa_expired", statusCode: StatusCodes.Status401Unauthorized);
+        }
+        if (!await twoFactor.CheckAsync(user.Id, body.Code ?? ""))
+        {
+            await events.AddAsync(user.Id, user.Username, "2fa", "two_factor_failed", meta);
+            await throttle.FailAsync(client, byClient);
+            await throttle.FailAsync(account, byAccount);
+            return TypedResults.Problem("auth.2fa_invalid", statusCode: StatusCodes.Status401Unauthorized);
+        }
+        await throttle.SucceedAsync(client);
+        await throttle.SucceedAsync(account);
+        tickets.Clear(ctx);
+        if (user.Suspended)
+        {
+            await events.AddAsync(user.Id, user.Username, "2fa", "suspended", meta);
+            return TypedResults.Problem("auth.suspended", statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        await SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "2fa", "success", meta);
+        return TypedResults.Ok(new MeDto(user.Username, user.IsAdmin));
+    }
+
+    private static async Task<NoContent> Logout(HttpContext ctx, SessionStore sessions)
+    {
+        if (ctx.User.Id() is { } userId && SessionStore.CurrentId(ctx.User) is { } sid)
+            await sessions.RevokeAsync(userId, sid);
         await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return TypedResults.NoContent();
     }
@@ -150,18 +227,13 @@ public static partial class AuthEndpoints
             extensions: new Dictionary<string, object?> { ["retryAfterSeconds"] = seconds });
     }
 
-    internal static Task SignInAsync(HttpContext ctx, UserRow user)
+    /// <summary>Starts a server-side session and writes the auth cookie that points at it.</summary>
+    internal static async Task SignInAsync(HttpContext ctx, UserRow user)
     {
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-            new(ClaimTypes.Name, user.Username),
-            new(CurrentUser.KindClaim, user.Kind),
-        };
-        if (user.Provider is not null) claims.Add(new Claim(CurrentUser.ProviderClaim, user.Provider));
-        if (user.IsAdmin) claims.Add(new Claim(ClaimTypes.Role, CurrentUser.AdminRole));
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-        return ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
+        var sessions = ctx.RequestServices.GetRequiredService<SessionStore>();
+        var sid = await sessions.CreateAsync(user.Id, RequestMeta.From(ctx));
+        await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
+            SessionStore.Principal(user.Id, user.Username, user.Kind, user.Provider, user.IsAdmin, sid),
             new AuthenticationProperties { IsPersistent = true });
     }
 

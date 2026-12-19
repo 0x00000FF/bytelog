@@ -52,7 +52,7 @@ public static class ExternalAuthEndpoints
     /// the session cookie is SameSite=Strict and would not ride along a redirect chain that started
     /// at the provider.
     /// </summary>
-    private static async Task<IResult> Done(string key, string? returnUrl, HttpContext ctx, UserRepository users)
+    private static async Task<IResult> Done(string key, string? returnUrl, HttpContext ctx, UserRepository users, LoginEvents events)
     {
         var result = await ctx.AuthenticateAsync(ExternalProviders.SignInScheme);
         await ctx.SignOutAsync(ExternalProviders.SignInScheme);
@@ -73,7 +73,13 @@ public static class ExternalAuthEndpoints
 
         var user = await users.FindOrCreateExternalAsync(key, providerKey,
             name.Length == 0 ? null : name[..Math.Min(name.Length, 40)], email, avatar);
+        if (user.Suspended)
+        {
+            await events.AddAsync(user.Id, user.Username, "sns", "suspended", Http.RequestMeta.From(ctx));
+            return Results.Redirect("/login?error=suspended");
+        }
         await AuthEndpoints.SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "sns", "success", Http.RequestMeta.From(ctx));
 
         var target = WebUtility.HtmlEncode(SafeReturnUrl(returnUrl));
         return Results.Content(

@@ -1,0 +1,167 @@
+using System.Security.Claims;
+using Bytelog.Api.Auth;
+using Bytelog.Api.Data;
+using Bytelog.Api.Security;
+using Dapper;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Npgsql;
+
+namespace Bytelog.Api.Admin;
+
+public sealed record UserAdminDto(
+    string Username, string Name, string? AvatarUrl, string Kind, string? Provider, string? Email, bool IsAdmin,
+    bool Suspended, bool TwoFactor, DateTime CreatedAt, DateTime? LastLoginAt, long Posts, long Comments, bool You);
+
+public sealed record UserAdminDetailDto(UserAdminDto User, IReadOnlyList<SessionDto> Sessions, IReadOnlyList<LoginEventDto> Logins);
+public sealed record UserPageDto(IReadOnlyList<UserAdminDto> Items, int Page, int PageSize, long Total);
+public sealed record RoleInput(bool Admin);
+public sealed record SuspendInput(bool Suspended);
+public sealed record AdminPasswordInput(string? NewPassword);
+
+/// <summary>User management: roles, suspension, sessions, password reset and 2FA reset.</summary>
+public static class UserAdminEndpoints
+{
+    public static void MapUserAdminEndpoints(this RouteGroupBuilder admin)
+    {
+        admin.MapGet("/users", List);
+        admin.MapGet("/users/{username}", Detail);
+        admin.MapPut("/users/{username}/role", SetRole);
+        admin.MapPut("/users/{username}/suspended", SetSuspended);
+        admin.MapPost("/users/{username}/sessions/revoke", RevokeSessions);
+        admin.MapPut("/users/{username}/password", SetPassword);
+        admin.MapDelete("/users/{username}/2fa", ResetTwoFactor);
+    }
+
+    private sealed class Row
+    {
+        public long Id { get; init; }
+        public string Username { get; init; } = "";
+        public string? DisplayName { get; init; }
+        public Guid? AvatarFileId { get; init; }
+        public string? ExternalAvatarUrl { get; init; }
+        public string Kind { get; init; } = "local";
+        public string? Provider { get; init; }
+        public string? Email { get; init; }
+        public bool IsAdmin { get; init; }
+        public bool Suspended { get; init; }
+        public bool TwoFactor { get; init; }
+        public DateTime CreatedAt { get; init; }
+        public DateTime? LastLoginAt { get; init; }
+        public long Posts { get; init; }
+        public long Comments { get; init; }
+    }
+
+    private const string Select = """
+        SELECT u.id, u.username, u.display_name, u.avatar_file_id, u.external_avatar_url, u.kind, u.provider, u.email,
+               u.is_admin, u.suspended_at IS NOT NULL AS suspended, u.totp_enabled_at IS NOT NULL AS two_factor, u.created_at,
+               (SELECT max(l.at) FROM login_events l WHERE l.user_id = u.id AND l.result = 'success') AS last_login_at,
+               (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NULL AND e.deleted_at IS NULL) AS posts,
+               (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NOT NULL AND e.deleted_at IS NULL) AS comments
+        FROM users u
+        """;
+
+    private static UserAdminDto ToDto(Row r, long? me)
+    {
+        var author = Entries.AuthorDto.Of(r.Username, r.DisplayName, r.AvatarFileId, r.Kind, r.Provider, r.ExternalAvatarUrl);
+        // Admins see a guest's name as typed, not the masked list form.
+        var name = r.Kind == "guest" ? (r.DisplayName ?? r.Username) : author.Name;
+        return new UserAdminDto(r.Username, name, author.AvatarUrl, r.Kind, r.Provider, r.Email, r.IsAdmin, r.Suspended,
+            r.TwoFactor, r.CreatedAt, r.LastLoginAt, r.Posts, r.Comments, r.Id == me);
+    }
+
+    private static async Task<Results<Ok<UserPageDto>, ValidationProblem>> List(
+        string? q, string? kind, string? status, int? page, int? pageSize, ClaimsPrincipal me, NpgsqlDataSource db)
+    {
+        var p = page ?? 1;
+        var s = pageSize ?? 30;
+        if (p is < 1 or > 10_000 || s is < 1 or > 100)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["page"] = ["page.invalid|10000|100"] });
+        var k = kind is "local" or "external" or "guest" ? kind : null;
+        bool? suspended = status switch { "active" => false, "suspended" => true, _ => null };
+        var pattern = string.IsNullOrWhiteSpace(q) ? null
+            : "%" + q.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
+        const string where = """
+            WHERE (@k::text IS NULL OR u.kind = @k::text)
+              AND (@suspended::boolean IS NULL OR (u.suspended_at IS NOT NULL) = @suspended::boolean)
+              AND (@pattern::text IS NULL OR u.username ILIKE @pattern::text OR u.display_name ILIKE @pattern::text
+                   OR u.email ILIKE @pattern::text)
+            """;
+        var args = new { k, suspended, pattern, offset = (p - 1) * s, limit = s };
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<Row>($"{Select} {where} ORDER BY u.is_admin DESC, u.created_at DESC, u.id DESC OFFSET @offset LIMIT @limit", args);
+        var total = await conn.ExecuteScalarAsync<long>($"SELECT count(*) FROM users u {where}", args);
+        return TypedResults.Ok(new UserPageDto(rows.Select(r => ToDto(r, me.Id())).ToList(), p, s, total));
+    }
+
+    private static async Task<Row?> FindAsync(NpgsqlConnection conn, string username) =>
+        await conn.QuerySingleOrDefaultAsync<Row>($"{Select} WHERE lower(u.username) = lower(@username)", new { username });
+
+    private static async Task<Results<Ok<UserAdminDetailDto>, NotFound>> Detail(
+        string username, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions, LoginEvents events)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        var (logins, _) = await events.ListAsync(r.Id, 0, 30);
+        return TypedResults.Ok(new UserAdminDetailDto(ToDto(r, me.Id()), await sessions.ListAsync(r.Id, null), logins));
+    }
+
+    private static async Task<IResult> SetRole(
+        string username, RoleInput input, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        if (r.Id == me.Id()) return TypedResults.Problem("admin.self", statusCode: StatusCodes.Status409Conflict);
+        if (r.Kind == "guest") return TypedResults.Problem("admin.guest", statusCode: StatusCodes.Status409Conflict);
+        await conn.ExecuteAsync("UPDATE users SET is_admin = @admin WHERE id = @id", new { admin = input.Admin, id = r.Id });
+        await sessions.ForgetUserAsync(r.Id);
+        return TypedResults.Ok(ToDto((await FindAsync(conn, username))!, me.Id()));
+    }
+
+    private static async Task<IResult> SetSuspended(
+        string username, SuspendInput input, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        if (r.Id == me.Id()) return TypedResults.Problem("admin.self", statusCode: StatusCodes.Status409Conflict);
+        if (r.Kind == "guest") return TypedResults.Problem("admin.guest", statusCode: StatusCodes.Status409Conflict);
+        if (input.Suspended && r.IsAdmin) return TypedResults.Problem("admin.suspend_admin", statusCode: StatusCodes.Status409Conflict);
+        await conn.ExecuteAsync(
+            "UPDATE users SET suspended_at = CASE WHEN @suspended THEN coalesce(suspended_at, now()) END WHERE id = @id",
+            new { suspended = input.Suspended, id = r.Id });
+        if (input.Suspended) await sessions.RevokeAllAsync(r.Id);
+        return TypedResults.Ok(ToDto((await FindAsync(conn, username))!, me.Id()));
+    }
+
+    private static async Task<IResult> RevokeSessions(string username, NpgsqlDataSource db, SessionStore sessions)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        await sessions.RevokeAllAsync(r.Id);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> SetPassword(
+        string username, AdminPasswordInput input, NpgsqlDataSource db, UserRepository users, IPasswordHasher hasher, SessionStore sessions)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        if (r.Kind != "local") return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
+        var pw = input.NewPassword ?? "";
+        if (pw.Length is < AuthEndpoints.MinPasswordLength or > AuthEndpoints.MaxPasswordLength)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["newPassword"] = [$"auth.password_length|{AuthEndpoints.MinPasswordLength}|{AuthEndpoints.MaxPasswordLength}"],
+            });
+        await users.ChangePasswordAsync(r.Id, hasher.Hash(pw));
+        await sessions.RevokeAllAsync(r.Id);
+        return TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> ResetTwoFactor(string username, NpgsqlDataSource db, TwoFactorService twoFactor)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        await twoFactor.DisableAsync(r.Id);
+        return TypedResults.NoContent();
+    }
+}

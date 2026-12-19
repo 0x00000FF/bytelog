@@ -13,11 +13,14 @@ public sealed class UserRow
     public string? Provider { get; init; }
     public bool IsAdmin { get; init; }
     public DateTime CreatedAt { get; init; }
+    public bool Suspended { get; init; }
+    public bool TwoFactor { get; init; }
 }
 
 public sealed class UserRepository(NpgsqlDataSource db)
 {
-    private const string Columns = "id, username, password_hash, kind, provider, is_admin, created_at";
+    private const string Columns = "id, username, password_hash, kind, provider, is_admin, created_at, " +
+                                   "suspended_at IS NOT NULL AS suspended, totp_enabled_at IS NOT NULL AS two_factor";
 
     public async Task<UserRow?> FindByUsernameAsync(string username)
     {
@@ -116,6 +119,15 @@ public sealed class UserRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync();
         await conn.ExecuteAsync("UPDATE users SET password_hash = @passwordHash WHERE id = @id", new { id, passwordHash });
+    }
+
+    /// <summary>A new password chosen by the user or set by an admin (rehashing on login is not a change).</summary>
+    public async Task ChangePasswordAsync(long id, string passwordHash)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        await conn.ExecuteAsync(
+            "UPDATE users SET password_hash = @passwordHash, password_changed_at = now() WHERE id = @id AND kind = 'local'",
+            new { id, passwordHash });
     }
 }
 

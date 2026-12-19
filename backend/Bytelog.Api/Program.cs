@@ -39,6 +39,11 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Bytelog.Api.Settings.SiteSettingsService>();
 builder.Services.AddSingleton(sp => Bytelog.Api.Security.SecretBox.FromConfiguration(config, builder.Environment));
 builder.Services.AddSingleton<OAuthCredentialStore>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<LoginEvents>();
+builder.Services.AddSingleton<TwoFactorService>();
+builder.Services.AddSingleton<TwoFactorTickets>();
 builder.Services.Configure<Bytelog.Api.Admin.VisitOptions>(config.GetSection(Bytelog.Api.Admin.VisitOptions.Section));
 builder.Services.Configure<Bytelog.Api.Admin.StatsOptions>(config.GetSection(Bytelog.Api.Admin.StatsOptions.Section));
 builder.Services.AddSingleton<Bytelog.Api.Admin.VisitHasher>();
@@ -73,6 +78,8 @@ builder.Services
         // An API answers with status codes, not redirects to a login page.
         o.Events.OnRedirectToLogin = ctx => { ctx.Response.StatusCode = StatusCodes.Status401Unauthorized; return Task.CompletedTask; };
         o.Events.OnRedirectToAccessDenied = ctx => { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return Task.CompletedTask; };
+        // Every request checks the server-side session the cookie points at (revocation, suspension, role).
+        o.Events.OnValidatePrincipal = SessionStore.ValidateAsync;
     })
     // Holds an SNS identity for the few seconds between the provider's callback and our sign-in.
     .AddCookie(ExternalProviders.SignInScheme, o =>
@@ -143,9 +150,12 @@ app.UseAuthorization();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();
 app.MapExternalAuthEndpoints();
+app.MapAccountEndpoints();
 var adminApi = Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminGroup(app);
 Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(adminApi);
 Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
+Bytelog.Api.Admin.UserAdminEndpoints.MapUserAdminEndpoints(adminApi);
+Bytelog.Api.Settings.SiteEndpoints.MapSiteEndpoints(app, adminApi);
 Bytelog.Api.Admin.VisitEndpoints.MapVisitEndpoints(app);
 app.MapEntryEndpoints();
 app.MapCategoryEndpoints();

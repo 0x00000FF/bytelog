@@ -103,4 +103,19 @@ export const errors: Messages["errors"] = {
 
   // requests
   "request.header_missing": "リクエストが正しくありません。",
+  "site.name": "サイト名を1～{0}文字で入力してください。",
+  "site.description": "サイトの説明は{0}文字以内にしてください。",
+  "site.url": "サイトのアドレスは http(s) で始まる URL にしてください。",
+  "site.post_policy": "投稿権限が正しくありません。",
+  "site.retention": "保存期間は{0}～{1}日にしてください。",
+  "account.no_password": "このアカウントはパスワードを使いません。",
+  "auth.wrong_password": "パスワードが正しくありません。",
+  "auth.password_same": "現在とは別のパスワードを入力してください。",
+  "auth.2fa_invalid": "認証コードが正しくありません。",
+  "auth.2fa_no_setup": "2段階認証の設定をやり直してください。",
+  "auth.2fa_expired": "時間切れです。もう一度ログインしてください。",
+  "auth.suspended": "このアカウントは停止されています。",
+  "admin.self": "自分のアカウントにはできません。",
+  "admin.suspend_admin": "管理者は停止できません。先に管理者を解除してください。",
+  "admin.guest": "ゲストにはできません。",
 };

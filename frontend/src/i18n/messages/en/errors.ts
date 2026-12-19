@@ -103,4 +103,19 @@ export const errors: Messages["errors"] = {
 
   // requests
   "request.header_missing": "Invalid request.",
+  "site.name": "Enter a site name of 1–{0} characters.",
+  "site.description": "The site description must be at most {0} characters.",
+  "site.url": "The site address must be an http(s) URL.",
+  "site.post_policy": "Invalid posting permission.",
+  "site.retention": "Retention must be {0}–{1} days.",
+  "account.no_password": "This account doesn't use a password.",
+  "auth.wrong_password": "Wrong password.",
+  "auth.password_same": "Choose a password different from the current one.",
+  "auth.2fa_invalid": "The code is not valid.",
+  "auth.2fa_no_setup": "Start the two-step verification setup again.",
+  "auth.2fa_expired": "That took too long. Log in again.",
+  "auth.suspended": "This account is suspended.",
+  "admin.self": "You can't do this to your own account.",
+  "admin.suspend_admin": "Admins can't be suspended. Remove admin first.",
+  "admin.guest": "Not available for guests.",
 };

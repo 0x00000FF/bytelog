@@ -12,6 +12,7 @@ async function Sns({ searchParams }: { searchParams: PageProps<"/[lang]/login">[
   return (
     <>
       {sp.error === "external" && <p className="error">{m.pages.login.externalFailed}</p>}
+      {sp.error === "suspended" && <p className="error">{m.errors["auth.suspended"]}</p>}
       {options && options.providers.length > 0 && <SignInOptions options={{ ...options, members: false }} returnUrl={next} />}
     </>
   );

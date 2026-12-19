@@ -1,4 +1,4 @@
-import base64, os, sys, time, requests
+import base64, hashlib, hmac, os, struct, sys, time, requests
 
 API = os.environ.get("BYTELOG_API", "http://localhost:5080")
 H = {"X-Bytelog-Request": "1"}
@@ -481,6 +481,131 @@ check("renaming onto an existing tag merges", "dotnet" in anon.get(f"{API}/api/e
       and "c-sharp" not in {t["name"] for t in admin.get(f"{API}/api/admin/tags").json()})
 check("delete tag", admin.delete(f"{API}/api/admin/tags/dotnet").status_code == 204
       and "dotnet" not in anon.get(f"{API}/api/entries/{pub}").json()["entry"]["tags"])
+
+# site settings -------------------------------------------------------------------------------
+site = anon.get(f"{API}/api/site").json()
+check("public site settings", site["name"] == "bytelog" and site["postPolicy"] == "admins" and site["registrationOpen"] is True, site)
+check("only admins read site settings", alice.get(f"{API}/api/admin/settings/site").status_code == 403)
+cfg = admin.get(f"{API}/api/admin/settings/site").json()
+r = admin.put(f"{API}/api/admin/settings/site", json={**cfg, "name": "", "siteUrl": "ftp://x", "postPolicy": "all", "visitRetentionDays": 0})
+check("site settings are validated", r.status_code == 400 and set(r.json()["errors"]) == {"name", "siteUrl", "postPolicy", "visitRetentionDays"}, r.text)
+r = admin.put(f"{API}/api/admin/settings/site", json={**cfg, "name": "스모크 블로그", "siteUrl": "https://blog.example.com/", "postPolicy": "members", "allowRegistration": False})
+check("admin saves site settings", r.status_code == 200 and r.json()["siteUrl"] == "https://blog.example.com", r.text)
+check("members may post when the policy says so", create(alice, title="회원 글", body="x").status_code == 201)
+check("registration closes", anon.get(f"{API}/api/auth/state").json()["registrationOpen"] is False
+      and requests.post(f"{API}/api/auth/register", json={"username": "latecomer", "password": "long enough pw"}, headers=H).status_code == 403)
+admin.put(f"{API}/api/admin/settings/site", json=cfg)
+check("site settings restored", anon.get(f"{API}/api/site").json() == site)
+
+# sessions, password, two-step verification ----------------------------------------------------
+def login(user, pw, ip):
+    s = requests.Session(); s.headers.update({**H, "X-Forwarded-For": ip})
+    return s, s.post(f"{API}/api/auth/login", json={"username": user, "password": pw})
+
+def totp(secret_b32, at=None, step_offset=0):
+    key = base64.b32decode(secret_b32 + "=" * (-len(secret_b32) % 8))
+    step = int((at or time.time()) // 30) + step_offset
+    h = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    o = h[-1] & 15
+    return f"{(struct.unpack('>I', h[o:o + 4])[0] & 0x7fffffff) % 1000000:06d}"
+
+carol, _ = session("carol", "carol-password-1")
+carol2, r = login("carol", "carol-password-1", "198.51.100.31")
+check("second device logs in", r.status_code == 200)
+sess = carol.get(f"{API}/api/me/sessions").json()
+check("sessions list both devices, one current", len(sess) == 2 and sum(x["current"] for x in sess) == 1, sess)
+other = next(x for x in sess if not x["current"])
+check("revoking a session signs that device out at once",
+      carol.delete(f"{API}/api/me/sessions/{other['id']}").status_code == 204
+      and carol2.get(f"{API}/api/me/profile").status_code == 401)
+check("cannot revoke someone else's session", alice.delete(f"{API}/api/me/sessions/{sess[0]['id']}").status_code == 404)
+
+carol3, _ = login("carol", "carol-password-1", "198.51.100.32")
+r = carol.put(f"{API}/api/me/password", json={"currentPassword": "nope-nope", "newPassword": "carol-password-2"})
+check("password change needs the current password", r.status_code == 400 and r.json()["errors"]["currentPassword"] == ["auth.wrong_password"], r.text)
+r = carol.put(f"{API}/api/me/password", json={"currentPassword": "carol-password-1", "newPassword": "carol-password-1"})
+check("new password must differ", r.status_code == 400 and r.json()["errors"]["newPassword"] == ["auth.password_same"], r.text)
+r = carol.put(f"{API}/api/me/password", json={"currentPassword": "carol-password-1", "newPassword": "carol-password-2"})
+check("password changes; other devices are signed out, this one stays",
+      r.status_code == 204 and carol3.get(f"{API}/api/me/profile").status_code == 401 and carol.get(f"{API}/api/me/profile").status_code == 200, r.text)
+check("old password no longer works", login("carol", "carol-password-1", "198.51.100.33")[1].status_code == 401)
+check("new password works", login("carol", "carol-password-2", "198.51.100.33")[1].status_code == 200)
+
+check("2FA setup needs the password", carol.post(f"{API}/api/me/2fa/setup", json={"password": "wrong"}).status_code == 400)
+setup = carol.post(f"{API}/api/me/2fa/setup", json={"password": "carol-password-2"}).json()
+check("2FA setup gives secret, otpauth URI and a QR image",
+      setup["uri"].startswith("otpauth://totp/") and setup["qr"].startswith("data:image/png;base64,") and len(setup["secret"]) == 32, setup.get("uri"))
+check("not on until a code is confirmed", carol.get(f"{API}/api/me/security").json()["twoFactor"]["enabled"] is False)
+r = carol.post(f"{API}/api/me/2fa/enable", json={"code": "000000"})
+check("wrong code does not enable 2FA", r.status_code == 400 and r.json()["errors"]["code"] == ["auth.2fa_invalid"], r.text)
+r = carol.post(f"{API}/api/me/2fa/enable", json={"code": totp(setup["secret"])})
+codes = r.json().get("recoveryCodes", [])
+check("2FA on with ten recovery codes", r.status_code == 200 and len(codes) == 10, r.text)
+check("security shows it", carol.get(f"{API}/api/me/security").json()["twoFactor"] == {"enabled": True, "recoveryCodesLeft": 10})
+
+dev, r = login("carol", "carol-password-2", "198.51.100.34")
+check("password alone is not enough", r.status_code == 200 and r.json() == {"twoFactorRequired": True}
+      and dev.get(f"{API}/api/me/profile").status_code == 401, r.text)
+r = dev.post(f"{API}/api/auth/login/2fa", json={"code": totp(setup["secret"], step_offset=-1)})
+check("a code already used to enable cannot sign in again", r.status_code == 401 and r.json()["detail"] == "auth.2fa_invalid", r.text)
+time.sleep(max(0, 30 - time.time() % 30) + 1)   # next time step
+r = dev.post(f"{API}/api/auth/login/2fa", json={"code": totp(setup["secret"])})
+check("authenticator code completes the sign-in", r.status_code == 200 and dev.get(f"{API}/api/me/profile").status_code == 200, r.text)
+dev2, _ = login("carol", "carol-password-2", "198.51.100.35")
+r = dev2.post(f"{API}/api/auth/login/2fa", json={"code": totp(setup["secret"])})
+check("the same code does not work twice", r.status_code == 401, r.status_code)
+r = dev2.post(f"{API}/api/auth/login/2fa", json={"code": codes[0].upper().replace("-", " ")})
+check("a recovery code signs in (case and spacing don't matter)", r.status_code == 200, r.text)
+dev3, _ = login("carol", "carol-password-2", "198.51.100.36")
+check("a recovery code works once", dev3.post(f"{API}/api/auth/login/2fa", json={"code": codes[0]}).status_code == 401)
+check("without a password step there is nothing to finish",
+      requests.post(f"{API}/api/auth/login/2fa", json={"code": codes[1]}, headers={**H, "X-Forwarded-For": "198.51.100.37"}).json().get("detail") == "auth.2fa_expired")
+check("recovery codes left", carol.get(f"{API}/api/me/security").json()["twoFactor"]["recoveryCodesLeft"] == 9)
+r = carol.post(f"{API}/api/me/2fa/recovery-codes", json={"password": "carol-password-2"})
+check("recovery codes can be replaced", r.status_code == 200 and len(set(r.json()["recoveryCodes"]) & set(codes)) == 0)
+logins = carol.get(f"{API}/api/me/logins").json()
+check("sign-in history records password, 2FA and failures",
+      {"success", "two_factor_failed", "wrong_password"} <= {x["result"] for x in logins["items"]}
+      and any(x["method"] == "2fa" for x in logins["items"]) and logins["items"][0]["ip"].startswith("198.51.100."), logins["items"][:3])
+check("2FA off needs the password", carol.post(f"{API}/api/me/2fa/disable", json={"password": "x"}).status_code == 400
+      and carol.post(f"{API}/api/me/2fa/disable", json={"password": "carol-password-2"}).status_code == 204
+      and login("carol", "carol-password-2", "198.51.100.38")[1].json().get("username") == "carol")
+
+# user admin --------------------------------------------------------------------------------------
+check("only admins list users", alice.get(f"{API}/api/admin/users").status_code == 403)
+ul = admin.get(f"{API}/api/admin/users", params={"q": "carol"}).json()
+check("admin finds users", [u["username"] for u in ul["items"]] == ["carol"] and ul["items"][0]["kind"] == "local", ul)
+check("admin sees sessions and sign-ins", len(admin.get(f"{API}/api/admin/users/carol").json()["logins"]) > 0)
+check("guests are listed", admin.get(f"{API}/api/admin/users", params={"kind": "guest"}).json()["total"] >= 1)
+check("cannot change your own role", admin.put(f"{API}/api/admin/users/owner/role", json={"admin": False}).status_code == 409)
+check("cannot suspend yourself", admin.put(f"{API}/api/admin/users/owner/suspended", json={"suspended": True}).json().get("detail") == "admin.self")
+r = admin.put(f"{API}/api/admin/users/carol/role", json={"admin": True})
+check("making someone admin applies without signing in again", r.status_code == 200 and r.json()["isAdmin"]
+      and carol.get(f"{API}/api/admin/users").status_code == 200, r.text)
+check("admins cannot be suspended", admin.put(f"{API}/api/admin/users/carol/suspended", json={"suspended": True}).json().get("detail") == "admin.suspend_admin")
+admin.put(f"{API}/api/admin/users/carol/role", json={"admin": False})
+check("removing admin applies at once", carol.get(f"{API}/api/admin/users").status_code == 403)
+r = admin.put(f"{API}/api/admin/users/carol/suspended", json={"suspended": True})
+check("suspending signs the user out everywhere", r.status_code == 200 and r.json()["suspended"]
+      and carol.get(f"{API}/api/me/profile").status_code == 401)
+r = login("carol", "carol-password-2", "198.51.100.39")[1]
+check("a suspended user cannot log in", r.status_code == 403 and r.json()["detail"] == "auth.suspended", r.text)
+admin.put(f"{API}/api/admin/users/carol/suspended", json={"suspended": False})
+carol, r = login("carol", "carol-password-2", "198.51.100.40")
+check("unsuspended user logs in", r.status_code == 200)
+r = admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "short"})
+check("admin password reset is validated", r.status_code == 400, r.status_code)
+r = admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "reset-by-admin-1"})
+check("admin resets the password and signs the user out", r.status_code == 204 and carol.get(f"{API}/api/me/profile").status_code == 401)
+carol, r = login("carol", "reset-by-admin-1", "198.51.100.41")
+check("the reset password works", r.status_code == 200)
+setup = carol.post(f"{API}/api/me/2fa/setup", json={"password": "reset-by-admin-1"}).json()
+carol.post(f"{API}/api/me/2fa/enable", json={"code": totp(setup["secret"])})
+check("admin turns a user's 2FA off", admin.delete(f"{API}/api/admin/users/carol/2fa").status_code == 204
+      and login("carol", "reset-by-admin-1", "198.51.100.42")[1].json().get("username") == "carol")
+check("admin signs all of a user's sessions out", admin.post(f"{API}/api/admin/users/carol/sessions/revoke").status_code == 204
+      and carol.get(f"{API}/api/me/profile").status_code == 401)
+check("unknown user -> 404", admin.get(f"{API}/api/admin/users/nobody_here").status_code == 404)
 
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}

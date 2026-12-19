@@ -86,7 +86,8 @@ public sealed class VisitHasher
 }
 
 /// <summary>Deletes visits past the retention period, hourly.</summary>
-public sealed class VisitRetentionService(NpgsqlDataSource db, IOptions<VisitOptions> options, ILogger<VisitRetentionService> log)
+/// <summary>Hourly: drops visits and sign-in events past the retention the admin set, and dead sessions.</summary>
+public sealed class VisitRetentionService(NpgsqlDataSource db, Settings.SiteSettingsService settings, ILogger<VisitRetentionService> log)
     : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
@@ -97,9 +98,16 @@ public sealed class VisitRetentionService(NpgsqlDataSource db, IOptions<VisitOpt
             try
             {
                 await using var conn = await db.OpenConnectionAsync(stop);
-                var n = await conn.ExecuteAsync("DELETE FROM visits WHERE at < now() - make_interval(days => @days)",
-                    new { days = options.Value.RetentionDays });
+                var days = (await settings.GetSiteAsync()).VisitRetentionDays;
+                var n = await conn.ExecuteAsync("DELETE FROM visits WHERE at < now() - make_interval(days => @days)", new { days });
                 if (n > 0) log.LogInformation("Deleted {Count} visits past retention", n);
+                n = await conn.ExecuteAsync("DELETE FROM login_events WHERE at < now() - make_interval(days => @days)", new { days });
+                if (n > 0) log.LogInformation("Deleted {Count} sign-in events past retention", n);
+                // The auth cookie lives 14 days (sliding): a session unseen for 30 days is gone either way.
+                await conn.ExecuteAsync("""
+                    DELETE FROM user_sessions
+                    WHERE revoked_at < now() - interval '30 days' OR last_seen_at < now() - interval '30 days'
+                    """);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
