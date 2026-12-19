@@ -15,7 +15,7 @@ const check = (name, cond, extra = "") => {
 /** Korean text in the page's UI: text nodes, placeholders and labels, outside user content. */
 const uiHangul = (page) => page.evaluate(() => {
   const content = [
-    ".body-text", ".excerpt", ".entry-title", ".author", ".nav-me", ".tag", ".tags", ".category-link", ".snippet", ".ancestor",
+    ".brand", ".body-text", ".excerpt", ".entry-title", ".author", ".nav-me", ".tag", ".tags", ".category-link", ".snippet", ".ancestor",
     "option[lang]", 'a[href^="/e/"]', 'a[href^="/category/"]', 'a[href^="/u/"]', 'a[href*="tag="]', ".side-section li",
     ".citation", ".profile-bio", ".admin-table td", ".viz-table td", ".rank-list", "script", "style", "title",
   ].join(",");
@@ -26,7 +26,7 @@ const uiHangul = (page) => page.evaluate(() => {
     if (!el || el.closest(content) || el.closest("[hidden]") || !el.checkVisibility()) continue;
     if (/[가-힣]/.test(n.textContent)) found.push(n.textContent.trim());
   }
-  for (const el of document.querySelectorAll("[placeholder], [aria-label], [title]")) {
+  for (const el of document.body.querySelectorAll("[placeholder], [aria-label], [title]")) {
     if (el.closest(content) || !el.checkVisibility()) continue;
     for (const a of ["placeholder", "aria-label", "title"]) {
       const v = el.getAttribute(a);
@@ -72,11 +72,11 @@ if (lockedPost) {
 
 // API error codes come back in the page's language
 await ep.goto(`${WEB}/login`);
-await ep.fill('input[autocomplete="username"]', USER);
+await ep.fill('input[name="username"]', USER);
 await ep.fill('input[type="password"]', "not the password");
 await ep.click('.auth-form button[type="submit"]');
-await ep.waitForSelector(".auth-form .error", { timeout: 20000 });
-check("en: API error shown in English", (await ep.locator(".auth-form .error").first().innerText()).includes("Wrong username or password"));
+await ep.waitForSelector(".auth-error", { timeout: 20000 });
+check("en: API error shown in English", (await ep.locator(".auth-error").first().innerText()).includes("Wrong username or password"));
 await ep.fill('input[type="password"]', PASSWORD);
 await ep.click('.auth-form button[type="submit"]');
 await ep.waitForURL(`${WEB}/`, { timeout: 20000 });
@@ -97,14 +97,14 @@ for (const path of ["/admin", "/admin/posts", "/admin/comments", "/admin/tags", 
   const left = await uiHangul(ep);
   check(`en: ${path} has no Korean UI text`, left.length === 0, left.join(" | "));
 }
-check("en: admin page title", (await ep.title()).includes("Comment settings"));
+check("en: admin page title", (await ep.title()).includes("Sign-in & comment settings"));
 
 // ---- the language menu ---------------------------------------------------------------------
 await ep.goto(`${WEB}/`);
 await ep.click(".language-menu .select-trigger");
 await ep.keyboard.press("End");
 await ep.keyboard.press("Enter");
-await ep.waitForFunction(() => document.documentElement.lang === "ja", null, { timeout: 15000 });
+await ep.waitForFunction(() => document.documentElement?.lang === "ja", null, { timeout: 15000 });
 await ep.waitForSelector("header .nav .nav-me");
 check("menu: switches to Japanese and remembers it", (await ep.locator("header .nav").innerText()).includes("管理")
   && (await en.cookies()).some((c) => c.name === "bytelog-lang" && c.value === "ja"));
@@ -125,7 +125,7 @@ check("/en link: drops the prefix and keeps the query", new URL(ep.url()).pathna
 check("/en link: page in English", await ep.getAttribute("html", "lang") === "en");
 await ep.click(".language-menu .select-trigger");
 await ep.click('.language-menu [role=option][lang="ko"]');
-await ep.waitForFunction(() => document.documentElement.lang === "ko", null, { timeout: 15000 });
+await ep.waitForFunction(() => document.documentElement?.lang === "ko", null, { timeout: 15000 });
 await ep.waitForSelector("header .nav .nav-me");
 check("menu: back to Korean", (await ep.locator("header .nav").innerText()).includes("관리"));
 await en.close();

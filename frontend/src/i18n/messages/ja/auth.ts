@@ -1,14 +1,34 @@
 import type { Messages } from "../ko";
 
 export const auth: Messages["auth"] = {
+  or: "または",
+  optional: "任意",
+  showPassword: "パスワードを表示",
+  hidePassword: "パスワードを隠す",
+  noAccount: "アカウントをお持ちでないですか？",
+  haveAccount: "すでにアカウントをお持ちですか？",
+  strength: { label: "パスワードの強度", weak: "弱い", fair: "普通", strong: "強い" },
   username: "ユーザー名",
   login: "ログイン",
   register: "登録",
   retryIn: "{min}分{sec}秒後に再試行できます。",
   twoFactor: {
+    title: "2段階認証",
     code: "認証コードまたはリカバリーコード",
     verify: "確認",
     back: "最初から",
+    passkey: "パスキーで確認",
+  },
+  passkey: "パスキーでログイン",
+  email: "メールアドレス",
+  emailOptional: "メールアドレス（任意）",
+  verificationSent: "確認メールを送信しました。",
+  verifyEmail: {
+    title: "メールアドレスの確認",
+    confirmed: "メールアドレスを確認しました。",
+    resend: "セキュリティ設定から再送信",
+    toAccount: "セキュリティ設定へ",
+    home: "ホームへ",
   },
   guest: {
     name: "名前",

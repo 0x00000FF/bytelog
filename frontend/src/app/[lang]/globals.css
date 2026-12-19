@@ -1,4 +1,4 @@
-/* bytelog — UI in KoPubWorld 돋움 (--font-ui), entry text in KoPubWorld 바탕 (--font-body). */
+/* bytelog — UI and titles in KoPubWorld 돋움 (--font-ui), entry text in KoPubWorld 바탕 (--font-body). */
 
 :root {
   --bg: #fbfaf7;
@@ -70,6 +70,9 @@ a:hover { text-decoration: underline; }
 /* ---- sidebar --------------------------------------------------------------------------------- */
 
 .side-section + .side-section { margin-top: 2rem; }
+.side-feed { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--muted); font-size: 0.88rem; }
+.side-feed:hover { color: var(--accent); text-decoration: none; }
+.side-feed svg { color: #ee802f; }
 .side-title { font-size: 0.85rem; font-weight: 700; color: var(--muted); margin: 0 0 0.75rem; letter-spacing: 0.02em; }
 .side-categories { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.95rem; }
 .side-categories a { color: var(--text); }
@@ -101,6 +104,8 @@ a:hover { text-decoration: underline; }
 }
 .select-list li.active { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .select-list li[aria-selected="true"] { color: var(--accent); font-weight: 600; }
+.select-list li[aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.select-list li[aria-disabled="true"].active { background: none; }
 .select-check { font-size: 0.8em; }
 
 /* ---- confirm dialog (components/ConfirmDialog) --------------------------------------------- */
@@ -114,7 +119,9 @@ a:hover { text-decoration: underline; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 .confirm-dialog p { margin: 0 0 1.4rem; line-height: 1.6; white-space: pre-line; }
 .confirm-dialog .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
-button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+/* A filled red button (confirm dialogs, "turn off"). Text-style buttons keep their own look. */
+button.danger:not(.link-button):not(.icon-button) { background: var(--danger); border-color: var(--danger); color: var(--bg); }
+button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.92); }
 .category-select { align-self: flex-start; min-width: 14rem; }
 .visibility-filter { min-width: 11rem; }
 .side-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
@@ -135,6 +142,11 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 .language-menu .select-trigger { font-size: 0.92rem; }
 
 .search-box { display: flex; align-items: center; flex: 1; max-width: 24rem; margin-left: auto; position: relative; }
+/* Narrow screens: the search box takes its own full-width row under the brand and menu. */
+@media (max-width: 640px) {
+  .header-inner { row-gap: 0.6rem; padding-top: 0.6rem; padding-bottom: 0.6rem; }
+  .search-box { order: 3; flex-basis: 100%; max-width: none; margin-left: 0; }
+}
 .search-box input[type="search"] { padding-right: 2.4rem; height: 2.25rem; border-radius: 999px; }
 .search-box button { position: absolute; right: 0.25rem; background: none; border: none; color: var(--muted); padding: 0.35rem 0.6rem; }
 .search-box button:hover { color: var(--text); }
@@ -149,8 +161,12 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 0.1em; border-
 /* Entries are plain text: keep every line break and space exactly as written. */
 .plain { white-space: pre-wrap; }
 
-.body-text, .excerpt, .entry-title, .entry-card-title {
+.body-text, .excerpt {
   font-family: var(--font-body), "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+}
+/* Titles are set in 돋움 like the UI; only running text is 바탕. */
+.entry-title, .entry-card-title {
+  font-family: var(--font-ui), "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
 }
 .body-text { font-size: 1.07rem; line-height: 1.9; margin: 1rem 0; }
 
@@ -215,7 +231,31 @@ td > .loading { min-height: 10rem; }
 /* ---- forms ----------------------------------------------------------------------------------- */
 
 input, textarea, button { font: inherit; color: inherit; }
-input[type="checkbox"], input[type="radio"] { width: 1rem; height: 1rem; margin: 0; flex: none; accent-color: var(--accent); }
+/* Checkboxes and radios drawn by the site, not the browser: still real inputs (keyboard, forms, screen readers). */
+input[type="checkbox"], input[type="radio"] {
+  appearance: none; -webkit-appearance: none;
+  width: 1.1rem; height: 1.1rem; margin: 0; flex: none;
+  display: inline-grid; place-content: center; vertical-align: -0.2em;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 55%, var(--line)); background: var(--surface);
+  cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+input[type="checkbox"] { border-radius: 5px; }
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]::before {
+  content: ""; width: 0.62rem; height: 0.62rem; background: var(--bg);
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 22%, 86% 8%, 38% 72%);
+  transform: scale(0); transition: transform 0.12s ease-out;
+}
+input[type="checkbox"]:indeterminate::before { clip-path: inset(40% 10% 40% 10%); transform: scale(1); }
+input[type="radio"]::before {
+  content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--bg);
+  transform: scale(0); transition: transform 0.12s ease-out;
+}
+input[type="checkbox"]:is(:checked, :indeterminate), input[type="radio"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::before, input[type="radio"]:checked::before { transform: scale(1); }
+input[type="checkbox"]:hover:not(:disabled), input[type="radio"]:hover:not(:disabled) { border-color: var(--accent); }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { border-color: var(--accent); }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: 0.45; cursor: default; }
 input:not([type="radio"]):not([type="checkbox"]):not([type="file"]), textarea {
   width: 100%;
   padding: 0.6rem 0.75rem;
@@ -251,7 +291,7 @@ button.secondary { background: transparent; color: var(--text); border-color: va
 
 .composer { display: flex; flex-direction: column; gap: 0.75rem; margin: 1rem 0; }
 .composer.compact { padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
-.title-input { font-family: var(--font-body), serif; font-size: 1.25rem !important; font-weight: 700; }
+.title-input { font-family: var(--font-ui), "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif; font-size: 1.25rem !important; font-weight: 700; }
 .body-input { font-family: var(--font-body), serif; font-size: 1.02rem; line-height: 1.8; }
 .composer .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
 .hint { font-size: 0.82rem; margin: -0.35rem 0 0; }
@@ -394,10 +434,17 @@ ins { color: var(--added); text-decoration: none; }
 .admin-nav a svg { width: 1.1em; }
 .admin-nav a:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 5%, transparent); text-decoration: none; }
 .admin-nav a.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+/* Section headings in the admin sidebar; the narrow-screen row of links goes without them. */
+.admin-nav .tab-group { display: none; }
 @media (min-width: 1024px) {
   .admin-layout { grid-template-columns: 13.5rem minmax(0, 1fr); gap: clamp(2.5rem, 4vw, 4rem); }
   .admin-sidebar { position: sticky; top: 1.5rem; align-self: start; }
   .admin-nav { flex-direction: column; overflow: visible; border-bottom: 0; border-right: 1px solid var(--line); padding-right: 1rem; }
+  .admin-nav .tab-group {
+    display: block; padding: 0 0.8rem; margin: 1.1rem 0 0.35rem;
+    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+  }
+  .admin-nav .tab-group:first-child { margin-top: 0; }
 }
 .admin-toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 1rem; }
 .admin-toolbar input[type="search"] { max-width: 20rem; }
@@ -527,7 +574,6 @@ button.small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
 .user-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .password-reset { max-width: 34rem; margin: 0; padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .password-reset > .error { padding-left: 8.75rem; }
-.user-section h2 { font-size: 1rem; margin: 0.75rem 0 0.4rem; }
 .badge.login-ok { color: var(--added); border-color: currentColor; }
 .badge.login-failed { color: var(--danger); border-color: currentColor; }
 .saved-note { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--added); font-size: 0.88rem; margin: 0; }
@@ -545,3 +591,15 @@ button.small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
   .setting-field { grid-template-columns: minmax(0, 1fr); gap: 0.3rem; }
   .password-reset > .error { padding-left: 0; }
 }
+
+/* ---- page tabs (account pages, an admin user's pages) ---- */
+
+.page-tabs { display: flex; flex-wrap: wrap; gap: 0 1.75rem; margin: 0 0 1.75rem; border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+.page-tabs a { display: inline-block; padding: 0.55rem 0.1rem 0.65rem; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--muted); white-space: nowrap; outline: none; }
+.page-tabs a:hover { color: var(--text); text-decoration: none; }
+.page-tabs a.active { color: var(--accent); border-bottom-color: var(--accent); }
+.account-title { margin-bottom: 1rem; }
+.user-detail > .page-tabs { margin: 0.25rem 0 0.5rem; }
+.user-head.compact { align-items: center; }
+.user-head.compact .user-title { margin-bottom: 0.2rem; }
+.user-head.compact .user-meta { margin: 0; }

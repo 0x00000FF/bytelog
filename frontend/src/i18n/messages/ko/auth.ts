@@ -1,13 +1,33 @@
 /** Login/registration form, sign-in options, guest replies. */
 export const auth = {
+  or: "또는",
+  optional: "선택",
+  showPassword: "비밀번호 보기",
+  hidePassword: "비밀번호 숨기기",
+  noAccount: "계정이 없으신가요?",
+  haveAccount: "이미 계정이 있으신가요?",
+  strength: { label: "비밀번호 강도", weak: "약함", fair: "보통", strong: "강함" },
   username: "사용자 이름",
   login: "로그인",
   register: "가입",
   retryIn: "{min}분 {sec}초 후에 다시 시도할 수 있습니다.",
   twoFactor: {
+    title: "2단계 인증",
     code: "인증 코드 또는 복구 코드",
     verify: "확인",
     back: "처음으로",
+    passkey: "패스키로 확인",
+  },
+  passkey: "패스키로 로그인",
+  email: "이메일",
+  emailOptional: "이메일 (선택)",
+  verificationSent: "확인 메일을 보냈습니다.",
+  verifyEmail: {
+    title: "이메일 인증",
+    confirmed: "이메일 주소를 인증했습니다.",
+    resend: "보안 설정에서 다시 보내기",
+    toAccount: "보안 설정으로",
+    home: "홈으로",
   },
   guest: {
     name: "이름",

@@ -1,14 +1,34 @@
 import type { Messages } from "../ko";
 
 export const auth: Messages["auth"] = {
+  or: "or",
+  optional: "Optional",
+  showPassword: "Show password",
+  hidePassword: "Hide password",
+  noAccount: "No account yet?",
+  haveAccount: "Already have an account?",
+  strength: { label: "Password strength", weak: "Weak", fair: "Fair", strong: "Strong" },
   username: "Username",
   login: "Log in",
   register: "Sign up",
   retryIn: "You can try again in {min} min {sec} s.",
   twoFactor: {
+    title: "Two-step verification",
     code: "Verification code or recovery code",
     verify: "Verify",
     back: "Start over",
+    passkey: "Use a passkey",
+  },
+  passkey: "Sign in with a passkey",
+  email: "Email",
+  emailOptional: "Email (optional)",
+  verificationSent: "We sent you a confirmation email.",
+  verifyEmail: {
+    title: "Email verification",
+    confirmed: "Your email address is verified.",
+    resend: "Send it again from security settings",
+    toAccount: "Security settings",
+    home: "Home",
   },
   guest: {
     name: "Name",
