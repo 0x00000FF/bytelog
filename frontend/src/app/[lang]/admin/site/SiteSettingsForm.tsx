@@ -17,6 +17,7 @@ interface SiteSettings {
   allowRegistration: boolean;
   postPolicy: PostPolicy;
   visitRetentionDays: number;
+  requireEmailVerification: boolean;
 }
 
 /** The form's copy: numbers as typed, an empty URL as "". */
@@ -25,7 +26,7 @@ interface Draft extends Omit<SiteSettings, "siteUrl" | "visitRetentionDays"> {
   visitRetentionDays: string;
 }
 
-const toDraft = (s: SiteSettings): Draft => ({ ...s, siteUrl: s.siteUrl ?? "", visitRetentionDays: String(s.visitRetentionDays) });
+const toDraft = (s: SiteSettings): Draft => ({ ...s, requireEmailVerification: !!s.requireEmailVerification, siteUrl: s.siteUrl ?? "", visitRetentionDays: String(s.visitRetentionDays) });
 
 export function SiteSettingsForm() {
   const { m, errorText } = useI18n();
@@ -59,6 +60,7 @@ export function SiteSettingsForm() {
           siteUrl: d.siteUrl.trim() || null,
           allowRegistration: d.allowRegistration,
           postPolicy: d.postPolicy,
+          requireEmailVerification: d.requireEmailVerification,
           visitRetentionDays: Number(d.visitRetentionDays),
         },
       });
@@ -109,6 +111,12 @@ export function SiteSettingsForm() {
             <li>
               <label className="check">
                 <input type="checkbox" name="allowRegistration" checked={d.allowRegistration} onChange={(e) => edit({ allowRegistration: e.target.checked })} /> {t.allowRegistration}
+              </label>
+            </li>
+            <li>
+              <label className="check">
+                <input type="checkbox" name="requireEmailVerification" checked={d.requireEmailVerification}
+                  onChange={(e) => edit({ requireEmailVerification: e.target.checked })} /> {t.requireEmailVerification}
               </label>
             </li>
             <li>

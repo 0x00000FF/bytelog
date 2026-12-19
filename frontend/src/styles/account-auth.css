@@ -1,0 +1,51 @@
+/* Passkeys, email verification and mail settings: sign-in, account security, /verify-email, admin mail and user pages. */
+
+/* ---- sign-in ---- */
+.auth-actions { flex-wrap: wrap; gap: 0.6rem 1rem; }
+.auth-form .passkey-button { display: inline-flex; align-items: center; gap: 0.45rem; }
+.auth-sent { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--added); font-size: 0.88rem; margin: 0; }
+
+/* ---- account security: email ---- */
+.email-settings { display: grid; gap: 0.6rem; }
+.email-settings .email-address { overflow-wrap: anywhere; }
+.email-settings > .security-step { margin-top: 0.3rem; }
+.email-settings .email-pending { padding-top: 0.6rem; border-top: 1px dashed var(--line); }
+.badge-pending { color: var(--accent); border-color: currentColor; }
+.email-settings .link-button { font-size: 0.88rem; }
+
+/* ---- account security: passkeys ---- */
+.passkeys { display: grid; gap: 0.6rem; }
+.passkeys > .security-actions { margin-top: 0; }
+.passkeys-empty { margin: 0; font-size: 0.9rem; }
+.passkey-table .passkey-name { min-width: 14rem; }
+.passkey-table .passkey-name .name { font-weight: 500; }
+.passkey-table .row-actions button + button { margin-left: 0.4rem; }
+.badge-synced { color: var(--accent); border-color: currentColor; }
+.passkey-rename { display: flex; align-items: center; gap: 0.4rem; }
+.passkey-rename input { flex: 1; min-width: 8rem; padding-top: 0.35rem !important; padding-bottom: 0.35rem !important; }
+.passkey-step { margin-top: 0.15rem; }
+
+/* ---- /verify-email ---- */
+.verify-email { display: grid; gap: 0.75rem; max-width: 34rem; }
+.verify-result { display: flex; align-items: center; gap: 0.45rem; font-size: 0.95rem; margin: 0; }
+.verify-result li { display: flex; align-items: center; gap: 0.45rem; }
+.verify-email .success { color: var(--added); }
+.verify-address { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.verify-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin: 0.25rem 0 0; font-size: 0.92rem; }
+
+/* ---- admin: mail settings ---- */
+.mail-settings-page { display: flex; flex-direction: column; gap: 2.5rem; }
+.mail-settings .setting-field .mail-security { justify-self: start; min-width: 12rem; }
+.mail-settings .port-input { width: 7rem !important; justify-self: start; }
+.mail-settings > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+:is(.mail-settings, .mail-test) .key-field { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+:is(.mail-settings, .mail-test) .key-field input { flex: 1; min-width: 12rem; }
+.mail-settings .key-state { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+.mail-settings .key-state.set { color: var(--added); }
+.mail-test .test-result { display: flex; align-items: center; gap: 0.4rem; font-size: 0.88rem; margin: 0; overflow-wrap: anywhere; }
+.mail-test .test-result.ok { color: var(--added); }
+.mail-test .test-result.fail { color: var(--danger); }
+
+/* ---- admin: a user's overview ---- */
+.user-facts .badge-success { color: var(--added); border-color: currentColor; }
+.user-facts dd .badge { margin-left: 0.2rem; }
