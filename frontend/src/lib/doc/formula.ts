@@ -34,7 +34,7 @@ export const isError = (v: Value): v is { error: FormulaError } => typeof v === 
 // ---- tokens --------------------------------------------------------------------------------------
 
 type Tok =
-  | { k: "num"; v: number } | { k: "str"; v: string } | { k: "cell"; col: number; row: number }
+  | { k: "num"; v: number } | { k: "str"; v: string } | { k: "err"; v: FormulaError } | { k: "cell"; col: number; row: number }
   | { k: "name"; v: string } | { k: "op"; v: string } | { k: "(" } | { k: ")" } | { k: "," } | { k: ":" };
 
 const colNumber = (letters: string) => [...letters].reduce((n, ch) => n * 26 + (ch.charCodeAt(0) - 64), 0) - 1;
@@ -59,6 +59,10 @@ function tokenize(src: string): Tok[] | null {
         v += src[j++];
       }
       out.push({ k: "str", v }); i = j + 1; continue;
+    }
+    // Error literals: what the editor writes for references to deleted cells (=SUM(#REF!)+B2).
+    if ((m = /^#(REF!|DIV\/0!|VALUE!|NAME\?|CYCLE!|ERROR!|NUM!)/i.exec(rest))) {
+      out.push({ k: "err", v: `#${m[1].toUpperCase()}` as FormulaError }); i += m[0].length; continue;
     }
     if ((m = /^\$?([A-Za-z]{1,2})\$?(\d{1,4})(?![A-Za-z0-9_(])/.exec(rest))) {
       out.push({ k: "cell", col: colNumber(m[1].toUpperCase()), row: Number(m[2]) - 1 }); i += m[0].length; continue;
@@ -131,6 +135,7 @@ class Parser {
     switch (t.k) {
       case "num": return { t: "lit", v: t.v };
       case "str": return { t: "lit", v: t.v };
+      case "err": return { t: "lit", v: err(t.v) };
       case "cell": {
         if (this.peek()?.k === ":") {
           this.take();
