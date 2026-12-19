@@ -37,6 +37,8 @@ builder.Services.AddSingleton<Bytelog.Api.Drafts.DraftRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Users.ProfileRepository>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Bytelog.Api.Settings.SiteSettingsService>();
+builder.Services.AddSingleton(sp => Bytelog.Api.Security.SecretBox.FromConfiguration(config, builder.Environment));
+builder.Services.AddSingleton<OAuthCredentialStore>();
 builder.Services.Configure<Bytelog.Api.Admin.VisitOptions>(config.GetSection(Bytelog.Api.Admin.VisitOptions.Section));
 builder.Services.Configure<Bytelog.Api.Admin.StatsOptions>(config.GetSection(Bytelog.Api.Admin.StatsOptions.Section));
 builder.Services.AddSingleton<Bytelog.Api.Admin.VisitHasher>();
@@ -81,7 +83,7 @@ builder.Services
         o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
     })
-    .AddExternalProviders(config);
+    .AddExternalProviders();
 builder.Services.AddAuthorization();
 
 builder.Services.AddRateLimiter(o =>
@@ -127,6 +129,7 @@ var app = builder.Build();
 
 if (config.GetValue("Database:MigrateOnStartup", true))
     await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync();
+await app.Services.GetRequiredService<OAuthCredentialStore>().LoadAsync();
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();

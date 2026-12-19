@@ -79,9 +79,14 @@ file    = AES-256-GCM(파일마다 랜덤 키, ...)   ← 그 키는 payload 안
   테스트로 확인한다.
 - 첫 가입자가 관리자다. 새 글은 관리자만 쓴다(`Blog:OnlyAdminsCanPost`).
 - **댓글 작성자**: 관리자가 `/admin/settings`에서 회원, 비회원, SNS 계정(네이버, 카카오,
-  LinkedIn, X, Google, GitHub, Facebook)을 고른다. SNS는 서버에 OAuth 앱 키
-  (`Authentication:External:{key}:ClientId/ClientSecret`, 콜백 `https://{사이트}/api/auth/signin-{key}`)가
-  있는 것만 켤 수 있다. 키는 DB가 아니라 설정에 둔다.
+  LinkedIn, X, Google, GitHub, Facebook)을 고른다. SNS는 같은 화면에서 OAuth 앱의
+  Client ID/Secret(콜백 `https://{사이트}/api/auth/signin-{key}`)을 넣은 것만 켤 수 있다.
+  재시작 없이 바로 적용된다. Secret은 다시 내려주지 않는다.
+- **OAuth 키 암호화**: Client ID와 Secret을 AES-256-GCM으로 봉인해 `oauth_credentials`에
+  저장한다(AAD에 제공자 키를 묶는다). 암호화 키는 DB에 두지 않는다. `Secrets:Key`(base64
+  32바이트)가 있으면 그것을, 없으면 처음 실행할 때 `storage/secret.key`(권한 600)를 만들어 쓴다.
+  키를 잃으면 저장된 SNS 키를 다시 입력해야 한다. API를 여러 대 띄우면 `Secrets:Key`를
+  공유해야 하고, 다른 인스턴스에서 바꾼 키는 재시작할 때 반영된다.
 - **비회원 댓글**: 이름과 이메일을 받고, 화면에는 `이름(192.168.*.*)`으로 표시한다. 이메일은
   공개하지 않는다. 비회원은 수정, 삭제, 첨부를 할 수 없고, IP당 10분에 5번까지만 쓸 수 있다.
 - **수집 정보**: 모든 작성과 수정마다 IP, User-Agent, Accept-Language, Referer,

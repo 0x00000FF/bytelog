@@ -71,12 +71,12 @@ public static class EntryEndpoints
 
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         CreateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, IOptions<BlogOptions> blog, HttpContext ctx,
-        Settings.SiteSettingsService settings, IConfiguration config)
+        Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials)
     {
         var isRoot = string.IsNullOrWhiteSpace(req.ParentId);
         if (isRoot && blog.Value.OnlyAdminsCanPost && !user.IsAdmin())
             return TypedResults.Problem("Only the blog owner can start a new post.", statusCode: StatusCodes.Status403Forbidden);
-        if (!isRoot && !user.IsAdmin() && !await MayCommentAsync(user, settings, config))
+        if (!isRoot && !user.IsAdmin() && !await MayCommentAsync(user, settings, credentials))
             return TypedResults.Problem("This kind of account cannot comment right now.", statusCode: StatusCodes.Status403Forbidden);
         if (!isRoot && !PublicId.IsValid(req.ParentId!.Trim()))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["parentId"] = ["Invalid parent id."] });
@@ -129,13 +129,13 @@ public static class EntryEndpoints
     }
 
     /// <summary>Members and SNS accounts comment only when an admin allows their kind (or provider).</summary>
-    private static async Task<bool> MayCommentAsync(ClaimsPrincipal user, Settings.SiteSettingsService settings, IConfiguration config)
+    private static async Task<bool> MayCommentAsync(ClaimsPrincipal user, Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials)
     {
         var s = await settings.GetCommentsAsync();
         return user.Kind() switch
         {
             "local" => s.AllowMembers,
-            "external" => user.Provider() is { } p && s.Providers.Contains(p) && Auth.ExternalProviders.IsConfigured(config, p),
+            "external" => user.Provider() is { } p && s.Providers.Contains(p) && credentials.IsConfigured(p),
             _ => false,
         };
     }

@@ -322,6 +322,12 @@ gh = {**H, "X-Forwarded-For": "192.168.10.20", "User-Agent": "SmokeGuest/1.0 (Te
 guest_req = {"parentId": pub, "name": "손님", "email": "guest@example.com", "body": "비회원 댓글입니다"}
 check("guest comments off by default", requests.post(f"{API}/api/entries/guest", json=guest_req, headers=gh).status_code == 403)
 check("only admins change comment settings", alice.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True}).status_code == 403)
+check("only admins store OAuth credentials", alice.put(f"{API}/api/admin/settings/oauth/github", json={"clientId": "x", "clientSecret": "y"}).status_code == 403)
+check("a new OAuth app needs a secret", admin.put(f"{API}/api/admin/settings/oauth/github", json={"clientId": "dummy-id"}).status_code == 400)
+r = admin.put(f"{API}/api/admin/settings/oauth/github", json={"clientId": "dummy-id", "clientSecret": "dummy-secret"})
+check("admin stores OAuth credentials; the secret is never echoed",
+      r.status_code == 200 and "dummy-secret" not in r.text
+      and next(p for p in r.json()["providers"] if p["key"] == "github")["clientId"] == "dummy-id", r.text)
 cs = admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": ["github", "google"]}).json()
 gh_setting = next(p for p in cs["providers"] if p["key"] == "github")
 check("settings report configured providers", gh_setting["configured"] and gh_setting["enabled"]
@@ -333,6 +339,9 @@ loc = r.headers.get("Location", "")
 check("SNS sign-in redirects to the provider with our callback",
       r.status_code == 302 and loc.startswith("https://github.com/login/oauth/authorize") and "signin-github" in requests.utils.unquote(loc), loc)
 check("disabled or unconfigured provider -> 404", requests.get(f"{API}/api/auth/external/google", allow_redirects=False).status_code == 404)
+r = admin.put(f"{API}/api/admin/settings/oauth/github", json={"clientId": "dummy-id-2", "clientSecret": ""})
+loc = requests.get(f"{API}/api/auth/external/github", allow_redirects=False, headers=H).headers.get("Location", "")
+check("an empty secret keeps the stored one; a new client id applies at once", r.status_code == 200 and "client_id=dummy-id-2" in loc, loc)
 
 r = requests.post(f"{API}/api/entries/guest", json=guest_req, headers=gh)
 check("guest comment created", r.status_code == 201, r.text)

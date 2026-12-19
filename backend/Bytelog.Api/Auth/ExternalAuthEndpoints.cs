@@ -21,23 +21,23 @@ public static class ExternalAuthEndpoints
     }
 
     /// <summary>Providers that are both configured on the server and enabled by an admin.</summary>
-    public static async Task<IReadOnlyList<ExternalProviders.Provider>> EnabledAsync(IConfiguration config, SiteSettingsService settings)
+    public static async Task<IReadOnlyList<ExternalProviders.Provider>> EnabledAsync(OAuthCredentialStore credentials, SiteSettingsService settings)
     {
         var chosen = (await settings.GetCommentsAsync()).Providers;
-        return ExternalProviders.All.Where(p => chosen.Contains(p.Key) && ExternalProviders.IsConfigured(config, p.Key)).ToList();
+        return ExternalProviders.All.Where(p => chosen.Contains(p.Key) && credentials.IsConfigured(p.Key)).ToList();
     }
 
-    private static async Task<Ok<CommentOptionsDto>> Options(IConfiguration config, SiteSettingsService settings)
+    private static async Task<Ok<CommentOptionsDto>> Options(OAuthCredentialStore credentials, SiteSettingsService settings)
     {
         var s = await settings.GetCommentsAsync();
-        var providers = (await EnabledAsync(config, settings)).Select(p => new ProviderDto(p.Key, p.Name)).ToList();
+        var providers = (await EnabledAsync(credentials, settings)).Select(p => new ProviderDto(p.Key, p.Name)).ToList();
         return TypedResults.Ok(new CommentOptionsDto(s.AllowMembers, s.AllowGuests, providers));
     }
 
     private static async Task<Results<ChallengeHttpResult, NotFound>> Challenge(
-        string key, string? returnUrl, IConfiguration config, SiteSettingsService settings)
+        string key, string? returnUrl, OAuthCredentialStore credentials, SiteSettingsService settings)
     {
-        var p = (await EnabledAsync(config, settings)).FirstOrDefault(x => x.Key == key);
+        var p = (await EnabledAsync(credentials, settings)).FirstOrDefault(x => x.Key == key);
         if (p is null) return TypedResults.NotFound();
         var props = new AuthenticationProperties
         {
