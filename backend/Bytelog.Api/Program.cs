@@ -38,6 +38,7 @@ builder.Services.AddSingleton<Bytelog.Api.Drafts.DraftRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Users.ProfileRepository>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Bytelog.Api.Settings.SiteSettingsService>();
+builder.Services.AddSingleton<Bytelog.Api.Settings.SiteIconStore>(); // site icon files (storage/site-icon)
 builder.Services.AddSingleton(sp => Bytelog.Api.Security.SecretBox.FromConfiguration(config, builder.Environment));
 builder.Services.AddSingleton<OAuthCredentialStore>();
 builder.Services.AddSingleton<IdentityRepository>();
@@ -57,6 +58,7 @@ builder.Services.Configure<Bytelog.Api.Admin.StatsOptions>(config.GetSection(Byt
 builder.Services.AddSingleton<Bytelog.Api.Admin.VisitHasher>();
 builder.Services.AddHostedService<Bytelog.Api.Admin.VisitRetentionService>();
 builder.Services.AddSingleton<EntryService>();
+builder.Services.AddSingleton<AccessProofLimiter>(); // wrong access proofs of protected posts, per client
 builder.Services.AddSingleton<Bytelog.Api.Translation.TranslationQueue>();
 builder.Services.AddSingleton<Bytelog.Api.Translation.TranslationRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Translation.LlmSettingsStore>();
@@ -158,6 +160,9 @@ builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload + 
 
 builder.Services.AddProblemDetails();
 builder.Services.AddCsp(); // Content-Security-Policy settings and violation reports
+Bytelog.Api.LinkPreviews.LinkPreviewEndpoints.AddLinkPreviews(builder.Services, config); // link cards: server-read page previews
+Bytelog.Api.Docs.EntryThumbnailEndpoints.AddEntryThumbnails(builder.Services); // document posts' list thumbnails
+Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.AddCodeEmbeds(builder.Services, config); // code embeds: source files from git hosts
 
 var app = builder.Build();
 
@@ -193,6 +198,9 @@ Bytelog.Api.Drafts.DraftEndpoints.MapDraftEndpoints(app);
 Bytelog.Api.Users.ProfileEndpoints.MapProfileEndpoints(app);
 app.MapFileEndpoints();
 Bytelog.Api.Csp.CspEndpoints.MapCspEndpoints(app, adminApi);
+Bytelog.Api.LinkPreviews.LinkPreviewEndpoints.MapLinkPreviewEndpoints(app);
+Bytelog.Api.Docs.EntryThumbnailEndpoints.MapEntryThumbnails(app);
+Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.MapCodeEmbedEndpoints(app);
 
 app.Run();
 

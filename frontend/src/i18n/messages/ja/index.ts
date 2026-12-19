@@ -16,5 +16,8 @@ import { site } from "./site";
 import { logins } from "./logins";
 import { translate } from "./translate";
 import { csp } from "./csp";
+import { fileCard } from "./file-card";
 
-export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp };
+import { doc } from "./doc";
+
+export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, fileCard, doc };

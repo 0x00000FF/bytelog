@@ -34,6 +34,31 @@ public sealed class FileRepository(NpgsqlDataSource db)
             """, new { id });
     }
 
+    /// <summary>Files by id, with whether each is attached to <paramref name="entryId"/> already.</summary>
+    public async Task<IReadOnlyList<(Guid Id, long UploaderId, long SizeBytes, byte[] Sha256, bool Encrypted, bool Attached, string ContentType)>> GetManyAsync(
+        IReadOnlyCollection<Guid> ids, long? entryId)
+    {
+        var arr = ids.Distinct().ToArray();
+        if (arr.Length == 0) return [];
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<(Guid, long, long, byte[], bool, bool, string)>("""
+            SELECT f.id, f.uploader_id, f.size_bytes, f.sha256, f.encrypted,
+                   EXISTS (SELECT 1 FROM entry_files ef WHERE ef.file_id = f.id AND ef.entry_id = @entryId::bigint) AS attached,
+                   f.content_type
+            FROM files f WHERE f.id = ANY(@arr)
+            """, new { arr, entryId });
+        return rows.AsList();
+    }
+
+    /// <summary>The ids among <paramref name="ids"/> that name stored link-preview images (thumbnails of pages and videos).</summary>
+    public async Task<IReadOnlySet<Guid>> ExistingPreviewImagesAsync(IReadOnlyCollection<Guid> ids)
+    {
+        var arr = ids.Distinct().ToArray();
+        if (arr.Length == 0) return new HashSet<Guid>();
+        await using var conn = await db.OpenConnectionAsync();
+        return (await conn.QueryAsync<Guid>("SELECT id FROM link_preview_images WHERE id = ANY(@arr)", new { arr })).ToHashSet();
+    }
+
     /// <summary>Live entries the file is attached to (internal ids).</summary>
     public async Task<IReadOnlyList<long>> GetAttachedEntryIdsAsync(Guid id)
     {

@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
 import { LOCALE_NAMES, type Locale } from "@/i18n/config";
 import { api } from "@/lib/api-client";
 import { categoryHref, entryHref } from "@/lib/format";
-import { openPayload } from "@/lib/protected-crypto";
+import { accessHeaders } from "@/lib/access";
+import { accessToken, openPayload } from "@/lib/protected-crypto";
 import type { CommentOptions, Entry, EntryTranslation, Me, Protection, Thread, ThreadKey } from "@/lib/types";
 import { GuestReply } from "./GuestReply";
 import { SignInOptions } from "./SignInOptions";
@@ -15,6 +16,8 @@ import { Composer } from "./Composer";
 import { TagList } from "./EntryList";
 import { Files, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
+import { ClientDocView } from "./doc/ClientDocView";
+import { ProtectedGate } from "./ProtectedGate";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
 import {
@@ -26,21 +29,30 @@ import "@/styles/categories.css";
 
 const NO_OPTIONS: CommentOptions = { members: true, guests: false, providers: [] };
 
-export function ThreadView({ thread, me, options = NO_OPTIONS }: { thread: Thread; me: Me | null; options?: CommentOptions }) {
+/**
+ * `id`: the entry asked for (a locked thread answers a reply's permalink with its post).
+ * `docViews`: the page's post document rendered on the server, by shown language ("" for the
+ * original, else the translation's language); a document post without one renders here.
+ */
+export function ThreadView({ thread, me, options = NO_OPTIONS, id, docViews }: {
+  thread: Thread; me: Me | null; options?: CommentOptions; id?: string; docViews?: Record<string, React.ReactNode>;
+}) {
   return (
     <UnlockProvider>
-      <ThreadInner thread={thread} me={me} options={options} />
+      <ThreadInner thread={thread} me={me} options={options} requestedId={id ?? thread.entry.id} docViews={docViews} />
     </UnlockProvider>
   );
 }
 
 /**
  * The key replies in this thread are encrypted with, once a password known on the page opens the
- * post. Null while the post is locked, or when it is not protected (then replies are plain).
+ * post (or `unlock` is handed one that does). Null while the post is locked, or when it is not
+ * protected (then replies are plain). `checking`: passwords known in this tab are still being tried.
  */
-function useThreadKey(protection: Protection | null): ThreadKey | null {
-  const { known } = useUnlock();
+function useThreadKey(protection: Protection | null) {
+  const { known, remember } = useUnlock();
   const [key, setKey] = useState<ThreadKey | null>(null);
+  const [checked, setChecked] = useState<string[] | null>(null);
   useEffect(() => {
     if (!protection || key) return;
     let live = true;
@@ -52,10 +64,53 @@ function useThreadKey(protection: Protection | null): ThreadKey | null {
           return;
         } catch { /* not this one */ }
       }
+      if (live) setChecked(known);
     })();
     return () => { live = false; };
   }, [protection, known, key]);
-  return key;
+  const unlock = useCallback((password: string) => {
+    if (protection) setKey({ password, salt: protection.salt, iterations: protection.iterations });
+    remember(password);
+  }, [protection, remember]);
+  const checking = !!protection && !key && known.length > 0 && checked !== known;
+  return { key, checking, unlock };
+}
+
+/**
+ * A protected post's replies come only with its access proof. Once the post is open, the thread is
+ * asked for again with the proof, and again whenever the page's thread is refreshed. The author of
+ * a post protected before there were proofs sets its proof here.
+ */
+function useOpenedThread(thread: Thread, key: ThreadKey | null, requestedId: string): Thread {
+  const [opened, setOpened] = useState<Thread | null>(null);
+  const postId = thread.entry.rootId ?? thread.entry.id;
+  const { repliesLocked, accessUnset } = thread;
+
+  useEffect(() => {
+    if (!key || !repliesLocked) return;
+    let live = true;
+    void (async () => {
+      try {
+        const t = await api<Thread>(`/api/entries/${encodeURIComponent(requestedId)}`, { headers: await accessHeaders(key) });
+        if (live) setOpened(t);
+      } catch { /* stays locked */ }
+    })();
+    return () => { live = false; };
+  }, [thread, repliesLocked, key, requestedId]);
+
+  useEffect(() => {
+    if (!key || !accessUnset) return;
+    void (async () => {
+      const token = await accessToken(key.password, key.salt, key.iterations);
+      await api(`/api/entries/${encodeURIComponent(postId)}/access`, { method: "PUT", json: { accessToken: token } });
+    })().catch(() => {});
+  }, [key, accessUnset, postId]);
+
+  if (!repliesLocked || !opened || (opened.entry.rootId ?? opened.entry.id) !== postId) return thread;
+  // The page put the post's category path in; keep it.
+  const categories = new Map([thread.entry, ...thread.ancestors].map((e) => [e.id, e.category]));
+  const withPath = (e: Entry): Entry => ({ ...e, category: categories.get(e.id) ?? e.category });
+  return { ...opened, entry: withPath(opened.entry), ancestors: opened.ancestors.map(withPath) };
 }
 
 interface ReplyKey {
@@ -64,17 +119,40 @@ interface ReplyKey {
   key: ThreadKey | null;
 }
 
-function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; options: CommentOptions }) {
+function ThreadInner({ thread: given, me, options, requestedId, docViews }: {
+  thread: Thread; me: Me | null; options: CommentOptions; requestedId: string; docViews?: Record<string, React.ReactNode>;
+}) {
   const { m, fmt } = useI18n();
-  const { entry, ancestors, replies, referencedBy, replyMustBeProtected } = thread;
-  const post = entry.parentId === null ? entry : ancestors[0];
-  const threadKey = useThreadKey(replyMustBeProtected ? post?.protection ?? null : null);
+  const givenPost = given.entry.parentId === null ? given.entry : given.ancestors[0];
+  const lock = given.replyMustBeProtected ? givenPost?.protection ?? null : null;
+  const { key: threadKey, checking, unlock } = useThreadKey(lock);
+  const thread = useOpenedThread(given, threadKey, requestedId);
+  // Opened from the password card: the post appears in its place, its title focused.
+  const focusTitle = useRef(false);
+  useEffect(() => {
+    if (!threadKey || !focusTitle.current) return;
+    focusTitle.current = false;
+    const title = document.querySelector<HTMLElement>(".entry-page .entry-title");
+    if (title) {
+      title.tabIndex = -1;
+      title.focus();
+    }
+  }, [threadKey]);
+  const { entry, ancestors, replies, referencedBy, replyMustBeProtected, repliesLocked } = thread;
   const replyKey: ReplyKey = { locked: replyMustBeProtected && threadKey === null, key: threadKey };
   const children = new Map<string, Entry[]>();
   for (const r of replies) {
     const list = children.get(r.parentId!) ?? [];
     list.push(r);
     children.set(r.parentId!, list);
+  }
+
+  // A protected post shows only the password card until it is opened (nothing while the
+  // passwords known in this tab are tried, so a remembered one goes straight to the post).
+  if (lock && givenPost && !threadKey) {
+    return checking ? null : (
+      <ProtectedGate post={givenPost} onUnlock={(password) => { focusTitle.current = true; unlock(password); }} />
+    );
   }
 
   return (
@@ -89,7 +167,8 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
         </nav>
       )}
 
-      <EntryArticle entry={entry} isPage me={me} />
+      {/* Keyed: an opened reply permalink swaps the post for the reply, which decrypts on its own. */}
+      <EntryArticle key={entry.id} entry={entry} isPage me={me} docViews={entry.id === given.entry.id ? docViews : undefined} />
 
       {referencedBy.length > 0 && (
         <section className="backlinks">
@@ -102,7 +181,7 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
         </section>
       )}
 
-      <section className="replies">
+      {!repliesLocked && <section className="replies">
         <h2>{m.entry.comments} {replies.filter((r) => !r.deleted).length > 0 && <span className="muted">{replies.filter((r) => !r.deleted).length}</span>}</h2>
         {!entry.deleted && (me
           ? <ReplyBox parent={entry} replyKey={replyKey} startOpen />
@@ -113,7 +192,7 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
             </>
           ))}
         <ReplyTree parentId={entry.id} children_={children} me={me} replyKey={replyKey} guests={options.guests} />
-      </section>
+      </section>}
     </>
   );
 }
@@ -161,8 +240,8 @@ function ReplyBox({ parent, replyKey, startOpen = false, onClose }: {
 }
 
 /** One entry — a post or a reply; they are the same thing and render the same way. */
-function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
-  entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean;
+function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, docViews }: {
+  entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean; docViews?: Record<string, React.ReactNode>;
 }) {
   const { m, dateTime, errorText, locale } = useI18n();
   const confirm = useConfirm();
@@ -230,7 +309,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
             {(p) => (
               <>
                 {!isRoot && header(p.title)}
-                <PlainText text={p.body} />
+                {isRoot && (p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} /> : <PlainText text={p.body} />}
                 <EncryptedFiles files={p.files} />
                 <References refs={p.references} />
               </>
@@ -241,8 +320,11 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
         <>
           {header(current ? current.title ?? entry.title : entry.title, shownLang,
             (done.length > 0 || translations.some((t) => t.status !== "done")) && <TranslationBar entry={entry} done={done} shown={shown} onShow={setShown} />)}
-          <PlainText text={current ? current.body : entry.body} lang={shownLang} />
-          <Files files={entry.files} />
+          {isRoot && entry.format === "doc"
+            ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} />
+            : <PlainText text={current ? current.body : entry.body} lang={shownLang} />}
+          {/* A document's files are shown in it. */}
+          {entry.format !== "doc" && <Files files={entry.files} />}
           <References refs={entry.references} />
         </>
       )}

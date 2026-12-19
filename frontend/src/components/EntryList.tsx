@@ -7,6 +7,7 @@ import { categoryHref } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
+import { EntryThumb, PhotoBadge } from "./EntryThumb";
 import { Icon, faChevronLeft, faChevronRight, faFolder, faLanguage, faReply, faTag } from "./icons";
 import "@/styles/translate.css";
 
@@ -40,7 +41,8 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
     <>
       <ol className="entry-list">
         {page.items.map((e) => (
-          <li key={e.id} className="entry-card">
+          <li key={e.id} className={`entry-card${e.thumbnail ? " has-thumb" : ""}`}>
+            <div className="entry-card-text">
             <h2 className="entry-card-title">
               <Link href={`/e/${e.id}`} lang={e.translated ? locale : e.lang ?? undefined}>{e.title}</Link>
               {e.translated && (
@@ -51,6 +53,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
                 </span>
               )}{" "}
               <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
+              <PhotoBadge thumb={e.thumbnail} />
             </h2>
             {e.excerpt && <p className="excerpt plain" lang={e.translated ? locale : e.lang ?? undefined}>{e.excerpt}</p>}
             <div className="meta">
@@ -61,13 +64,15 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
               )}
               <AuthorLink author={e.author} />
               <time dateTime={e.createdAt}>{dateTime(e.createdAt)}</time>
-              {e.replyCount > 0 && (
+              {e.replyCount !== null && e.replyCount > 0 && (
                 <span>
                   <Icon icon={faReply} /> {e.replyCount}
                 </span>
               )}
             </div>
             <TagList tags={e.tags} />
+            </div>
+            <EntryThumb thumb={e.thumbnail} href={`/e/${e.id}`} />
           </li>
         ))}
       </ol>

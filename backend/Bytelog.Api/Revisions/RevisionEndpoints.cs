@@ -11,7 +11,7 @@ public sealed record RevisionSummaryDto(int Revision, DateTime CreatedAt, string
 public sealed record RevisionDto(
     int Revision, DateTime CreatedAt, string Editor, bool Current,
     string Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
-    IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References, ProtectionDto? Protection);
+    IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References, ProtectionDto? Protection, string Format = "text");
 
 /// <summary>History of an entry (post or reply alike). Only its author can see or restore it.</summary>
 public static class RevisionEndpoints
@@ -80,12 +80,13 @@ public static class RevisionEndpoints
             : null;
 
         return TypedResults.Ok(new RevisionDto(revision, at, editor, revision == current.Revision,
-            content.Visibility, content.Category, content.Title, content.Body, content.Tags, fileDtos, refs, protection));
+            content.Visibility, content.Category, content.Title, content.Body, content.Tags, fileDtos, refs, protection, content.Format));
     }
 
     /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Restore(
-        string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user, HttpContext ctx)
+        string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user, HttpContext ctx,
+        FileRepository files, Docs.EntryThumbnails thumbs)
     {
         var e = await OwnEntryAsync(id, entries, user);
         if (e is null) return TypedResults.NotFound();
@@ -100,10 +101,14 @@ public static class RevisionEndpoints
         // version that was protected cannot be translated, so then it asks for none.
         var translateTo = c.Protection is null ? e.TranslateTo : [];
         if (!EntryRules.TryValidate(e.ParentId is null, c.Visibility, c.Category, c.Title, c.Body, c.Tags.ToArray(),
-                c.FileIds.ToArray(), refs, protection, out var draft, out var errors, e.Lang, translateTo))
+                c.FileIds.ToArray(), refs, protection, out var draft, out var errors, e.Lang, translateTo, c.Format))
             return TypedResults.ValidationProblem(errors);
+        if (await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft) is { } docFileError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
 
-        return await entries.UpdateAsync(e.Id, e.AuthorId, draft, Http.RequestMeta.From(ctx)) switch
+        var status = await entries.UpdateAsync(e.Id, e.AuthorId, draft, Http.RequestMeta.From(ctx));
+        if (status == EntryWriteStatus.Ok && e.ParentId is null) await thumbs.RefreshAsync(e.Id);
+        return status switch
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),
             EntryWriteStatus.NotFound => TypedResults.NotFound(),

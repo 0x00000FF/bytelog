@@ -17,13 +17,20 @@ public sealed record EntryReferenceInput(
 /// <summary>
 /// Client-side encryption result for a protected entry. All binary values are base64.
 /// Key = PBKDF2-HMAC-SHA256(password, salt, iterations, 256 bit); cipher = AES-256-GCM with a 96-bit IV.
+/// A protected post also carries <see cref="AccessToken"/>: HMAC-SHA256(key, "bytelog:access:v1"),
+/// of which only the SHA-256 is stored (see <see cref="AccessProof"/>). Replies carry none.
 /// </summary>
-public sealed record ProtectionInput(int? Iterations, string? Salt, string? Iv, string? Ciphertext);
+public sealed record ProtectionInput(int? Iterations, string? Salt, string? Iv, string? Ciphertext, string? AccessToken = null);
 
 /// <summary>Body of POST /api/entries. Without parentId it is a post; with one, a reply. Same shape either way.</summary>
+/// <see cref="Format"/> is "text" (the default: plain text) or "doc" (posts only: a block document,
+/// see <see cref="Docs.DocRules"/>), whose <see cref="Body"/> may be sent as the document's JSON text or as the object itself.
 public sealed record CreateEntryRequest(
-    string? ParentId, string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
-    EntryReferenceInput[]? References, ProtectionInput? Protection, string? Lang = null, string[]? TranslateTo = null);
+    string? ParentId, string? Visibility, string? Category, string? Title,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
+    string[]? Tags, Guid[]? FileIds,
+    EntryReferenceInput[]? References, ProtectionInput? Protection, string? Lang = null, string[]? TranslateTo = null,
+    string? Format = null);
 
 /// <summary>
 /// Replaces the whole entry: a missing category means "uncategorized". When a post's protection
@@ -31,9 +38,11 @@ public sealed record CreateEntryRequest(
 /// <see cref="Lang"/> and <see cref="TranslateTo"/> are replaced too (missing: none).
 /// </summary>
 public sealed record UpdateEntryRequest(
-    string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
+    string? Visibility, string? Category, string? Title,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
+    string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection, ReplyRewriteInput[]? Replies = null,
-    string? Lang = null, string[]? TranslateTo = null);
+    string? Lang = null, string[]? TranslateTo = null, string? Format = null);
 
 /// <summary>One reply, as read at <see cref="Revision"/>, re-encoded for its post's new protection.</summary>
 public sealed record ReplyRewriteInput(
@@ -54,17 +63,24 @@ public sealed record ReferenceDraft(
     string? Volume = null, string? Issue = null, string? PageStart = null, string? PageEnd = null,
     string? Doi = null, string? Url = null);
 
-public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byte[] Ciphertext);
+/// <param name="AccessHash">SHA-256 of a post's access token; null for replies (and when none was sent).</param>
+public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byte[] Ciphertext, byte[]? AccessHash = null);
 
 /// <summary>A validated, normalized entry, ready to store.</summary>
 /// <param name="Category">Category slug, or null for none. Only top-level entries have one.</param>
 /// <param name="Lang">The language a post is written in ("ko", "en", "ja"), or null. Replies have none.</param>
 /// <param name="TranslateTo">Languages to translate a post into automatically (see <see cref="Translation.TranslationRules"/>).</param>
+/// <param name="Format">"text" or "doc" (<see cref="Docs.BodyFormats"/>). A plain document's Body is its canonical JSON.</param>
+/// <param name="BodyText">A plain document's text (search, excerpts); null for text bodies and protected posts.</param>
+/// <param name="DocFiles">The files a plain document shows, to check against the uploads; empty otherwise.</param>
 public sealed record EntryDraft(
     Visibility Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
     IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection,
-    string? Lang = null, IReadOnlyList<string>? TranslateTo = null)
+    string? Lang = null, IReadOnlyList<string>? TranslateTo = null, string Format = Docs.BodyFormats.Text,
+    string? BodyText = null, IReadOnlyList<Docs.DocFile>? DocFiles = null, IReadOnlyList<(Guid Id, string Path)>? DocPreviews = null)
 {
+    public bool IsDoc => Format == Docs.BodyFormats.Doc;
+
     public IReadOnlyList<string> Targets => TranslateTo ?? [];
 
     /// <summary>The content is ciphertext: a protected post, or a reply in a protected post's thread.</summary>
@@ -105,11 +121,16 @@ public static partial class EntryRules
     /// private, and is encrypted when it carries protection parameters; whether it must be is the
     /// thread's call (its post's protection), checked when it is stored.
     /// Only posts have a language and translation targets; protected ones cannot be translated.
+    /// Only posts may be documents (format "doc"). A plain document is validated and normalized here,
+    /// and its files are the files it shows (<paramref name="fileIds"/> is ignored); whether they are
+    /// the author's uploads is checked against the database when it is stored. A protected document
+    /// is ciphertext: it names its (encrypted) files in <paramref name="fileIds"/>, up to <see cref="Docs.DocRules.MaxFiles"/>.
     /// </summary>
     public static bool TryValidate(
         bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
         EntryReferenceInput[]? references, ProtectionInput? protection,
-        out EntryDraft draft, out Dictionary<string, string[]> errors, string? lang = null, string[]? translateTo = null)
+        out EntryDraft draft, out Dictionary<string, string[]> errors, string? lang = null, string[]? translateTo = null,
+        string? format = null)
     {
         errors = [];
         draft = null!;
@@ -134,9 +155,23 @@ public static partial class EntryRules
         else if (isProtected && !isRoot && t.Length > 0)
             errors["title"] = ["protection.invalid"];
 
-        var b = PlainText.Normalize(body);
-        if (PlainText.Length(b) > MaxBodyLength) errors["body"] = [$"entry.body_too_long|{MaxBodyLength}"];
-        if (isProtected && b.Length > 0) errors["body"] = ["protection.invalid"];
+        if (!Docs.BodyFormats.TryParse(format, out var fmt)) errors["format"] = ["doc.format"];
+        else if (!isRoot && fmt == Docs.BodyFormats.Doc) errors["format"] = ["doc.root_only"];
+        var isDoc = fmt == Docs.BodyFormats.Doc;
+
+        string b;
+        Docs.ValidDoc? doc = null;
+        if (isDoc && !isProtected && !string.IsNullOrEmpty(body))
+        {
+            if (Docs.DocRules.TryValidate(body, out var valid, out var docError)) { doc = valid; b = valid.Json; }
+            else { errors["body"] = [docError]; b = ""; }
+        }
+        else
+        {
+            b = isDoc ? body ?? "" : PlainText.Normalize(body);
+            if (!isDoc && PlainText.Length(b) > MaxBodyLength) errors["body"] = [$"entry.body_too_long|{MaxBodyLength}"];
+            if (isProtected && b.Length > 0) errors["body"] = ["protection.invalid"];
+        }
 
         var normTags = new List<string>();
         foreach (var raw in tags ?? [])
@@ -150,8 +185,9 @@ public static partial class EntryRules
         }
         if (normTags.Count > MaxTags) errors["tags"] = [$"tag.too_many|{MaxTags}"];
 
-        var files = (fileIds ?? []).Distinct().ToList();
-        if (files.Count > MaxFiles) errors["fileIds"] = [$"file.too_many|{MaxFiles}"];
+        var files = doc is not null ? doc.Files.Select(f => f.Id).Distinct().ToList() : (fileIds ?? []).Distinct().ToList();
+        var maxFiles = isDoc ? Docs.DocRules.MaxFiles : MaxFiles;
+        if (files.Count > maxFiles) errors[doc is not null ? "body" : "fileIds"] = [$"file.too_many|{maxFiles}"];
         if (files.Contains(Guid.Empty)) errors["fileIds"] = ["file.invalid"];
 
         var refs = new List<ReferenceDraft>();
@@ -174,19 +210,29 @@ public static partial class EntryRules
         if (isProtected)
         {
             if (!TryValidateProtection(protection, out prot, out var protError)) errors["protection"] = [protError];
+            else if (protection!.AccessToken is { } token)
+            {
+                if (!isRoot || !AccessProof.TryParse(token, out var raw)) errors["protection"] = ["protection.invalid"];
+                else prot = prot! with { AccessHash = AccessProof.Hash(raw) };
+            }
         }
         else if (protection is not null)
         {
             errors["protection"] = ["protection.invalid"];
         }
 
-        if (!isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
-            errors["body"] = ["entry.empty"];
+        // A document needs text, or to be exactly one image or one video (a photo or video post).
+        if (doc is not null && doc.Shape == "empty" && !errors.ContainsKey("body"))
+            errors["body"] = ["doc.empty"];
+        if (doc is null && !isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
+            errors["body"] = [isDoc ? "doc.empty" : "entry.empty"];
 
         Translation.TranslationRules.TryValidate(isRoot, isProtected, lang, translateTo, out var normLang, out var targets, errors);
 
         if (errors.Count > 0) return false;
-        draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot, normLang, targets);
+        draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot, normLang, targets,
+            isDoc ? Docs.BodyFormats.Doc : Docs.BodyFormats.Text, doc is null ? null : Docs.DocText.Searchable(doc.Root, doc.Text),
+            doc?.Files ?? [], doc?.PreviewImages ?? []);
         return true;
     }
 

@@ -1,0 +1,237 @@
+import { docShape, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
+import { languageName, tokens } from "./highlight";
+import { MathView } from "./Math";
+import { Caption } from "./Caption";
+import { CopyButton } from "./CopyButton";
+import { DocFile } from "./DocFile";
+import { DocImage } from "./DocImage";
+import { DocInteractive } from "./DocInteractive";
+import { DocTable } from "./DocTable";
+import { DocVideo } from "./DocVideo";
+import { Exif } from "./exif";
+import { Inlines, linkRel } from "./Inlines";
+import { Icon, faGitAlt, faGithub, faGitlab } from "../icons";
+import { buildModel, type DocMessages, type DocModel } from "./model";
+import "@/styles/doc.css";
+
+/**
+ * A post document, as published. Server-safe (no hooks): public posts render on the server, code
+ * highlighted there too; protected posts render the same tree on the client after decryption.
+ * Interactive pieces (lightbox, copy buttons, files, citations' scrolling) are client components
+ * inside it.
+ */
+export function DocView({ doc, t, locale, lang }: { doc: Doc; t: DocMessages; locale: string; lang?: string }) {
+  const model = buildModel(doc, t, locale);
+  const shape = docShape(doc);
+  return (
+    <DocInteractive images={model.images} model={{ t, locale, captions: model.captions, refs: model.refs }}>
+      <div className={`doc doc-shape-${shape}`} lang={lang}>
+        {model.groups.map((g, i) => <Group key={g.rows[0]?.id ?? i} group={g} model={model} />)}
+        <References model={model} />
+      </div>
+    </DocInteractive>
+  );
+}
+
+/** Rows tied together by spans as one grid; a single row is a grid of its own. */
+function Group({ group, model }: { group: LayoutGroup; model: DocModel }) {
+  const cols = group.widths && group.widths.length === group.columns
+    ? group.widths.map((w) => `minmax(0, ${Number(w.toFixed(4))}fr)`).join(" ")
+    : `repeat(${group.columns}, minmax(0, 1fr))`;
+  return (
+    <div className="doc-group" style={{ "--doc-cols": cols } as React.CSSProperties} data-row={group.rows[0]?.id}>
+      {group.placements.map((p) => (
+        <div key={p.block.id} className="doc-cell" data-block={p.block.id}
+          style={group.columns > 1 || group.rows.length > 1
+            ? { gridColumn: p.column, gridRow: `${p.rowStart} / span ${p.rowSpan}` } : undefined}>
+          <BlockView block={p.block} model={model} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function BlockView({ block, model }: { block: Block; model: DocModel }) {
+  switch (block.type) {
+    case "paragraph":
+      return <p className="doc-p" id={`b-${block.id}`}><Inlines runs={block.text} model={model} /></p>;
+    case "heading": {
+      const H = `h${block.level}` as "h2" | "h3" | "h4";
+      return <H className="doc-h" id={`b-${block.id}`}><Inlines runs={block.text} model={model} /></H>;
+    }
+    case "quote":
+      return <blockquote className="doc-quote" id={`b-${block.id}`}><Inlines runs={block.text} model={model} /></blockquote>;
+    case "list": {
+      const L = block.ordered ? "ol" : "ul";
+      return (
+        <L className="doc-list" id={`b-${block.id}`}>
+          {block.items.map((item, i) => <li key={i}><Inlines runs={item} model={model} /></li>)}
+        </L>
+      );
+    }
+    case "divider":
+      return <hr className="doc-hr" />;
+    case "table":
+      return <DocTable block={block} model={model} />;
+    case "image": {
+      const caption = model.captions.get(block.id);
+      return (
+        <figure className="doc-figure doc-image" id={`b-${block.id}`}>
+          <DocImage block={block} />
+          {(caption || block.exif) && (
+            <Caption kind="figure" n={caption?.n} runs={caption ? block.caption : undefined} model={model}>
+              {block.exif && <Exif exif={block.exif} locale={model.locale} />}
+            </Caption>
+          )}
+        </figure>
+      );
+    }
+    case "video":
+      return <Video block={block} model={model} />;
+    case "code":
+      return <Code block={block} model={model} />;
+    case "file":
+      return <div className="doc-file-block" id={`b-${block.id}`}><DocFile file={block.file} archive={block.archive} /></div>;
+    case "link":
+      return <LinkCard block={block} />;
+    case "math":
+      return <div id={`b-${block.id}`}><MathView tex={block.tex} number={model.equations.get(block.id)} /></div>;
+    default:
+      return null;
+  }
+}
+
+export const embedUrl = (provider: "youtube" | "vimeo", id: string) =>
+  provider === "youtube" ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}` : `https://player.vimeo.com/video/${encodeURIComponent(id)}`;
+export const watchUrl = (provider: "youtube" | "vimeo", id: string) =>
+  provider === "youtube" ? `https://www.youtube.com/watch?v=${encodeURIComponent(id)}` : `https://vimeo.com/${encodeURIComponent(id)}`;
+
+function Video({ block, model }: { block: VideoBlock; model: DocModel }) {
+  const caption = model.captions.get(block.id);
+  const src = block.source;
+  return (
+    <figure className="doc-figure doc-video" id={`b-${block.id}`}>
+      {"file" in src ? <DocVideo file={src.file} /> : (
+        <>
+          {/* Blocked by the CSP unless the admin allowed the player's origin; the link below always works. */}
+          <div className="doc-video-frame">
+            <iframe src={embedUrl(src.embed.provider, src.embed.id)} title={src.embed.provider === "youtube" ? "YouTube" : "Vimeo"}
+              loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin" />
+          </div>
+          <a className="doc-video-link" href={watchUrl(src.embed.provider, src.embed.id)} rel="noopener noreferrer">
+            {watchUrl(src.embed.provider, src.embed.id)}
+          </a>
+        </>
+      )}
+      {caption && block.caption && <Caption kind="video" n={caption.n} runs={block.caption} model={model} />}
+    </figure>
+  );
+}
+
+/** Highlighted tokens cut into lines (a token may span several). */
+function tokenLines(code: string, language: string) {
+  const lines: React.ReactNode[][] = [[]];
+  tokens(code, language).forEach((tk, i) => {
+    tk.text.split("\n").forEach((part, k) => {
+      if (k > 0) lines.push([]);
+      if (part) lines[lines.length - 1].push(tk.classes.length ? <span key={`${i}-${k}`} className={tk.classes.join(" ")}>{part}</span> : part);
+    });
+  });
+  return lines;
+}
+
+export const shortCommit = (sha: string) => sha.slice(0, 7);
+const GIT_ICONS = { github: faGithub, gitlab: faGitlab, gitea: faGitAlt, other: faGitAlt };
+
+function Code({ block, model }: { block: CodeBlock; model: DocModel }) {
+  const caption = model.captions.get(block.id);
+  const src = block.source;
+  const name = block.filename || (src?.kind === "git" ? src.path : src?.kind === "file" ? src.file.name : undefined);
+  const lines = block.lines;
+  return (
+    <figure className="doc-figure doc-code-figure" id={`b-${block.id}`}>
+      <div className="doc-code">
+        <div className="doc-code-bar">
+          {name && <span className="doc-code-file">{name}</span>}
+          {lines && <span className="doc-code-range">{lines.start === lines.end ? `L${lines.start}` : `L${lines.start}–L${lines.end}`}</span>}
+          {src?.kind === "git" && (
+            <a className="doc-code-source" href={src.url} rel="noopener noreferrer" title={src.commit || src.url}>
+              <Icon icon={GIT_ICONS[src.provider] ?? faGitAlt} />
+              {src.commit ? <> {src.repo} <span className="doc-code-commit">@{shortCommit(src.commit)}</span></> : <> {src.url}</>}
+            </a>
+          )}
+          <span className="doc-code-lang">{languageName(block.language)}</span>
+          <CopyButton text={block.code} label={model.t.copyCode} />
+        </div>
+        <pre><code className={`hljs language-${block.language}${lines ? " doc-code-numbered" : ""}`}
+          style={lines ? ({ "--doc-gutter": `${String(lines.end).length}ch` } as React.CSSProperties) : undefined}>
+          {lines
+            ? tokenLines(block.code, block.language).map((line, i) => (
+              <span key={i} className="doc-code-line" data-n={lines.start + i}>{line.length ? line : "\u200b"}</span>))
+            : tokens(block.code, block.language).map((tk, i) =>
+              tk.classes.length ? <span key={i} className={tk.classes.join(" ")}>{tk.text}</span> : tk.text)}
+        </code></pre>
+      </div>
+      {caption && block.caption && <Caption kind="code" n={caption.n} runs={block.caption} model={model} />}
+    </figure>
+  );
+}
+
+export const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
+export const linkImageUrl = (id: string) => `/api/link-previews/${encodeURIComponent(id)}/image`;
+
+function LinkCard({ block }: { block: LinkBlock }) {
+  const host = hostOf(block.url);
+  return (
+    <a className="doc-link-card" id={`b-${block.id}`} href={block.url} rel="noopener noreferrer nofollow ugc">
+      {block.image && (
+        <span className="doc-link-thumb">
+          {/* eslint-disable-next-line @next/next/no-img-element -- our own thumbnail of the page's image */}
+          <img src={linkImageUrl(block.image.id)} width={block.image.width} height={block.image.height} alt="" loading="lazy" />
+        </span>
+      )}
+      <span className="doc-link-body">
+        <span className="doc-link-title">{block.title || host}</span>
+        {block.description && <span className="doc-link-desc">{block.description}</span>}
+        <span className="doc-link-site">{block.siteName && block.siteName !== host ? `${block.siteName} · ${host}` : host}</span>
+      </span>
+    </a>
+  );
+}
+
+/** The numbered references, each with links back to where it is cited. */
+function References({ model }: { model: DocModel }) {
+  const refs = [...model.doc.refs].sort((a, b) => (model.refs.get(a.id) ?? 0) - (model.refs.get(b.id) ?? 0));
+  if (refs.length === 0) return null;
+  return (
+    <section className="doc-refs" aria-label={model.t.references}>
+      <h2 className="doc-refs-title">{model.t.references}</h2>
+      <ol>
+        {refs.map((r) => {
+          const n = model.refs.get(r.id)!;
+          const backs = model.citedFrom.get(r.id) ?? [];
+          const title = r.title || r.url || "";
+          return (
+            <li key={r.id} id={`ref-${n}`} className="doc-ref">
+              <span className="doc-ref-n">[{n}]</span>
+              <span className="doc-ref-body">
+                {r.url ? <a href={r.url} rel={linkRel(r.url)}>{title}</a> : title}
+                {r.note && <> <span className="doc-ref-note">{r.note}</span></>}
+                {backs.length > 0 && (
+                  <span className="doc-ref-back">
+                    {backs.map((id, k) => (
+                      <a key={id} href={`#${id}`} data-back="" aria-label={model.t.backToCitation} title={model.t.backToCitation}>
+                        ↩{backs.length > 1 ? <sup>{String.fromCharCode(97 + (k % 26))}</sup> : null}
+                      </a>
+                    ))}
+                  </span>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

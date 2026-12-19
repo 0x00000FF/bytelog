@@ -70,6 +70,12 @@ public static class TranslationRules
         - The title and body are plain text, not Markdown or HTML: do not add formatting.
         - Do not add notes, explanations, a preface or anything that is not in the original.
         - If the title is null, keep it null.
+        Some bodies are structured documents instead: a sequence of <seg id="N">…</seg> segments, a blank line apart.
+        For those, reply with the same segments, each translated on its own:
+        - Keep every segment, its id and its order. Translate only the text between the tags.
+        - Keep the inline tags exactly as they are, around the translated words they belong to: <b>, <i>, <u>, <s>,
+          <a id="N">…</a>; and keep <ref id="N"/>, <code id="N"/> and <br/> each exactly once where they fit the sentence.
+          Do not add, drop, rename or renumber tags. Text uses &amp;, &lt; and &gt; for those characters.
         """;
 
     /// <summary>The JSON schema of the reply: <c>{ title: string | null, body: string }</c>.</summary>

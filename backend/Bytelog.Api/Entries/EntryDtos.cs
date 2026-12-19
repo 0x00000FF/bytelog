@@ -55,29 +55,34 @@ public sealed record ProtectionDto(string Kdf, string Cipher, int Iterations, st
 /// <param name="Translations">
 /// A post's translations: finished ones for everyone; for its author and admins also those waiting or failed.
 /// </param>
+/// <param name="Format">"text" (plain text body) or "doc" (a post whose body is block-document JSON; protected: inside the ciphertext).</param>
 public sealed record EntryDto(
     string Id, string? ParentId, string? RootId, int Depth, string Visibility, CategoryRefDto? Category,
     string? Title, string Body, AuthorDto? Author,
     IReadOnlyList<string> Tags, IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References,
     ProtectionDto? Protection, bool Deleted, bool CanEdit, bool CanDelete,
     DateTime CreatedAt, DateTime UpdatedAt, int Revision,
-    string? Lang = null, IReadOnlyList<string>? TranslateTo = null, IReadOnlyList<TranslationDto>? Translations = null);
+    string? Lang = null, IReadOnlyList<string>? TranslateTo = null, IReadOnlyList<TranslationDto>? Translations = null,
+    string Format = "text", Docs.ThumbnailDto? Thumbnail = null);
 
 /// <param name="Status">"done", "pending" or "failed". Title and body are set only when done.</param>
 /// <param name="Error">For failed ones: an error code (e.g. "translate.refused").</param>
-public sealed record TranslationDto(string Lang, string? Title, string Body, string Status, string? Error = null);
+/// <param name="Format">The body's format: a document's translation is a document.</param>
+public sealed record TranslationDto(string Lang, string? Title, string Body, string Status, string? Error = null, string Format = "text");
 
 /// <param name="Lang">The post's own language, or null.</param>
 /// <param name="Translated">Title and excerpt are the translation into the requested language.</param>
+/// <param name="Thumbnail">A document post's first image (not for protected posts), for cards.</param>
+/// <param name="ReplyCount">Listed replies; null for a protected post unless the viewer is its author or an admin.</param>
 public sealed record EntrySummaryDto(
     string Id, string Visibility, CategoryRefDto? Category, string Title, string Excerpt, AuthorDto Author,
-    IReadOnlyList<string> Tags, long ReplyCount, DateTime CreatedAt, DateTime UpdatedAt,
-    string? Lang = null, bool Translated = false);
+    IReadOnlyList<string> Tags, long? ReplyCount, DateTime CreatedAt, DateTime UpdatedAt,
+    string? Lang = null, bool Translated = false, string Format = "text", Docs.ThumbnailDto? Thumbnail = null);
 
 /// <summary>A post or reply matching a search. For replies, Title is the thread's title.</summary>
 public sealed record SearchHitDto(
     string Id, string? RootId, bool IsReply, string Visibility, CategoryRefDto? Category, string Title,
-    string Snippet, AuthorDto Author, IReadOnlyList<string> Tags, DateTime CreatedAt);
+    string Snippet, AuthorDto Author, IReadOnlyList<string> Tags, DateTime CreatedAt, Docs.ThumbnailDto? Thumbnail = null);
 
 public sealed record BacklinkDto(string Id, string? RootId, string? Title);
 
@@ -85,9 +90,14 @@ public sealed record BacklinkDto(string Id, string? RootId, string? Title);
 /// <param name="Replies">Flat, oldest first; nest them by parentId.</param>
 /// <param name="ReplyMustBeProtected">The thread is protected: replies must be encrypted (or private).</param>
 /// <param name="ReplyMustBeProtected">The thread's post is protected: replies are encrypted with its key (salt and iterations).</param>
+/// <param name="RepliesLocked">
+/// The thread's post is protected and the viewer has not shown its access proof: no replies at all.
+/// A reply's permalink then answers with its post instead (unless the viewer wrote the reply).
+/// </param>
+/// <param name="AccessUnset">For the post's author: the post was protected before access proofs and has none yet.</param>
 public sealed record ThreadDto(
     EntryDto Entry, IReadOnlyList<EntryDto> Ancestors, IReadOnlyList<EntryDto> Replies,
-    IReadOnlyList<BacklinkDto> ReferencedBy, bool ReplyMustBeProtected);
+    IReadOnlyList<BacklinkDto> ReferencedBy, bool ReplyMustBeProtected, bool RepliesLocked = false, bool AccessUnset = false);
 
 public sealed record PageDto<T>(IReadOnlyList<T> Items, int Page, int PageSize, long Total);
 

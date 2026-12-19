@@ -31,6 +31,16 @@ public sealed class EntryRow
     public string? CategoryName { get; init; }
     public string? Title { get; init; }
     public string Body { get; init; } = "";
+    /// <summary>"text" or "doc" (a post whose body is a block document; see <see cref="Docs.DocRules"/>).</summary>
+    public string Format { get; init; } = Docs.BodyFormats.Text;
+    /// <summary>A document post's thumbnail (entry_thumbnails), when it has one.</summary>
+    public int? ThumbVersion { get; init; }
+    public int? ThumbWidth { get; init; }
+    public int? ThumbHeight { get; init; }
+    public string? ThumbAlt { get; init; }
+    public bool? ThumbVideo { get; init; }
+    public string? ThumbShape { get; init; }
+    public int? ThumbImages { get; init; }
     public int? KdfIterations { get; init; }
     public byte[]? KdfSalt { get; init; }
     public byte[]? CipherIv { get; init; }
@@ -114,6 +124,11 @@ public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProt
     public static readonly ChainAccess Missing = new(true, true, false);
 }
 
+/// <summary>The post of an entry's thread, as far as reading its replies goes.</summary>
+/// <param name="Protected">The post is protected (its replies are encrypted, and need an access proof to be listed).</param>
+/// <param name="AccessHash">SHA-256 of the post's access token; null for posts protected before proofs existed.</param>
+public sealed record PostAccess(long PostId, bool Protected, long AuthorId, byte[]? AccessHash);
+
 /// <summary>Tags, files and references for a set of entries, keyed by internal entry id.</summary>
 public sealed record EntryParts(
     ILookup<long, EntryTagRow> Tags, ILookup<long, EntryFileRow> Files, ILookup<long, EntryReferenceRow> References);
@@ -149,9 +164,10 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         r.title AS root_title, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
         u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
         host(e.client_ip) AS client_ip, e.visibility,
-        c.slug AS category_slug, c.name AS category_name, e.title, e.body,
+        c.slug AS category_slug, c.name AS category_name, e.title, e.body, e.format,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.lang, e.translate_to,
-        e.created_at, e.updated_at, e.deleted_at
+        e.created_at, e.updated_at, e.deleted_at,
+        th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images
         """;
 
     private const string EntryJoins = """
@@ -159,6 +175,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         LEFT JOIN entries p ON p.id = e.parent_id
         LEFT JOIN entries r ON r.id = e.root_id
         LEFT JOIN categories c ON c.id = e.category_id
+        LEFT JOIN entry_thumbnails th ON th.entry_id = e.id
         """;
 
     // ---- reads ------------------------------------------------------------------------------
@@ -196,13 +213,15 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                    u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
                    host(e.client_ip) AS client_ip, e.visibility,
                    c.slug AS category_slug, c.name AS category_name,
-                   coalesce(tr.title, e.title) AS title, left(coalesce(tr.body, e.body), @excerptLength) AS body,
+                   coalesce(tr.title, e.title) AS title, left(coalesce(tr.body_text, tr.body, e.body_text, e.body), @excerptLength) AS body, e.format,
                    e.lang, tr.entry_id IS NOT NULL AS translated, e.created_at, e.updated_at,
+                   th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images,
                    (SELECT count(*) FROM entries c
                     WHERE c.root_id = e.id AND c.deleted_at IS NULL AND c.visibility IN ('public', 'protected')) AS reply_count
             FROM entries e
             JOIN users u ON u.id = e.author_id
             LEFT JOIN categories c ON c.id = e.category_id
+            LEFT JOIN entry_thumbnails th ON th.entry_id = e.id
             LEFT JOIN entry_translations tr ON tr.entry_id = e.id AND tr.lang = @lang::text AND tr.status = 'done'
                                            AND e.ciphertext IS NULL
             WHERE {filter}
@@ -330,6 +349,27 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             tags.ToLookup(x => x.EntryId), files.ToLookup(x => x.EntryId), refs.ToLookup(x => x.EntryId));
     }
 
+    /// <summary>The post of the thread the entry <paramref name="publicId"/> is in (the entry itself for a post).</summary>
+    public async Task<PostAccess?> GetPostAccessAsync(string publicId)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.QuerySingleOrDefaultAsync<PostAccess>("""
+            SELECT r.id AS "PostId", r.visibility = 'protected' AS "Protected", r.author_id AS "AuthorId", r.access_hash AS "AccessHash"
+            FROM entries e JOIN entries r ON r.id = coalesce(e.root_id, e.id)
+            WHERE e.public_id = @publicId
+            """, new { publicId });
+    }
+
+    /// <summary>Sets the access proof of the author's live protected post. False when there is no such post.</summary>
+    public async Task<bool> SetAccessHashAsync(long postId, long authorId, byte[] accessHash)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.ExecuteAsync("""
+            UPDATE entries SET access_hash = @accessHash
+            WHERE id = @postId AND author_id = @authorId AND parent_id IS NULL AND visibility = 'protected' AND deleted_at IS NULL
+            """, new { postId, authorId, accessHash }) == 1;
+    }
+
     /// <summary>Live entries that reference <paramref name="id"/>. The caller filters them by access.</summary>
     public async Task<IReadOnlyList<BacklinkRow>> GetBacklinksAsync(long id)
     {
@@ -347,8 +387,8 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
 
     /// <summary>
     /// Entries (posts and replies alike) matching every term in title, body, tags or category name,
-    /// newest first, at most <paramref name="limit"/>. Only public and protected entries in listed
-    /// threads qualify here; the caller still drops those under an unlisted or private ancestor.
+    /// newest first, at most <paramref name="limit"/>. Only public and protected posts and the
+    /// replies of public posts qualify here (a protected post's replies are never listed); the caller still drops those under an unlisted or private ancestor.
     /// The snippet is a window of the body around the first term.
     /// </summary>
     public async Task<IReadOnlyList<EntryRow>> SearchAsync(IReadOnlyList<string> terms, int limit)
@@ -359,7 +399,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         {
             args.Add($"p{i}", "%" + EscapeLike(terms[i]) + "%");
             conditions.Add($"""
-                ((coalesce(e.title, '') || ' ' || e.body) ILIKE @p{i}
+                ((coalesce(e.title, '') || ' ' || coalesce(e.body_text, e.body)) ILIKE @p{i}
                  OR c.name ILIKE @p{i}
                  OR EXISTS (SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
                             WHERE et.entry_id = e.id AND t.name ILIKE @p{i}))
@@ -373,16 +413,18 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                    u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
                    host(e.client_ip) AS client_ip, e.visibility,
                    coalesce(c.slug, rc.slug) AS category_slug, coalesce(c.name, rc.name) AS category_name, e.title,
-                   substring(e.body FROM greatest(strpos(lower(e.body), lower(@first)) - 80, 1) FOR 260) AS body,
-                   e.created_at, e.updated_at
+                   substring(coalesce(e.body_text, e.body)
+                             FROM greatest(strpos(lower(coalesce(e.body_text, e.body)), lower(@first)) - 80, 1) FOR 260) AS body,
+                   e.created_at, e.updated_at, e.format, th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images
             FROM entries e
             JOIN users u ON u.id = e.author_id
             LEFT JOIN entries r ON r.id = e.root_id
             LEFT JOIN categories c ON c.id = e.category_id
             LEFT JOIN categories rc ON rc.id = r.category_id
+            LEFT JOIN entry_thumbnails th ON th.entry_id = e.id
             WHERE e.deleted_at IS NULL
               AND e.visibility IN ('public', 'protected')
-              AND (e.root_id IS NULL OR (r.deleted_at IS NULL AND r.visibility IN ('public', 'protected')))
+              AND (e.root_id IS NULL OR (r.deleted_at IS NULL AND r.visibility = 'public'))
               AND {string.Join(" AND ", conditions)}
             ORDER BY e.created_at DESC, e.id DESC
             LIMIT @limit
@@ -442,6 +484,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         var args = new
         {
             publicId, authorId, parentId, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
+            draft.Format, draft.BodyText,
             kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
             clientIp = meta?.Ip, lang = parentId is null ? draft.Lang : null,
             translateTo = parentId is null ? draft.Targets.ToArray() : [],
@@ -449,9 +492,10 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
         var id = await conn.ExecuteScalarAsync<long>("""
             INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, category_id, title, body,
+                                 format, body_text,
                                  kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip, lang, translate_to)
             SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
-                   @visibility, @categoryId, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext,
+                   @visibility, @categoryId, @Title, @Body, @Format, @BodyText, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext,
                    @clientIp::inet, @lang, @translateTo::text[]
             FROM (SELECT 1) AS one
             LEFT JOIN entries par ON par.id = @parentId::bigint
@@ -459,6 +503,8 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             """, args, tx);
 
         await WritePartsAsync(conn, tx, id, draft, refTargets);
+        if (parentId is null && p?.AccessHash is { } accessHash)
+            await conn.ExecuteAsync("UPDATE entries SET access_hash = @accessHash WHERE id = @id", new { id, accessHash }, tx);
         await InsertRevisionAsync(conn, tx, id, 1, authorId, isSnapshot: true,
             RevisionCodec.Snapshot(RevisionContent.From(draft)), createdAt: null, meta);
         if (parentId is null && draft.Targets.Count > 0)
@@ -551,6 +597,11 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                 "UPDATE entries SET lang = @Lang, translate_to = @targets::text[] WHERE id = @id RETURNING revision",
                 new { id, draft.Lang, targets = draft.Targets.ToArray() }, tx);
             await Translation.TranslationRepository.SyncAsync(conn, tx, id, draft.Targets, revision, previousLang != draft.Lang);
+            // The access proof follows the key: a new one when sent, none once the key changes without one
+            // (protection off, or a restored revision under another password), else the current one stays.
+            var accessHash = draft.Protection?.AccessHash;
+            if (accessHash is not null || !thread.SameKey(ThreadKey.Of(draft)))
+                await conn.ExecuteAsync("UPDATE entries SET access_hash = @accessHash WHERE id = @id", new { id, accessHash }, tx);
         }
         await tx.CommitAsync();
         if (isRoot && draft.Targets.Count > 0) translations.Enqueue(id);
@@ -579,12 +630,14 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         var n = await conn.ExecuteAsync("""
             UPDATE entries
             SET visibility = @visibility, category_id = @categoryId, title = @Title, body = @Body, revision = revision + 1,
+                format = @Format, body_text = @BodyText,
                 kdf_iterations = @kdfIterations, kdf_salt = @kdfSalt, cipher_iv = @cipherIv, ciphertext = @ciphertext,
                 updated_at = now()
             WHERE id = @id AND (NOT @editorIsAuthor OR author_id = @editorId) AND deleted_at IS NULL
             """, new
             {
                 id, editorId, editorIsAuthor, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
+                draft.Format, draft.BodyText,
                 kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
             }, tx);
         if (n != 1) return EntryWriteStatus.NotFound;
@@ -660,9 +713,9 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     private static async Task<LoadedContent?> LoadContentAsync(NpgsqlConnection conn, IDbTransaction? tx, long id, bool forUpdate)
     {
         var row = await conn.QuerySingleOrDefaultAsync<(string Visibility, string? Category, string? Title, string Body,
-            int? KdfIterations, byte[]? KdfSalt, byte[]? CipherIv, byte[]? Ciphertext, int Revision, DateTime UpdatedAt)>($"""
+            int? KdfIterations, byte[]? KdfSalt, byte[]? CipherIv, byte[]? Ciphertext, int Revision, DateTime UpdatedAt, string Format)>($"""
             SELECT e.visibility, c.slug, e.title, e.body, e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext,
-                   e.revision, e.updated_at
+                   e.revision, e.updated_at, e.format
             FROM entries e LEFT JOIN categories c ON c.id = e.category_id
             WHERE e.id = @id AND e.deleted_at IS NULL
             {(forUpdate ? "FOR UPDATE OF e" : "")}
@@ -685,7 +738,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         var protection = row.Ciphertext is null ? null : new ProtectionContent(row.KdfIterations!.Value,
             Convert.ToBase64String(row.KdfSalt!), Convert.ToBase64String(row.CipherIv!), Convert.ToBase64String(row.Ciphertext));
         var content = new RevisionContent(row.Visibility, row.Category, row.Title, row.Body,
-            tags.AsList(), files.AsList(), refs.AsList(), protection);
+            tags.AsList(), files.AsList(), refs.AsList(), protection, row.Format);
         return new LoadedContent(content, row.Revision, row.UpdatedAt);
     }
 
@@ -718,7 +771,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         var n = await conn.ExecuteAsync("""
             UPDATE entries
             SET title = CASE WHEN parent_id IS NULL THEN '' ELSE NULL END,
-                body = '', category_id = NULL, kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
+                body = '', body_text = NULL, category_id = NULL, kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
                 deleted_at = now(), updated_at = now()
             WHERE id = @id AND deleted_at IS NULL
             """, new { id }, tx);

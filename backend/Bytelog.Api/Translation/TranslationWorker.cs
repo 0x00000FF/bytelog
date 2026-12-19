@@ -64,7 +64,19 @@ public sealed class TranslationWorker(
                 continue;
             }
 
-            var outcome = await translator.TranslateAsync(target, source.Lang, lang, source.Title, source.Body, ct);
+            // A document goes out as segments and comes back into a copy of itself (see DocTranslation).
+            Docs.DocTranslation.Prepared? doc = null;
+            if (source.Format == Docs.BodyFormats.Doc)
+            {
+                if (!Docs.DocRules.TryValidate(source.Body, out var valid, out _))
+                {
+                    await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, TranslationOutcome.Fail("translate.invalid"));
+                    continue;
+                }
+                doc = Docs.DocTranslation.Prepare(valid.Root);
+            }
+
+            var outcome = await translator.TranslateAsync(target, source.Lang, lang, source.Title, doc?.Body ?? source.Body, ct);
             if (outcome.RetryLater)
             {
                 var wait = _backoff;
@@ -74,7 +86,15 @@ public sealed class TranslationWorker(
                 return;
             }
             _backoff = MinBackoff;
-            var stored = await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, outcome);
+            var format = Docs.BodyFormats.Text;
+            string? bodyText = null;
+            if (doc is not null && outcome.Ok)
+            {
+                (outcome, bodyText) = Docs.DocTranslation.Finish(doc, outcome);
+                format = Docs.BodyFormats.Doc;
+            }
+            var stored = await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, outcome,
+                format, outcome.Ok ? bodyText : null);
             log.LogInformation("Translation of entry {EntryId} into {Lang}: {Result}", entryId, lang,
                 !stored ? "superseded" : outcome.Ok ? "done" : outcome.Error);
         }

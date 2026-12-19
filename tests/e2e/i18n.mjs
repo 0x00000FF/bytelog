@@ -15,7 +15,7 @@ const check = (name, cond, extra = "") => {
 /** Korean text in the page's UI: text nodes, placeholders and labels, outside user content. */
 const uiHangul = (page) => page.evaluate(() => {
   const content = [
-    ".brand", ".body-text", ".excerpt", ".entry-title", ".author", ".nav-me", ".tag", ".tags", ".category-link", ".snippet", ".ancestor",
+    ".brand", ".sticky-post-bar", ".body-text", ".excerpt", ".entry-title", ".author", ".nav-me", ".tag", ".tags", ".category-link", ".snippet", ".ancestor",
     "option[lang]", 'a[href^="/e/"]', 'a[href^="/category/"]', 'a[href^="/u/"]', 'a[href*="tag="]', ".side-section li",
     ".citation", ".profile-bio", ".admin-table td", ".cat-row", ".viz-table td", ".rank-list", "script", "style", "title",
   ].join(",");

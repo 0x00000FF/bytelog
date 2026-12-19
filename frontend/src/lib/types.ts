@@ -101,7 +101,12 @@ export interface Entry {
   translateTo: ("ko" | "en" | "ja")[] | null;
   /** Posts: translations; readers get finished ones, the author also pending/failed ones. */
   translations: EntryTranslation[] | null;
+  /** "doc": the body is a post document's JSON (lib/doc/schema.ts); "text" (the default): plain text. */
+  format?: BodyFormat;
+  thumbnail?: Thumbnail | null;
 }
+
+export type BodyFormat = "text" | "doc";
 
 export interface EntryTranslation {
   lang: "ko" | "en" | "ja";
@@ -109,6 +114,8 @@ export interface EntryTranslation {
   body: string;
   status: "pending" | "done" | "failed";
   error: string | null;
+  /** A document's translation is a document. */
+  format?: BodyFormat;
 }
 
 /** The key replies in a protected post's thread are encrypted with: the post's password, salt and iterations. */
@@ -132,13 +139,29 @@ export interface EntrySummary {
   excerpt: string;
   author: Author;
   tags: string[];
-  replyCount: number;
+  /** Null for a protected post, unless the viewer is its author or an admin. */
+  replyCount: number | null;
   createdAt: string;
   updatedAt: string;
   /** The language the post was written in. */
   lang?: "ko" | "en" | "ja" | null;
   /** Title and excerpt are a translation into the requested language. */
   translated?: boolean;
+  format?: BodyFormat;
+  /** A document post's thumbnail (never for protected or text posts). */
+  thumbnail?: Thumbnail | null;
+}
+
+/** A post's list thumbnail: its picked image, or a video's poster (`video`). */
+export interface Thumbnail {
+  url: string;
+  width: number;
+  height: number;
+  alt: string;
+  video: boolean;
+  /** "image" / "video": a photo or video post (only that one medium). */
+  shape: "text" | "image" | "video" | "empty";
+  images: number;
 }
 
 export interface CategoryRef {
@@ -164,6 +187,7 @@ export interface Revision extends RevisionSummary {
   files: FileInfo[];
   references: Reference[];
   protection: Protection | null;
+  format?: BodyFormat;
 }
 
 /** `GET /api/categories`: the whole tree, each category right before its children. */
@@ -193,6 +217,7 @@ export interface SearchHit {
   author: Author;
   tags: string[];
   createdAt: string;
+  thumbnail?: Thumbnail | null;
 }
 
 export interface Backlink {
@@ -208,6 +233,13 @@ export interface Thread {
   referencedBy: Backlink[];
   /** The thread's post is protected: replies are encrypted with its key. */
   replyMustBeProtected: boolean;
+  /**
+   * The post is protected and the request carried no valid access proof: no replies at all (a
+   * reply's permalink answers with the post). Fetching again with the proof lists them.
+   */
+  repliesLocked?: boolean;
+  /** For the post's author: the post has no access proof yet (protected before there were any). */
+  accessUnset?: boolean;
 }
 
 export interface Page<T> {
@@ -248,7 +280,10 @@ export interface EntryInput {
   tags?: string[];
   fileIds?: string[];
   references?: ReferenceInput[];
-  protection?: { iterations: number; salt: string; iv: string; ciphertext: string };
+  /** Posts: "doc" when `body` is a post document's JSON (default "text"). */
+  format?: BodyFormat;
+  /** `accessToken`: posts only (see lib/access.ts). */
+  protection?: { iterations: number; salt: string; iv: string; ciphertext: string; accessToken?: string };
 }
 
 /** RFC 9457 problem details, as ASP.NET returns them. */

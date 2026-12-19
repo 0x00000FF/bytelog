@@ -70,3 +70,10 @@ export {
 
 export { faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "@fortawesome/free-brands-svg-icons";
 export { faBuildingLock, faLinkSlash } from "@fortawesome/free-solid-svg-icons";
+export { faFile, faFileAudio, faFileCode, faFileImage, faFilePdf, faFileVideo, faFileZipper } from "@fortawesome/free-solid-svg-icons";
+export { faAlignCenter, faAlignLeft, faAlignRight, faArrowsDownToLine, faArrowsUpToLine, faBorderAll, faCompress, faFillDrip, faFont, faGripLines, faHashtag, faObjectGroup, faObjectUngroup, faTableCells, faTableList } from "@fortawesome/free-solid-svg-icons";
+export { faArrowDown, faArrowsLeftRight, faArrowsUpDown, faBold, faBook, faCode, faEllipsis, faHeading, faImage, faItalic, faListOl, faMinus, faParagraph, faRotateRight, faSquareRootVariable, faStrikethrough, faTable, faTableColumns, faUnderline, faUpDown, faVideo } from "@fortawesome/free-solid-svg-icons";
+export { faVimeo, faYoutube } from "@fortawesome/free-brands-svg-icons";
+export { faCamera, faCodeBranch } from "@fortawesome/free-solid-svg-icons";
+export { faGitAlt, faGitlab } from "@fortawesome/free-brands-svg-icons";
+export { faPlay } from "@fortawesome/free-solid-svg-icons";

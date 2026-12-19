@@ -37,7 +37,7 @@ public sealed class FileStorage
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(final)!);
         var temp = final + ".tmp-" + Guid.NewGuid().ToString("N");
 
-        var head = new byte[16];
+        var head = new byte[64];
         var headLen = 0;
         long total = 0;
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -96,10 +96,29 @@ public static class ContentSniffer
         if (head.StartsWith("GIF87a"u8) || head.StartsWith("GIF89a"u8)) return "image/gif";
         if (head.Length >= 12 && head.StartsWith("RIFF"u8) && head[8..12].SequenceEqual("WEBP"u8)) return "image/webp";
         if (head.StartsWith("%PDF-"u8)) return "application/pdf";
+        if (head.Length >= 12 && head[4..8].SequenceEqual("ftyp"u8))
+        {
+            var brand = head[8..12];
+            if (brand.SequenceEqual("M4A "u8)) return "audio/mp4";
+            foreach (var b in Mp4Brands) if (brand.SequenceEqual(b)) return "video/mp4";
+        }
+        // EBML: Matroska or WebM; only WebM (its DocType near the start) is named.
+        if (head.StartsWith((ReadOnlySpan<byte>)[0x1A, 0x45, 0xDF, 0xA3]) && head.IndexOf("webm"u8) > 0) return "video/webm";
+        if (head.StartsWith("OggS"u8)) return "audio/ogg";
+        if (head.StartsWith("fLaC"u8)) return "audio/flac";
+        if (head.Length >= 12 && head.StartsWith("RIFF"u8) && head[8..12].SequenceEqual("WAVE"u8)) return "audio/wav";
+        if (head.StartsWith("ID3"u8) || (head.Length >= 2 && head[0] == 0xFF && (head[1] & 0xE6) is 0xE2 or 0xE4 or 0xE6)) return "audio/mpeg";
         return "application/octet-stream";
     }
 
-    /// <summary>Only raster images are shown inline; everything else is a download.</summary>
+    private static readonly byte[][] Mp4Brands = [.. new[] { "isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "dash", "M4V " }
+        .Select(System.Text.Encoding.ASCII.GetBytes)];
+
+    /// <summary>
+    /// Raster images, and audio and video for players, are served inline (media by their sniffed
+    /// type, with ranges); everything else is a download.
+    /// </summary>
     public static bool IsInlineSafe(string contentType) =>
-        contentType is "image/png" or "image/jpeg" or "image/gif" or "image/webp";
+        contentType is "image/png" or "image/jpeg" or "image/gif" or "image/webp"
+            or "video/mp4" or "video/webm" or "audio/mp4" or "audio/mpeg" or "audio/ogg" or "audio/flac" or "audio/wav";
 }

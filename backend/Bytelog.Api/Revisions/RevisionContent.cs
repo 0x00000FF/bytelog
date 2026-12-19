@@ -10,13 +10,14 @@ public sealed record ProtectionContent(int Iterations, string Salt, string Iv, s
 public sealed record RevisionContent(
     string Visibility, string? Category, string? Title, string Body,
     IReadOnlyList<string> Tags, IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References,
-    ProtectionContent? Protection)
+    ProtectionContent? Protection, string Format = Docs.BodyFormats.Text)
 {
     public static RevisionContent From(EntryDraft d) => new(
         d.Visibility.ToDb(), d.Category, d.Title, d.Body, d.Tags, d.FileIds, d.References,
         d.Protection is { } p
             ? new ProtectionContent(p.Iterations, Convert.ToBase64String(p.Salt), Convert.ToBase64String(p.Iv), Convert.ToBase64String(p.Ciphertext))
-            : null);
+            : null,
+        d.Format);
 }
 
 /// <summary>Turns consecutive revisions into deltas and back.</summary>

@@ -30,6 +30,7 @@ public static class EntryEndpoints
         g.MapPost("/", Create).RequireAuthorization();
         g.MapPost("/guest", CreateAsGuest).RequireRateLimiting("guest");
         g.MapPut("/{id}", Update).RequireAuthorization();
+        g.MapPut("/{id}/access", SetAccess).RequireAuthorization();
         g.MapDelete("/{id}", Delete).RequireAuthorization();
 
         app.MapGet("/api/tags", async (EntryService svc) => TypedResults.Ok(await svc.ListTagsAsync())).WithTags("Entries");
@@ -37,7 +38,7 @@ public static class EntryEndpoints
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> List(
-        EntryService svc, int? page, int? pageSize, string? tag, string? category, string? author, string? lang)
+        EntryService svc, ClaimsPrincipal user, int? page, int? pageSize, string? tag, string? category, string? author, string? lang)
     {
         if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
         string? normTag = null, normCategory = null;
@@ -50,7 +51,7 @@ public static class EntryEndpoints
         if (!string.IsNullOrEmpty(lang) && !Translation.TranslationRules.IsLang(lang))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["lang"] = ["translate.lang"] });
         return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null, authorName: author,
-            lang: string.IsNullOrEmpty(lang) ? null : lang));
+            lang: string.IsNullOrEmpty(lang) ? null : lang, viewer: ToViewer(user)));
     }
 
     private static async Task<Results<Ok<PageDto<SearchHitDto>>, ValidationProblem>> Search(
@@ -66,18 +67,59 @@ public static class EntryEndpoints
         EntryService svc, ClaimsPrincipal user, int? page, int? pageSize)
     {
         if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
-        return TypedResults.Ok(await svc.ListAsync(p, s, tag: null, category: null, onlyAuthorId: user.Id()));
+        return TypedResults.Ok(await svc.ListAsync(p, s, tag: null, category: null, onlyAuthorId: user.Id(), viewer: ToViewer(user)));
     }
 
-    private static async Task<Results<Ok<ThreadDto>, NotFound>> Get(string id, EntryService svc, ClaimsPrincipal user)
+    private static async Task<Results<Ok<ThreadDto>, NotFound, ProblemHttpResult>> Get(
+        string id, EntryService svc, ClaimsPrincipal user, HttpContext ctx, AccessProofLimiter limiter)
     {
-        var thread = await svc.GetThreadAsync(id, ToViewer(user));
+        var proof = AccessProof.FromRequest(ctx.Request);
+        if (proof is not null && limiter.IsBlocked(Http.ClientAddress.Key(ctx))) return AccessThrottled();
+        var thread = await svc.GetThreadAsync(id, ToViewer(user), proof);
+        if (proof is { Rejected: true }) limiter.RecordMiss(Http.ClientAddress.Key(ctx));
         return thread is null ? TypedResults.NotFound() : TypedResults.Ok(thread);
+    }
+
+    private static ProblemHttpResult AccessThrottled() =>
+        TypedResults.Problem("entry.access_throttled", statusCode: StatusCodes.Status429TooManyRequests);
+
+    /// <summary>
+    /// A reply in a protected post's thread needs the post's access proof (its author and admins
+    /// excepted). Null when the reply may be written.
+    /// </summary>
+    private static async Task<ProblemHttpResult?> CheckReplyAccessAsync(
+        string parentId, EntryService svc, ClaimsPrincipal user, HttpContext ctx, AccessProofLimiter limiter)
+    {
+        var proof = AccessProof.FromRequest(ctx.Request);
+        if (proof is not null && limiter.IsBlocked(Http.ClientAddress.Key(ctx))) return AccessThrottled();
+        if (await svc.MayReplyAsync(parentId, ToViewer(user), proof)) return null;
+        if (proof is { Rejected: true }) limiter.RecordMiss(Http.ClientAddress.Key(ctx));
+        return TypedResults.Problem("entry.access_required", statusCode: StatusCodes.Status403Forbidden);
+    }
+
+    public sealed record AccessInput(string? AccessToken);
+
+    /// <summary>
+    /// The author sets the access proof of a protected post that has none (one protected before
+    /// proofs existed): their browser sends it once they open the post with its password.
+    /// </summary>
+    private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> SetAccess(
+        string id, AccessInput input, EntryRepository repo, ClaimsPrincipal user)
+    {
+        var existing = PublicId.IsValid(id) ? await repo.GetAsync(id) : null;
+        if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
+        if (existing.AuthorId != user.Id())
+            return TypedResults.Problem("entry.edit_forbidden", statusCode: StatusCodes.Status403Forbidden);
+        if (existing.ParentId is not null || existing.Vis != Visibility.Protected || !AccessProof.TryParse(input.AccessToken, out var token))
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["accessToken"] = ["protection.invalid"] });
+        return await repo.SetAccessHashAsync(existing.Id, existing.AuthorId, AccessProof.Hash(token))
+            ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         CreateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, IOptions<BlogOptions> blog, HttpContext ctx,
-        Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials, Mail.EmailVerification verification)
+        Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials, Mail.EmailVerification verification,
+        EntryService svc, AccessProofLimiter limiter, FileRepository files, Docs.EntryThumbnails thumbs)
     {
         var isRoot = string.IsNullOrWhiteSpace(req.ParentId);
         if (!await verification.MayWriteAsync(user.Id()!.Value, user.IsAdmin()))
@@ -90,18 +132,23 @@ public static class EntryEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["parentId"] = ["reply.parent_invalid"] });
 
         if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
-                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo))
+                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format))
             return TypedResults.ValidationProblem(errors);
+        if (await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft) is { } docFileError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
+        if (!isRoot && await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, user, ctx, limiter) is { } denied) return denied;
 
         var (status, publicId) = await repo.CreateAsync(user.Id()!.Value, isRoot ? null : req.ParentId!.Trim(), draft,
             Http.RequestMeta.From(ctx));
+        if (status == EntryWriteStatus.Ok && isRoot && draft.IsDoc) await thumbs.RefreshAsync(publicId!);
         return status == EntryWriteStatus.Ok
             ? TypedResults.Created($"/api/entries/{publicId}", new CreatedDto(publicId!))
             : WriteProblem(status);
     }
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Update(
-        string id, UpdateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx)
+        string id, UpdateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx, FileRepository files,
+        Docs.EntryThumbnails thumbs)
     {
         var existing = PublicId.IsValid(id) ? await repo.GetAsync(id) : null;
         if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
@@ -109,8 +156,10 @@ public static class EntryEndpoints
             return TypedResults.Problem("entry.edit_forbidden", statusCode: StatusCodes.Status403Forbidden);
 
         if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds,
-                req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo))
+                req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format))
             return TypedResults.ValidationProblem(errors);
+        if (await Docs.DocFileCheck.CheckAsync(files, existing.AuthorId, existing.Id, draft) is { } docFileError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
 
         var rewrites = new List<ReplyRewrite>();
         var replies = req.Replies ?? [];
@@ -128,6 +177,7 @@ public static class EntryEndpoints
         }
 
         var status = await repo.UpdateAsync(existing.Id, existing.AuthorId, draft, Http.RequestMeta.From(ctx), rewrites);
+        if (status == EntryWriteStatus.Ok && existing.ParentId is null) await thumbs.RefreshAsync(existing.Id);
         return status switch
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),
@@ -137,7 +187,7 @@ public static class EntryEndpoints
     }
 
     private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> Delete(
-        string id, EntryRepository repo, ClaimsPrincipal user)
+        string id, EntryRepository repo, ClaimsPrincipal user, Docs.EntryThumbnails thumbs)
     {
         var existing = PublicId.IsValid(id) ? await repo.GetAsync(id) : null;
         if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
@@ -148,7 +198,9 @@ public static class EntryEndpoints
         if (existing.AuthorId != viewerId && !user.IsAdmin())
             return TypedResults.Problem("entry.delete_forbidden", statusCode: StatusCodes.Status403Forbidden);
 
-        return await repo.DeleteAsync(existing.Id) ? TypedResults.NoContent() : TypedResults.NotFound();
+        if (!await repo.DeleteAsync(existing.Id)) return TypedResults.NotFound();
+        await thumbs.RefreshAsync(existing.Id);   // a deleted post keeps no picture of itself
+        return TypedResults.NoContent();
     }
 
     /// <summary>Members and SNS accounts comment only when an admin allows their kind (or provider).</summary>
@@ -172,7 +224,8 @@ public static class EntryEndpoints
     /// Guests cannot attach files or tags, and cannot edit or delete afterwards.
     /// </summary>
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> CreateAsGuest(
-        GuestEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx)
+        GuestEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx,
+        EntryService svc, AccessProofLimiter limiter)
     {
         if (!(await settings.GetCommentsAsync()).AllowGuests)
             return TypedResults.Problem("guest.disabled", statusCode: StatusCodes.Status403Forbidden);
@@ -192,6 +245,8 @@ public static class EntryEndpoints
         if (!EntryRules.TryValidate(false, req.Visibility, null, req.Title, req.Body, null, null, req.References, req.Protection,
                 out var draft, out var ruleErrors))
             return TypedResults.ValidationProblem(ruleErrors);
+        if (await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, ctx.User, ctx, limiter) is { } denied)
+            return denied;
 
         var guestId = await users.CreateGuestAsync(name, email);
         var (status, publicId) = await repo.CreateAsync(guestId, req.ParentId!.Trim(), draft, Http.RequestMeta.From(ctx));

@@ -171,7 +171,7 @@ public class CspPolicyTests
         Assert.Equal("img-src 'self' data: blob:", d["img-src"]);
         Assert.Equal("font-src 'self' data:", d["font-src"]);
         Assert.Equal("connect-src 'self'", d["connect-src"]);
-        Assert.Equal("media-src 'self'", d["media-src"]);
+        Assert.Equal("media-src 'self' blob:", d["media-src"]);
         Assert.Equal("frame-src 'none'", d["frame-src"]);
         Assert.Equal("worker-src 'self' blob:", d["worker-src"]);
         Assert.Equal("object-src 'none'", d["object-src"]);

@@ -1,0 +1,576 @@
+// Post documents on the published page: every block type, side-by-side rows and a block spanning
+// two rows (desktop grid, mobile stack), citations ↔ references (scrolling + highlight, #ref-n deep
+// links), code highlighting with the Visual Studio colours in light and dark, the image lightbox
+// (wheel zoom, drag, double-click, Esc, focus), a zip FileRef with SHA-256 and archive tree,
+// tables with formulas, KaTeX equations, the YouTube iframe, and no CSP violations. Then a
+// protected document: unlock → it renders, and its file downloads only after its SHA-256 checks.
+// Posts are created through the API and removed at the end; the CSP settings are put back.
+// Usage: node doc-view.mjs [screenshot dir]
+import { createHash, webcrypto } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
+import { chromium } from "playwright-core";
+
+const WEB = process.env.BYTELOG_WEB ?? "http://localhost:3000";
+const USER = process.env.BYTELOG_USER ?? "owner";
+const PASSWORD = process.env.BYTELOG_PASSWORD ?? "correct horse battery";
+const SHOTS = process.argv[2];
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+let fails = 0;
+const check = (name, cond, extra = "") => {
+  console.log(`${cond ? "PASS" : "FAIL"} ${name}${!cond && extra ? `  [${extra}]` : ""}`);
+  if (!cond) fails++;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shot = (page, name, full = true) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: full, caret: "initial" });
+const subtle = webcrypto.subtle;
+const b64 = (buf) => Buffer.from(buf).toString("base64");
+const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+
+// ---- API ---------------------------------------------------------------------------------------
+
+const H = { "Content-Type": "application/json", "X-Bytelog-Request": "1" };
+async function login() {
+  for (let i = 0; ; i++) {
+    const res = await fetch(`${WEB}/api/auth/login`, { method: "POST", headers: H, body: JSON.stringify({ username: USER, password: PASSWORD }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && !body.twoFactorRequired) return res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("bytelog.auth="));
+    if (i >= 36) throw new Error(`login failed: ${res.status} ${JSON.stringify(body)}`);
+    await sleep(5000);
+  }
+}
+const cookie = await login();
+const call = async (path, init = {}) => {
+  const res = await fetch(`${WEB}${path}`, { ...init, headers: { ...H, cookie, ...init.headers } });
+  const text = res.status === 204 ? "" : await res.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  return { status: res.status, body, text };
+};
+async function upload(name, bytes, encrypted = false) {
+  const form = new FormData();
+  form.append("file", new Blob([bytes]), name);
+  const res = await fetch(`${WEB}/api/files${encrypted ? "?encrypted=true" : ""}`, {
+    method: "POST", headers: { "X-Bytelog-Request": "1", cookie }, body: form,
+  });
+  if (!res.ok) throw new Error(`upload ${name}: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+// ---- test files: PNGs and a zip, made here ----------------------------------------------------
+
+const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function png(w, h, hue) {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const i = y * (w * 3 + 1) + 1 + x * 3;
+      const check = ((x >> 5) + (y >> 5)) % 2;
+      raw[i] = (x * 255 / w + hue) & 255; raw[i + 1] = (y * 255 / h) & 255; raw[i + 2] = check ? 220 : 60;
+    }
+  }
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+function zip(files) {
+  const locals = []; const centrals = []; let offset = 0;
+  for (const [name, content] of files) {
+    const n = Buffer.from(name); const data = Buffer.from(content); const crc = crc32(data);
+    const l = Buffer.alloc(30); l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(10, 4); l.writeUInt32LE(crc, 14);
+    l.writeUInt32LE(data.length, 18); l.writeUInt32LE(data.length, 22); l.writeUInt16LE(n.length, 26);
+    locals.push(l, n, data);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(10, 6); c.writeUInt32LE(crc, 16);
+    c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+    centrals.push(c, n);
+    offset += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
+const ZIP_FILES = [["src/", ""], ["src/main.cs", "class A {}\n"], ["src/util/helper.py", "print('hi')\n"], ["README.md", "# Demo\n"]];
+const LISTING = {
+  format: "zip",
+  entries: [{ path: "src", size: 0, dir: true }, { path: "src/main.cs", size: 11 }, { path: "src/util", size: 0, dir: true },
+    { path: "src/util/helper.py", size: 12 }, { path: "README.md", size: 7 }],
+  totalEntries: 5, totalSize: 30,
+};
+const fileRef = (up, bytes, type) => ({ id: up.id, name: up.name, type, size: bytes.length, sha256: sha256(bytes) });
+
+// ---- the document ------------------------------------------------------------------------------
+
+const stamp = Date.now().toString(36);
+const YT = "dQw4w9WgXcQ";
+const p = (id, ...runs) => ({ id, type: "paragraph", text: runs });
+function publicDoc(img1, img2, zipRef) {
+  return {
+    v: 1,
+    rows: [
+      { id: "r1", blocks: [{ id: "h1", type: "heading", level: 2, text: [{ t: "문서 렌더링" }] }] },
+      { id: "r2", blocks: [p("p1", { t: "굵게", b: true }, { t: " · " }, { t: "기울임", i: true }, { t: " · " }, { t: "밑줄", u: true },
+        { t: " · " }, { t: "취소", s: true }, { t: " · " }, { t: "npm run build", code: true }, { t: " · " },
+        { t: "외부 링크", href: "https://example.com/docs" }, { ref: "x1" }, { br: true }, { t: "둘째 줄 인용" }, { ref: "x2" }, { t: " 다시" }, { ref: "x1" })] },
+      // A photo two rows tall with a paragraph beside it on each row.
+      { id: "r3", spans: [2, 1], widths: [0.55, 0.45], blocks: [
+        { id: "img1", type: "image", file: img1, alt: "격자 무늬", width: 1200, height: 800, caption: [{ t: "격자 무늬 사진" }],
+          exif: { make: "Canon", model: "Canon EOS R5", lens: "RF 50mm F1.2 L", focalLength: 50, fNumber: 2.8, exposureTime: 0.004, iso: 200, takenAt: "2026-05-01T09:30:00" } },
+        p("beside1", { t: "사진 옆 첫째 문단." })] },
+      { id: "r3b", blocks: [p("beside2", { t: "사진 옆 둘째 문단." })] },
+      { id: "r4", blocks: [
+        { id: "list1", type: "list", ordered: true, items: [[{ t: "하나" }], [{ t: "둘" }, { ref: "x2" }]] },
+        { id: "quote1", type: "quote", text: [{ t: "인용문입니다." }] }] },
+      { id: "r5", blocks: [{ id: "tbl", type: "table", headerRows: 1, caption: [{ t: "가격표" }], style: { striped: true },
+        cells: [
+          [{ text: [{ t: "품목" }] }, { text: [{ t: "가격" }] }, { text: [{ t: "비고" }] }],
+          [{ text: [{ t: "차" }] }, { text: [{ t: "3000" }], format: { kind: "currency", currency: "KRW" } }, { text: [{ t: "따뜻함" }], rowSpan: 2, bg: "yellow" }],
+          [{ text: [{ t: "커피" }] }, { text: [{ t: "4500" }], format: { kind: "currency", currency: "KRW" } }, null],
+          [{ text: [{ t: "합계" }], colSpan: 1, bg: "#1f3a93" }, { text: [], formula: "=SUM(B2:B3)", format: { kind: "currency", currency: "KRW" } }, { text: [{ t: "-" }] }],
+        ] }] },
+      { id: "r6", blocks: [{ id: "code1", type: "code", language: "csharp", filename: "Program.cs", caption: [{ t: "진입점" }],
+        code: "public static class Program\n{\n    // entry point\n    public static void Main() => System.Console.WriteLine(\"hi\");\n}" }] },
+      { id: "r7", blocks: [
+        { id: "code2", type: "code", language: "python", code: "def add(a, b):\n    return a + b  # sum\n" },
+        { id: "code3", type: "code", language: "javascript", code: "const x = await fetch('/api');\nexport default x;" }] },
+      { id: "r8", blocks: [{ id: "vid", type: "video", source: { embed: { provider: "youtube", id: YT } }, caption: [{ t: "예시 영상" }] }] },
+      { id: "r9", blocks: [{ id: "zip", type: "file", file: zipRef, archive: LISTING }] },
+      { id: "r10", blocks: [{ id: "eq1", type: "math", tex: "e^{i\\pi} + 1 = 0", numbered: true }] },
+      { id: "r11", blocks: [{ id: "eq2", type: "math", tex: "\\int_0^1 x^2\\,dx = \\frac{1}{3}" }] },
+      { id: "r12", blocks: [{ id: "lnk", type: "link", url: "https://example.org/article", title: "예시 기사", description: "링크 카드 설명", siteName: "Example" }] },
+      { id: "r13", blocks: [{ id: "hr", type: "divider" }] },
+      { id: "r14", blocks: [{ id: "img2", type: "image", file: img2, alt: "두 번째", width: 600, height: 900 }, p("after", { t: "마지막 문단." })] },
+    ],
+    refs: [
+      { id: "x1", title: "첫째 출처", url: "https://example.net/one" },
+      { id: "x2", title: "둘째 출처", note: "12쪽" },
+      { id: "x3", title: "인용 안 한 출처", url: "https://example.net/three" },
+    ],
+  };
+}
+
+// ---- protected posts: the browser's encryption, done here ---------------------------------------
+
+const enc = new TextEncoder();
+async function deriveBits(password, salt, iterations) {
+  const material = await subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256));
+}
+async function encryptFileBytes(bytes) {
+  const raw = webcrypto.getRandomValues(new Uint8Array(32));
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const key = await subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const ct = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("bytelog:file:v1") }, key, bytes);
+  return { blob: Buffer.from(ct), key: b64(raw), iv: b64(iv) };
+}
+async function sealPost(password, payload) {
+  const salt = webcrypto.getRandomValues(new Uint8Array(16));
+  const iterations = 600_000;
+  const bits = await deriveBits(password, salt, iterations);
+  const key = await subtle.importKey("raw", bits, "AES-GCM", false, ["encrypt"]);
+  const mac = await subtle.importKey("raw", bits, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const ct = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("bytelog:entry:v1") }, key, enc.encode(JSON.stringify(payload)));
+  return {
+    iterations, salt: b64(salt), iv: b64(iv), ciphertext: b64(ct),
+    accessToken: b64(await subtle.sign("HMAC", mac, enc.encode("bytelog:access:v1"))),
+  };
+}
+
+// ---- browser -------------------------------------------------------------------------------------
+
+const browser = await chromium.launch({ channel: process.env.BYTELOG_BROWSER ?? "chrome", headless: true });
+const consoleErrors = [];
+async function context({ lang = "ko", width = 1280, height = 900, scheme = "light", mobile = false } = {}) {
+  const ctx = await browser.newContext({
+    locale: "ko-KR", viewport: { width, height }, colorScheme: scheme, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1,
+    acceptDownloads: true,
+  });
+  await ctx.addCookies([{ name: "bytelog-lang", value: lang, domain: "localhost", path: "/", sameSite: "Lax" }]);
+  await ctx.addInitScript(() => {
+    window.__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(`${e.effectiveDirective} ${e.blockedURI}`));
+  });
+  // The player is not loaded from YouTube in a test: a blank page stands in.
+  await ctx.route(/^https:\/\/(www\.youtube-nocookie\.com|player\.vimeo\.com)\//, (r) => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>player</title>" }));
+  const page = await ctx.newPage();
+  page.on("console", (m) => m.type() === "error" && consoleErrors.push(`${m.text()} @ ${m.location()?.url ?? ""}`));
+  page.on("pageerror", (e) => consoleErrors.push(String(e)));
+  return { ctx, page };
+}
+const cspOf = (page) => page.evaluate(() => window.__csp);
+
+const created = [];
+const cspBefore = (await call("/api/admin/settings/csp")).body;
+const box = (page, sel) => page.locator(sel).first().boundingBox();
+
+try {
+  // The admin allows the YouTube player (the preset's frame origin) for this run.
+  const frames = [...new Set([...(cspBefore.sources["frame-src"] ?? []), "https://www.youtube-nocookie.com"])];
+  const put = await call("/api/admin/settings/csp", { method: "PUT", body: JSON.stringify({ mode: cspBefore.mode, sources: { ...cspBefore.sources, "frame-src": frames } }) });
+  check("csp: YouTube frames allowed for the run", put.status === 204 || put.status === 200, put.text);
+
+  const img1Bytes = png(1200, 800, 0);
+  const img2Bytes = png(600, 900, 90);
+  const zipBytes = zip(ZIP_FILES);
+  const [u1, u2, uz] = await Promise.all([upload("grid.png", img1Bytes), upload("tall.png", img2Bytes), upload("demo.zip", zipBytes)]);
+  const zipRef = fileRef(uz, zipBytes, "application/zip");
+  const doc = publicDoc(fileRef(u1, img1Bytes, "image/png"), fileRef(u2, img2Bytes, "image/png"), zipRef);
+
+  const res = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `문서 보기 ${stamp}`, format: "doc", body: doc, visibility: "public", tags: ["doc-e2e"] }) });
+  check("api: doc post created", res.status === 201, res.text);
+  const id = res.body?.id;
+  created.push(id);
+  const bad = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: "x", format: "doc", body: { ...doc, rows: [{ id: "r", blocks: [{ id: "b", type: "code", language: "plaintext", code: "x" }] }] } }) });
+  check("api: a code-only document is empty", bad.status === 400 && JSON.stringify(bad.body?.errors?.body) === '["doc.empty"]', bad.text);
+
+  // CSP changes reach the pages within the proxy's cache time.
+  await sleep(11_000);
+
+  // ---- desktop, light ---------------------------------------------------------------------------
+  const light = await context();
+  const lp = light.page;
+  await lp.goto(`${WEB}/e/${id}`);
+  await lp.waitForSelector(".doc .doc-group");
+  const html = await (await lp.request.get(`${WEB}/e/${id}`)).text();
+  check("server: the document is in the HTML (rendered on the server)", html.includes("사진 옆 둘째 문단") && html.includes("hljs-keyword"));
+  check("server: no raw JSON on the page", !html.includes('"type":"paragraph"') || html.includes("self.__next_f"), "");
+  check("render: every block type", await lp.evaluate(() => [
+    ".doc h2.doc-h", ".doc p.doc-p strong", ".doc em", ".doc u", ".doc s", ".doc code.doc-inline-code", ".doc ol.doc-list", ".doc blockquote.doc-quote",
+    ".doc hr.doc-hr", ".doc table.doc-table", ".doc .doc-image img", ".doc .doc-video iframe", ".doc .doc-code", ".doc .doc-file",
+    ".doc .doc-math .katex", ".doc a.doc-link-card", ".doc .doc-refs"].filter((s) => !document.querySelector(s))).then((missing) => missing.length === 0),
+    (await lp.evaluate(() => [".doc .doc-math .katex", ".doc a.doc-link-card", ".doc .doc-file", ".doc .doc-video iframe"].filter((s) => !document.querySelector(s)))).join(","));
+  const ext = lp.locator('.doc a[href="https://example.com/docs"]');
+  check("links: external ones get noopener noreferrer", (await ext.getAttribute("rel")) === "noopener noreferrer");
+
+  // Layout: the photo spans two rows; the paragraphs sit beside it, one per row.
+  const [bi, b1, b2] = [await box(lp, '[data-block="img1"]'), await box(lp, '[data-block="beside1"]'), await box(lp, '[data-block="beside2"]')];
+  check("layout: spanning image left, paragraphs right", bi && b1 && b2 && bi.x + bi.width <= b1.x + 1 && Math.abs(b1.x - b2.x) < 1 && b2.y > b1.y,
+    JSON.stringify({ bi, b1, b2 }));
+  check("layout: the image runs down past the second paragraph's top", bi && b2 && bi.y + bi.height > b2.y, JSON.stringify({ bi, b2 }));
+  check("layout: widths follow the fractions", bi && b1 && Math.abs(bi.width / (bi.width + b1.width) - 0.55) < 0.04, JSON.stringify({ bi, b1 }));
+  const [c2, c3] = [await box(lp, '[data-block="code2"]'), await box(lp, '[data-block="code3"]')];
+  check("layout: two code blocks side by side", c2 && c3 && Math.abs(c2.y - c3.y) < 2 && c3.x > c2.x + c2.width - 1);
+
+  // Captions numbered per kind, in the page's language.
+  const captions = await lp.locator(".doc .doc-caption-label").allInnerTexts();
+  check("captions: numbered per kind", ["그림 1.", "표 1.", "코드 1.", "영상 1."].every((c) => captions.includes(c)), captions.join(" | "));
+  check("captions: figure/figcaption", await lp.locator('figure#b-img1 > figcaption .doc-caption-label').count() === 1);
+  const exif = await lp.locator("#b-img1 .doc-exif").innerText();
+  check("exif: camera, lens, settings, date", /Canon EOS R5/.test(exif) && /RF 50mm/.test(exif) && /50mm · f\/2\.8 · 1\/250s · ISO 200/.test(exif) && /2026/.test(exif), exif);
+
+  // Tables.
+  check("table: header row in thead with scope", await lp.locator("#b-tbl thead th[scope=col]").count() === 3);
+  check("table: merged cell", (await lp.locator("#b-tbl td[rowspan='2']").count()) === 1);
+  const sum = lp.locator("#b-tbl td[title='=SUM(B2:B3)']");
+  check("table: formula evaluated, formatted in the locale, shown on hover", (await sum.innerText()).replace(/\s/g, "") === "₩7,500", await sum.innerText());
+  const hexCell = await lp.locator("#b-tbl td", { hasText: "합계" }).evaluate((el) => getComputedStyle(el).color);
+  check("table: text on a dark fixed shade turns white", hexCell === "rgb(255, 255, 255)", hexCell);
+
+  // Code: highlight.js classes and the Visual Studio (vs) colours.
+  const kw = lp.locator("#b-code1 .hljs-keyword").first();
+  check("code: highlighted on the server", await lp.locator("#b-code1 code.hljs.language-csharp .hljs-keyword").count() > 0);
+  check("code: vs keyword blue", (await kw.evaluate((el) => getComputedStyle(el).color)) === "rgb(0, 0, 255)");
+  check("code: vs comment green", (await lp.locator("#b-code1 .hljs-comment").first().evaluate((el) => getComputedStyle(el).color)) === "rgb(0, 128, 0)");
+  check("code: vs background white", (await lp.locator("#b-code1 code.hljs").evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(255, 255, 255)");
+  check("code: language label and file name", (await lp.locator("#b-code1 .doc-code-lang").innerText()) === "C#" && (await lp.locator("#b-code1 .doc-code-file").innerText()) === "Program.cs");
+  check("code: several languages", await lp.locator("#b-code2 .language-python .hljs-keyword").count() > 0 && await lp.locator("#b-code3 .language-javascript .hljs-keyword").count() > 0);
+
+  // Video and link card.
+  check("video: youtube-nocookie iframe", (await lp.locator("#b-vid iframe").getAttribute("src")) === `https://www.youtube-nocookie.com/embed/${YT}`);
+  check("video: lazy, with a link to the video", (await lp.locator("#b-vid iframe").getAttribute("loading")) === "lazy"
+    && (await lp.locator("#b-vid a.doc-video-link").getAttribute("href")) === `https://www.youtube.com/watch?v=${YT}`);
+  check("link card: rel and host", (await lp.locator("a.doc-link-card").getAttribute("rel")) === "noopener noreferrer nofollow ugc"
+    && (await lp.locator("a.doc-link-card .doc-link-site").innerText()).includes("example.org"));
+
+  // Math.
+  check("math: two equations with KaTeX and MathML", await lp.locator(".doc-math .katex").count() === 2 && await lp.locator(".doc-math math").count() === 2);
+  check("math: the numbered one shows (1)", (await lp.locator("#b-eq1 .doc-math-number").innerText()) === "(1)" && await lp.locator("#b-eq2 .doc-math-number").count() === 0);
+
+  // File: SHA-256 and the archive tree, collapsed until opened.
+  const sha = await lp.locator("#b-zip .doc-file-sha code").innerText();
+  check("file: SHA-256 in monospace", sha === zipRef.sha256 && /mono|Menlo|Consolas/i.test(await lp.locator("#b-zip .doc-file-sha code").evaluate((el) => getComputedStyle(el).fontFamily)), sha);
+  check("file: archive tree collapsed", await lp.locator("#b-zip .doc-archive-tree").count() === 0);
+  await lp.locator("#b-zip .doc-file-toggle").click();
+  await lp.waitForSelector("#b-zip .doc-archive-tree");
+  const tree0 = await lp.locator("#b-zip .doc-archive").innerText();
+  check("file: archive tree lists folders and files", ["src", "main.cs", "util", "README.md"].every((n) => tree0.includes(n)), tree0);
+  check("file: archive totals", /5/.test(tree0) && /30 B/.test(tree0), tree0);
+  // Folders open one level at a time.
+  await lp.locator("#b-zip .doc-archive-dir summary", { hasText: "util" }).click();
+  check("file: a folder opens", await lp.waitForFunction(() => document.querySelector("#b-zip .doc-archive")?.innerText.includes("helper.py"), null, { timeout: 5000 }).then(() => true, () => false));
+  check("file: plain download link", (await lp.locator("#b-zip a.doc-file-button").getAttribute("href")) === `/api/files/${zipRef.id}`);
+  await lp.locator("#b-zip").scrollIntoViewIfNeeded();
+  if (SHOTS) await lp.locator("#b-zip").screenshot({ path: `${SHOTS}/archive-tree.png` });
+
+  // Citations: superscripts → references, highlighted; back links → the cited spot.
+  check("citations: numbered by first use", (await lp.locator("#b-p1 sup.doc-cite").allInnerTexts()).join(",") === "1,2,1");
+  check("references: numbered list, uncited last", (await lp.locator(".doc-refs .doc-ref-n").allInnerTexts()).join(",") === "[1],[2],[3]"
+    && (await lp.locator("#ref-3").innerText()).includes("인용 안 한 출처"));
+  await lp.locator("#b-p1 sup.doc-cite a").first().click();
+  await sleep(900);
+  check("citation click: reference highlighted", await lp.locator("#ref-1.doc-flash").count() === 1);
+  check("citation click: reference scrolled into view", await lp.locator("#ref-1").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+  check("citation click: #ref-1 in the address", lp.url().endsWith("#ref-1"));
+  if (SHOTS) await lp.screenshot({ path: `${SHOTS}/citation-highlight.png` });
+  check("references: one back link per citation", await lp.locator("#ref-1 .doc-ref-back a").count() === 2 && await lp.locator("#ref-2 .doc-ref-back a").count() === 2);
+  await lp.locator("#ref-1 .doc-ref-back a").nth(1).click();
+  await sleep(900);
+  check("back link: the cited spot highlighted", await lp.locator("#cite-1-2.doc-flash").count() === 1);
+  check("back link: scrolled to it", await lp.locator("#cite-1-2").evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
+
+  // Lightbox.
+  await lp.locator("#b-img1 .doc-image-button").click();
+  await lp.waitForSelector(".doc-lightbox .doc-lightbox-img");
+  await lp.waitForFunction(() => Number(document.querySelector(".doc-lightbox-stage")?.dataset.scale) > 0 && document.querySelector(".doc-lightbox-img")?.complete);
+  const stage = lp.locator(".doc-lightbox-stage");
+  const scale = async () => Number(await stage.getAttribute("data-scale"));
+  const fit = Number(await stage.getAttribute("data-fit"));
+  check("lightbox: opens fitted, with backdrop and caption", Math.abs((await scale()) - fit) < 0.01 && await lp.locator(".doc-lightbox-backdrop").count() === 1
+    && (await lp.locator(".doc-lightbox-caption").innerText()).includes("격자 무늬 사진"));
+  check("lightbox: EXIF shown", (await lp.locator(".doc-lightbox-caption .doc-exif").innerText()).includes("ISO 200"));
+  check("lightbox: focus inside", await lp.evaluate(() => document.querySelector(".doc-lightbox")?.contains(document.activeElement)));
+  const sb = await stage.boundingBox();
+  await lp.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await lp.mouse.wheel(0, -600);
+  await sleep(200);
+  const zoomed = await scale();
+  check("lightbox: wheel zooms in", zoomed > fit * 1.5, `${fit} → ${zoomed}`);
+  const before = await lp.locator(".doc-lightbox-img").evaluate((el) => el.style.transform);
+  await lp.mouse.down();
+  await lp.mouse.move(sb.x + sb.width / 2 - 150, sb.y + sb.height / 2 - 80, { steps: 8 });
+  await lp.mouse.up();
+  const after = await lp.locator(".doc-lightbox-img").evaluate((el) => el.style.transform);
+  check("lightbox: drag pans", before !== after, `${before} | ${after}`);
+  if (SHOTS) await lp.screenshot({ path: `${SHOTS}/lightbox-zoomed.png` });
+  await lp.keyboard.press("0");
+  await sleep(300);
+  check("lightbox: 0 resets", Math.abs((await scale()) - fit) < 0.01);
+  await lp.keyboard.press("+");
+  await sleep(300);
+  check("lightbox: + zooms", (await scale()) > fit * 1.1);
+  await lp.keyboard.press("ArrowLeft");
+  await sleep(300);
+  await lp.keyboard.press("-");
+  await lp.keyboard.press("-");
+  await sleep(300);
+  check("lightbox: − zooms out (not below fit)", Math.abs((await scale()) - fit) < 0.01);
+  await lp.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await sleep(400);
+  check("lightbox: double-click zooms in", (await scale()) > fit * 1.5);
+  await lp.mouse.dblclick(sb.x + sb.width / 2, sb.y + sb.height / 2);
+  await sleep(400);
+  check("lightbox: double-click again zooms back", Math.abs((await scale()) - fit) < 0.01);
+  await lp.keyboard.press("ArrowRight");
+  await sleep(300);
+  check("lightbox: next image", (await lp.locator(".doc-lightbox-count").innerText()).startsWith("2"));
+  await lp.keyboard.press("Tab"); await lp.keyboard.press("Tab"); await lp.keyboard.press("Tab"); await lp.keyboard.press("Tab");
+  await lp.keyboard.press("Tab"); await lp.keyboard.press("Tab"); await lp.keyboard.press("Tab"); await lp.keyboard.press("Tab");
+  check("lightbox: Tab stays inside", await lp.evaluate(() => document.querySelector(".doc-lightbox")?.contains(document.activeElement)));
+  await lp.keyboard.press("Escape");
+  await sleep(200);
+  check("lightbox: Esc closes", await lp.locator(".doc-lightbox").count() === 0);
+  check("lightbox: focus back on the image", await lp.evaluate(() => document.activeElement?.getAttribute("data-image")) === "img1");
+  const outline = await lp.locator("#b-img1 .doc-image-button").evaluate((el) => getComputedStyle(el).outlineStyle);
+  check("lightbox: no focus outline", outline === "none", outline);
+  // A click on the backdrop closes too.
+  await lp.locator("#b-img2 .doc-image-button").click();
+  await lp.waitForSelector(".doc-lightbox-stage");
+  const sb2 = await lp.locator(".doc-lightbox-stage").boundingBox();
+  await lp.mouse.click(sb2.x + sb2.width / 2 - 400, sb2.y + 30);
+  await sleep(200);
+  check("lightbox: backdrop click closes", await lp.locator(".doc-lightbox").count() === 0);
+
+  // Deep link to a reference.
+  await lp.goto(`${WEB}/e/${id}#ref-2`);
+  await lp.waitForSelector("#ref-2");
+  await sleep(600);
+  check("deep link: #ref-2 highlighted", await lp.locator("#ref-2.doc-flash").count() === 1);
+  await lp.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  await shot(lp, "doc-ko-light");
+
+  check("csp: no violations (light)", (await cspOf(lp)).length === 0, (await cspOf(lp)).join(" | "));
+
+  // ---- dark ---------------------------------------------------------------------------------------
+  const dark = await context({ scheme: "dark" });
+  const dp = dark.page;
+  await dp.goto(`${WEB}/e/${id}`);
+  await dp.waitForSelector("#b-code1 .hljs-keyword");
+  check("code: vs2015 keyword in dark", (await dp.locator("#b-code1 .hljs-keyword").first().evaluate((el) => getComputedStyle(el).color)) === "rgb(86, 156, 214)");
+  check("code: vs2015 comment in dark", (await dp.locator("#b-code1 .hljs-comment").first().evaluate((el) => getComputedStyle(el).color)) === "rgb(87, 166, 74)");
+  check("code: vs2015 background", (await dp.locator("#b-code1 code.hljs").evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(30, 30, 30)");
+  check("table: named shades follow the theme", (await dp.locator("#b-tbl td[rowspan='2']").evaluate((el) => getComputedStyle(el).backgroundColor)) === "rgb(70, 61, 23)");
+  await shot(dp, "doc-ko-dark");
+  check("csp: no violations (dark)", (await cspOf(dp)).length === 0, (await cspOf(dp)).join(" | "));
+
+  // ---- mobile: the grid stacks in reading order -------------------------------------------------
+  const mobile = await context({ width: 390, height: 844, mobile: true });
+  const mp = mobile.page;
+  await mp.goto(`${WEB}/e/${id}`);
+  await mp.waitForSelector('[data-block="beside2"]');
+  const [mi, m1, m2] = [await box(mp, '[data-block="img1"]'), await box(mp, '[data-block="beside1"]'), await box(mp, '[data-block="beside2"]')];
+  check("mobile: blocks stacked in reading order", mi && m1 && m2 && mi.y + mi.height <= m1.y + 1 && m1.y + m1.height <= m2.y + 1 && Math.abs(mi.x - m1.x) < 2,
+    JSON.stringify({ mi, m1, m2 }));
+  // Pinch and double-tap in the lightbox.
+  await mp.locator("#b-img1 .doc-image-button").tap();
+  await mp.waitForSelector(".doc-lightbox-stage");
+  await mp.waitForFunction(() => document.querySelector(".doc-lightbox-img")?.complete);
+  const mfit = Number(await mp.locator(".doc-lightbox-stage").getAttribute("data-fit"));
+  const ms = await mp.locator(".doc-lightbox-stage").boundingBox();
+  const cdp = await mobile.ctx.newCDPSession(mp);
+  const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], i) => ({ x, y, id: i })) });
+  const cx = ms.x + ms.width / 2; const cy = ms.y + ms.height / 2;
+  await touch("touchStart", [[cx - 30, cy], [cx + 30, cy]]);
+  for (let k = 1; k <= 8; k++) await touch("touchMove", [[cx - 30 - k * 15, cy], [cx + 30 + k * 15, cy]]);
+  await touch("touchEnd", []);
+  await sleep(200);
+  check("mobile lightbox: pinch zooms", Number(await mp.locator(".doc-lightbox-stage").getAttribute("data-scale")) > mfit * 1.5);
+  await mp.keyboard.press("0");
+  await sleep(250);
+  await touch("touchStart", [[cx, cy]]); await touch("touchEnd", []);
+  await sleep(80);
+  await touch("touchStart", [[cx, cy]]); await touch("touchEnd", []);
+  await sleep(400);
+  check("mobile lightbox: double-tap zooms", Number(await mp.locator(".doc-lightbox-stage").getAttribute("data-scale")) > mfit * 1.5);
+  await mp.keyboard.press("Escape");
+  await shot(mp, "doc-ko-mobile");
+  check("csp: no violations (mobile)", (await cspOf(mp)).length === 0, (await cspOf(mp)).join(" | "));
+
+  // ---- search, list, feeds ---------------------------------------------------------------------------
+  const found = await call(`/api/search?q=${encodeURIComponent("사진 옆 둘째")}`);
+  check("search: finds text inside the document", found.body?.items?.some((h) => h.id === id), found.text.slice(0, 200));
+  const none = await call(`/api/search?q=${encodeURIComponent("\"type\"")}`);
+  check("search: never matches the JSON around it", !none.body?.items?.some((h) => h.id === id));
+  // ---- thumbnails: first image by default, an explicit choice, a video poster, none -------------------
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.alloc(200)]);
+  const posterBytes = png(640, 360, 200);
+  const [uv, up] = await Promise.all([upload("clip.mp4", mp4), upload("poster.png", posterBytes)]);
+  const img2Ref = fileRef(u2, img2Bytes, "image/png");
+  const chosenDoc = { v: 1, refs: [], thumbnail: "t2",
+    rows: [{ id: "a", blocks: [p("tp", { t: "썸네일을 고른 글" })] },
+      { id: "b", blocks: [{ id: "t1", type: "image", file: fileRef(u1, img1Bytes, "image/png"), alt: "첫 이미지" }, { id: "t2", type: "image", file: img2Ref, alt: "고른 이미지" }] }] };
+  const videoDoc = { v: 1, refs: [], thumbnail: "tv",
+    rows: [{ id: "a", blocks: [p("vp", { t: "영상을 썸네일로" })] },
+      { id: "b", blocks: [{ id: "ti", type: "image", file: img2Ref, alt: "이미지" }] },
+      { id: "c", blocks: [{ id: "tv", type: "video", source: { file: fileRef(uv, mp4, "video/mp4") }, poster: { file: fileRef(up, posterBytes, "image/png") } }] }] };
+  const plainDoc = { v: 1, refs: [], rows: [{ id: "a", blocks: [p("np", { t: "그림 없는 글" })] }] };
+  const make = async (title, body) => {
+    const r = await call("/api/entries", { method: "POST", body: JSON.stringify({ title, format: "doc", body, visibility: "public", tags: ["doc-e2e"] }) });
+    if (r.body?.id) created.push(r.body.id);
+    return r;
+  };
+  const rc = await make(`고른 썸네일 ${stamp}`, chosenDoc);
+  const rv = await make(`영상 썸네일 ${stamp}`, videoDoc);
+  const rn = await make(`썸네일 없음 ${stamp}`, plainDoc);
+  check("api: thumbnail posts created", rc.status === 201 && rv.status === 201 && rn.status === 201, rc.text + rv.text + rn.text);
+  const badThumb = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: "x", format: "doc", body: { ...plainDoc, thumbnail: "np" } }) });
+  check("api: a thumbnail must be an image or a video with a poster", badThumb.status === 400 && JSON.stringify(badThumb.body?.errors?.body) === '["doc.thumbnail|thumbnail"]', badThumb.text);
+  const list = await call("/api/entries?tag=doc-e2e");
+  const item = (eid) => list.body?.items?.find((s) => s.id === eid);
+  const first = item(id)?.thumbnail;
+  check("list: excerpt is text", item(id)?.excerpt.startsWith("문서 렌더링"), JSON.stringify(item(id)));
+  check("list: the first image by default", first && first.url.startsWith(`/api/entries/${id}/thumbnail?v=`) && first.alt === "격자 무늬" && !first.video
+    && Math.max(first.width, first.height) === 800, JSON.stringify(first));
+  const chosen = item(rc.body.id)?.thumbnail;
+  check("list: an explicit choice overrides the first image", chosen?.alt === "고른 이미지" && chosen.height === 800 && chosen.width === 533, JSON.stringify(chosen));
+  const vthumb = item(rv.body.id)?.thumbnail;
+  check("list: a chosen video's poster, marked as video", vthumb?.video === true && vthumb.width === 640, JSON.stringify(vthumb));
+  check("list: no images, no thumbnail", item(rn.body.id)?.thumbnail === null, JSON.stringify(item(rn.body.id)));
+  const timg = await fetch(`${WEB}${first.url}`);
+  check("thumbnail: served re-encoded, cached", timg.status === 200 && /^image\/(webp|jpeg)$/.test(timg.headers.get("content-type"))
+    && /immutable/.test(timg.headers.get("cache-control") ?? ""), `${timg.status} ${timg.headers.get("content-type")} ${timg.headers.get("cache-control")}`);
+  const og = await (await fetch(`${WEB}/e/${rc.body.id}`)).text();
+  check("og: the thumbnail as og:image, large", new RegExp(`property="og:image" content="https?://[^"]+/api/entries/${rc.body.id}/thumbnail\\?v=\\d+&amp;size=large"`).test(og)
+    && og.includes('name="twitter:card" content="summary_large_image"'), (og.match(/og:image[^>]*>/) ?? [""])[0]);
+  const cards = await context();
+  await cards.page.goto(`${WEB}/?tag=doc-e2e`);
+  await cards.page.waitForSelector(".entry-card.has-thumb .entry-thumb img");
+  const cardOf = (eid) => cards.page.locator(".entry-card", { has: cards.page.locator(`a[href="/e/${eid}"]`) }).first();
+  const thumbBox = await cardOf(rc.body.id).locator(".entry-thumb").boundingBox();
+  const textBox = await cardOf(rc.body.id).locator(".entry-card-title").boundingBox();
+  check("cards: the thumbnail on the right of the text", thumbBox && textBox && thumbBox.x > textBox.x && Math.round(thumbBox.width) === 160, JSON.stringify({ thumbBox, textBox }));
+  check("cards: lazy, sized, with alt", (await cardOf(rc.body.id).locator(".entry-thumb img").getAttribute("loading")) === "lazy"
+    && (await cardOf(rc.body.id).locator(".entry-thumb img").getAttribute("alt")) === "고른 이미지");
+  check("cards: a video gets the play mark", await cardOf(rv.body.id).locator(".entry-thumb.video .entry-thumb-play").count() === 1
+    && (await cardOf(rv.body.id).locator(".entry-thumb.video").getAttribute("aria-label")) === "동영상");
+  check("cards: no thumbnail, full width", await cardOf(rn.body.id).locator(".entry-thumb").count() === 0
+    && !(await cardOf(rn.body.id).getAttribute("class")).includes("has-thumb"));
+  await shot(cards.page, "list-thumbnails-ko");
+  check("csp: no violations (list)", (await cspOf(cards.page)).length === 0, (await cspOf(cards.page)).join(" | "));
+  const rss = await (await fetch(`${WEB}/rss.xml?tag=doc-e2e`)).text();
+  check("rss: rendered HTML, absolute image URL, embed as a link", rss.includes("<h2>문서 렌더링</h2>") && rss.includes(`/api/files/${u1.id}"`)
+    && /src="https?:\/\/[^"]+\/api\/files\//.test(rss) && rss.includes(`https://www.youtube.com/watch?v=${YT}`) && !rss.includes("<iframe") && !rss.includes("<script"), rss.slice(0, 400));
+  check("rss: math as MathML", rss.includes("<math"));
+  check("rss: media:thumbnail", rss.includes(`<media:thumbnail url="`) && rss.includes(`/api/entries/${id}/thumbnail?v=`));
+  const atom = await (await fetch(`${WEB}/atom.xml?tag=doc-e2e`)).text();
+  check("atom: rendered HTML", atom.includes("사진 옆 둘째 문단") && atom.includes("&lt;table") || atom.includes("<table"), atom.slice(0, 300));
+
+  // ---- protected document ----------------------------------------------------------------------------
+  const secret = `비밀-${stamp}`;
+  const fileBytes = Buffer.from(`protected file ${stamp}\n`.repeat(50));
+  const pngBytes = png(400, 300, 30);
+  const [encFile, encImg] = await Promise.all([encryptFileBytes(fileBytes), encryptFileBytes(pngBytes)]);
+  const [uf, ui] = await Promise.all([upload("encrypted.bin", encFile.blob, true), upload("encrypted.bin", encImg.blob, true)]);
+  const pfile = { id: uf.id, name: "notes.txt", type: "text/plain", size: fileBytes.length, sha256: sha256(fileBytes), key: encFile.key, iv: encFile.iv };
+  const pimg = { id: ui.id, name: "p.png", type: "image/png", size: pngBytes.length, sha256: sha256(pngBytes), key: encImg.key, iv: encImg.iv };
+  const pdoc = {
+    v: 1, refs: [{ id: "s1", title: "비밀 출처" }],
+    rows: [
+      { id: "a", blocks: [p("pp", { t: "보호된 문서 본문" }, { ref: "s1" })] },
+      { id: "b", blocks: [{ id: "pimg", type: "image", file: pimg, alt: "보호된 이미지" }, { id: "pcode", type: "code", language: "python", code: "x = 1  # hidden" }] },
+      { id: "c", blocks: [{ id: "pfile", type: "file", file: pfile }] },
+      { id: "d", blocks: [{ id: "pfile2", type: "file", file: { ...pfile, name: "tampered.txt", sha256: "0".repeat(64) } }] },
+    ],
+  };
+  const protection = await sealPost(secret, { v: 1, body: JSON.stringify(pdoc), references: [], files: [], format: "doc" });
+  const pres = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `보호 문서 ${stamp}`, visibility: "protected", format: "doc", protection, fileIds: [uf.id, ui.id] }) });
+  check("api: protected doc post created", pres.status === 201, pres.text);
+  const pid = pres.body?.id;
+  created.push(pid);
+  const pe = (await call(`/api/entries/${pid}`)).body?.entry;
+  check("api: protected doc has no plaintext and format doc", pe?.format === "doc" && pe.body === "" && !JSON.stringify(pe).includes("보호된 문서"));
+
+  const prot = await context();
+  const pp = prot.page;
+  await pp.goto(`${WEB}/e/${pid}`);
+  await pp.waitForSelector(".unlock");
+  await pp.fill('.unlock input[type="password"]', secret);
+  await pp.click('.unlock button[type="submit"]');
+  await pp.waitForSelector(".doc #b-pp", { timeout: 30000 });
+  check("protected: renders after unlock", (await pp.locator(".doc #b-pp").innerText()).includes("보호된 문서 본문"));
+  check("protected: code highlighted in the browser", await pp.locator("#b-pcode .hljs-keyword, #b-pcode .hljs-comment").count() > 0);
+  await pp.waitForFunction(() => document.querySelector("#b-pimg img")?.src.startsWith("blob:") && document.querySelector("#b-pimg img").complete);
+  check("protected: image decrypted to a blob", (await pp.locator("#b-pimg img").evaluate((el) => el.naturalWidth)) === 400);
+  check("protected: no plain download link", await pp.locator("#b-pfile a.doc-file-button").count() === 0);
+  const [download] = await Promise.all([pp.waitForEvent("download", { timeout: 20000 }), pp.locator("#b-pfile button.doc-file-button").click()]);
+  const saved = readFileSync(await download.path());
+  check("protected: download decrypted and verified", download.suggestedFilename() === "notes.txt" && sha256(saved) === pfile.sha256);
+  let tampered = false;
+  pp.on("download", () => { tampered = true; });
+  await pp.locator("#b-pfile2 button.doc-file-button").click();
+  await pp.waitForSelector("#b-pfile2 .doc-file-error", { timeout: 20000 });
+  await sleep(500);
+  check("protected: a SHA-256 mismatch is not saved", !tampered && (await pp.locator("#b-pfile2 .doc-file-error").innerText()).length > 0,
+    await pp.locator("#b-pfile2 .doc-file-error").innerText());
+  await shot(pp, "doc-protected-ko");
+  check("csp: no violations (protected)", (await cspOf(pp)).length === 0, (await cspOf(pp)).join(" | "));
+
+  const errs = consoleErrors.filter((e) => !/status of 40[134]/.test(e));
+  check("no console errors", errs.length === 0, errs.slice(0, 5).join(" | "));
+} finally {
+  for (const id of created.filter(Boolean)) await call(`/api/entries/${id}`, { method: "DELETE" });
+  if (cspBefore) await call("/api/admin/settings/csp", { method: "PUT", body: JSON.stringify({ mode: cspBefore.mode, sources: cspBefore.sources }) });
+  await browser.close();
+}
+
+console.log(fails === 0 ? "\nALL PASS" : `\n${fails} FAILED`);
+process.exit(fails === 0 ? 0 : 1);

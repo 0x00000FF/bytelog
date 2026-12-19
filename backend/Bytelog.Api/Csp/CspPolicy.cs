@@ -37,7 +37,7 @@ public static class CspPolicy
             $"img-src {Join(["'self'", "data:", "blob:", .. Extra("img-src")])}",
             $"font-src {Join(["'self'", "data:", .. Extra("font-src")])}",
             $"connect-src {Join(["'self'", .. Extra("connect-src"), .. dev ? ["ws:", "wss:"] : Array.Empty<string>()])}",
-            $"media-src {Join(["'self'", .. Extra("media-src")])}",
+            $"media-src {Join(["'self'", "blob:", .. Extra("media-src")])}",
             $"frame-src {(Extra("frame-src") is { Length: > 0 } frames ? Join(frames) : "'none'")}",
             "worker-src 'self' blob:",
             "object-src 'none'",

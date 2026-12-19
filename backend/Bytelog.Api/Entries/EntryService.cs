@@ -25,16 +25,42 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
     public const string Cipher = "AES-256-GCM";
 
     public async Task<PageDto<EntrySummaryDto>> ListAsync(
-        int page, int pageSize, string? tag, string? category, long? onlyAuthorId, string? authorName = null, string? lang = null)
+        int page, int pageSize, string? tag, string? category, long? onlyAuthorId, string? authorName = null, string? lang = null,
+        Viewer? viewer = null)
     {
         var (rows, total) = await entries.ListRootsAsync(
             (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName, lang);
         var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
         var items = rows.Select(r => new EntrySummaryDto(
             r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "", r.Body, AuthorDto.Of(r),
-            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.ReplyCount, r.CreatedAt, r.UpdatedAt, r.Lang, r.Translated)).ToList();
+            parts.Tags[r.Id].Select(t => t.Name).ToList(), ReplyCountFor(r, viewer ?? Viewer.Anonymous), r.CreatedAt, r.UpdatedAt,
+            r.Lang, r.Translated, r.Format, Docs.EntryThumbnails.Dto(r))).ToList();
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
     }
+
+    /// <summary>How many replies a list shows: none for a protected post, except to its author and admins.</summary>
+    internal static long? ReplyCountFor(EntryRow post, Viewer viewer) =>
+        post.Vis == Visibility.Protected && !viewer.IsAdmin && viewer.UserId != post.AuthorId ? null : post.ReplyCount;
+
+    /// <summary>
+    /// Whether a viewer may see the replies under <paramref name="post"/>: always when it is not
+    /// protected; for a protected one its author and admins (they manage the thread), and whoever
+    /// shows the post's access proof.
+    /// </summary>
+    internal static bool RepliesOpen(PostAccess post, Viewer viewer, AccessProof? proof) =>
+        !post.Protected || viewer.IsAdmin || viewer.UserId == post.AuthorId || (proof?.Verify(post.AccessHash) ?? false);
+
+    /// <summary>
+    /// What a viewer without the access proof is shown of a protected thread: a reply's permalink
+    /// shows the post instead (with no trace of the reply), unless the viewer wrote the reply.
+    /// </summary>
+    internal static (EntryRow Entry, IReadOnlyList<EntryRow> Ancestors) LockedView(
+        EntryRow entry, IReadOnlyList<EntryRow> ancestors, Viewer viewer) =>
+        entry.ParentId is not null && entry.AuthorId != viewer.UserId ? (ancestors[0], []) : (entry, ancestors);
+
+    /// <summary>Whether a reply under the entry <paramref name="parentPublicId"/> may be written by this viewer.</summary>
+    public async Task<bool> MayReplyAsync(string parentPublicId, Viewer viewer, AccessProof? proof) =>
+        await entries.GetPostAccessAsync(parentPublicId) is not { } post || RepliesOpen(post, viewer, proof);
 
     public const int MaxSearchTerms = 5;
     public const int MaxSearchTermLength = 50;
@@ -70,15 +96,19 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         var hits = pageRows.Select(r => new SearchHitDto(
             r.PublicId, r.RootPublicId, r.ParentId is not null, r.Visibility, CategoryOf(r),
             r.Title ?? r.RootTitle ?? "", r.Body, AuthorDto.Of(r),
-            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.CreatedAt)).ToList();
+            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.CreatedAt, r.ParentId is null ? Docs.EntryThumbnails.Dto(r) : null)).ToList();
         return new PageDto<SearchHitDto>(hits, page, pageSize, listed.Count);
     }
 
     public async Task<IReadOnlyList<TagDto>> ListTagsAsync() =>
         (await entries.ListTagsAsync()).Select(t => new TagDto(t.Name, t.Count)).ToList();
 
-    /// <summary>An entry by permalink with its visible subtree, or null when it does not exist for this viewer.</summary>
-    public async Task<ThreadDto?> GetThreadAsync(string publicId, Viewer viewer)
+    /// <summary>
+    /// An entry by permalink with its visible subtree, or null when it does not exist for this viewer.
+    /// In a protected post's thread a viewer without the access proof (see <see cref="RepliesOpen"/>)
+    /// gets no replies, and a reply's permalink shows its post instead, unless the viewer wrote it.
+    /// </summary>
+    public async Task<ThreadDto?> GetThreadAsync(string publicId, Viewer viewer, AccessProof? proof = null)
     {
         if (!PublicId.IsValid(publicId)) return null;
         var entry = await entries.GetAsync(publicId);
@@ -89,7 +119,16 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
 
         var ancestors = await entries.GetAncestorsAsync(entry.Id);
         var postAuthorId = ancestors.Count > 0 ? ancestors[0].AuthorId : entry.AuthorId;
-        var replies = Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer, postAuthorId);
+
+        var open = true;
+        var accessUnset = false;
+        if (access.InProtectedThread && await entries.GetPostAccessAsync(entry.PublicId) is { } post)
+        {
+            open = RepliesOpen(post, viewer, proof);
+            accessUnset = viewer.UserId == post.AuthorId && post.AccessHash is null;
+            if (!open) (entry, ancestors) = LockedView(entry, ancestors, viewer);
+        }
+        var replies = open ? Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer, postAuthorId) : [];
 
         var all = ancestors.Append(entry).Concat(replies).ToList();
         var parts = await entries.GetPartsAsync(all.Where(e => !e.IsDeleted).Select(e => e.Id).ToList());
@@ -109,7 +148,8 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
 
         EntryDto Map(EntryRow e) => ToDto(e, parts, targetAccess, viewer, translated);
         return new ThreadDto(
-            Map(entry), ancestors.Select(Map).ToList(), replies.Select(Map).ToList(), backlinks, access.InProtectedThread);
+            Map(entry), ancestors.Select(Map).ToList(), replies.Select(Map).ToList(), backlinks, access.InProtectedThread,
+            RepliesLocked: !open, AccessUnset: accessUnset);
     }
 
     /// <summary>
@@ -180,7 +220,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
             Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision,
             e.ParentId is null ? e.Lang : null, e.ParentId is null ? e.TranslateTo : null,
-            e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null);
+            e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null, e.Format, Docs.EntryThumbnails.Dto(e));
     }
 
     /// <summary>Finished translations for everyone; the post's author and admins also see the rest. None for protected posts.</summary>
@@ -191,7 +231,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         return rows
             .Where(t => all || t.Status == Translation.TranslationStatus.Done)
             .Select(t => t.Status == Translation.TranslationStatus.Done
-                ? new TranslationDto(t.Lang, t.Title, t.Body, t.Status)
+                ? new TranslationDto(t.Lang, t.Title, t.Body, t.Status, Format: t.Format)
                 : new TranslationDto(t.Lang, null, "", t.Status, t.Status == Translation.TranslationStatus.Failed ? t.Error : null))
             .ToList();
     }

@@ -10,3 +10,11 @@ dotnet run --project backend/Bytelog.Api --launch-profile http &
 python3 -m venv .venv && .venv/bin/pip install requests
 .venv/bin/python tests/smoke/api_smoke.py
 ```
+
+Local stand-ins (on 127.0.0.1) replace outside sites; their sections only check refusals unless
+the API is started to reach them (Development only) and the runner says so:
+
+| API environment | smoke environment | section |
+|---|---|---|
+| `LinkPreviews__AllowPrivateHosts=true` | `BYTELOG_SMOKE_PRIVATE_LINKS=1` | link previews |
+| the above, plus `CodeEmbeds__GitHubApi=http://127.0.0.1:5191` and `CodeEmbeds__GitHubRaw=http://127.0.0.1:5191/raw` | `BYTELOG_SMOKE_GIT_STANDIN=5191` | code embeds |

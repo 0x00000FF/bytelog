@@ -36,7 +36,7 @@ ASP.NET Core Web API + Next.js(React)로 만든 블로그 엔진.
 | --- | --- | --- | --- |
 | 공개 `public` | O | O | 기본값 |
 | 링크공개 `unlisted` | X | O | 퍼멀링크는 추측 불가능한 랜덤 ID(base62 12자, 약 71비트) |
-| 보호됨 `protected` | O (제목, 태그만) | O (암호문) | 브라우저에서 암호화와 복호화 |
+| 보호됨 `protected` | O (제목, 태그만) | O (암호문) | 브라우저에서 암호화와 복호화. 댓글은 비밀번호를 아는 사람에게만(개수도) |
 | 비공개 `private` | X | 작성자만 | 다른 사람에게는 존재 자체가 404 |
 
 댓글은 **공개** 또는 **비공개**만 고른다(비회원은 공개만). 보호됨과 링크공개는 서버가 거부한다.
@@ -65,11 +65,17 @@ ASP.NET Core Web API + Next.js(React)로 만든 블로그 엔진.
 `iv`, `ciphertext`뿐이다.
 
 ```
-key     = PBKDF2-HMAC-SHA256(password, salt 16B, 600,000회)  → AES-256
+key     = PBKDF2-HMAC-SHA256(password, salt 16B, 600,000회)  → AES-256 (deriveBits 256비트)
 payload = AES-256-GCM(key, iv 12B, JSON{title?, body, references, files}, aad="bytelog:entry:v1")
 file    = AES-256-GCM(파일마다 랜덤 키, ...)   ← 그 키는 payload 안에 들어 있다
+access  = HMAC-SHA256(key, "bytelog:access:v1")  ← 서버에는 SHA-256(access)만 (`entries.access_hash`)
 ```
 
+- 보호된 글(`/e/{id}`, 그 스레드의 댓글 퍼멀링크도)은 먼저 **비밀번호 카드**만 보여 준다
+  (`components/ProtectedGate.tsx`: 자물쇠, 글쓴이와 날짜, 비밀번호 입력). 글의 내용, 댓글, 개수는
+  없다. 맞는 비밀번호면 이동이나 새로고침 없이 그 자리에서 글로 바뀌고 제목에 포커스가 간다.
+  이 탭에서 이미 연 비밀번호(메모리에만, 사이트 레이아웃의 `UnlockProvider`)가 있으면 카드 없이
+  바로 글을 연다. 새로고침이나 새 탭에서는 다시 묻는다.
 - 복호화는 WebCrypto로 비동기 처리한다. 틀린 비밀번호는 GCM 태그 검증에서 걸러진다.
 - 첨부파일은 파일마다 키가 따로 있다. 비밀번호를 바꿀 때 payload만 다시 암호화하면 된다.
 - 보호된 글의 댓글은 글과 같은 `salt`, `iterations`로(각자 `iv`) 암호화한다. 키 유도는 스레드당
@@ -78,6 +84,25 @@ file    = AES-256-GCM(파일마다 랜덤 키, ...)   ← 그 키는 payload 안
 - 글의 보호 상태가 바뀌면(보호/해제/새 비밀번호) 글쓴이 브라우저가 살아 있는 댓글 전부를
   다시 암호화하거나 복호화해 글과 **한 요청, 한 트랜잭션**으로 저장한다. 첨부도 옮겨 담는다.
   댓글이 하나라도 빠졌거나, 그사이 바뀌었으면(리비전 비교) 저장하지 않는다.
+- **댓글은 비밀번호를 아는 사람에게만** 나간다. 개수도 마찬가지다. 글을 연 브라우저는 키에서
+  `access` 토큰을 만들어 `X-Bytelog-Access` 헤더(base64, URL에는 절대 넣지 않음)로 스레드를
+  다시 받는다. 서버는 저장된 해시와 상수 시간으로 비교한다. 토큰으로는 키를 알 수 없다.
+  - 증명 없이 `GET /api/entries/{id}`를 하면 `replies`는 비고 `repliesLocked: true`다. 댓글
+    퍼멀링크는 그 댓글 대신 글을 돌려준다(그 댓글을 쓴 본인은 자기 댓글을 받는다). 목록(홈,
+    카테고리, 태그, 프로필, `/me`)의 `replyCount`는 `null`, 검색은 보호된 글의 댓글을 내지 않고,
+    피드에는 원래 댓글 수가 없다.
+  - **글쓴이와 관리자**는 증명 없이도 댓글과 개수를 본다(스레드를 관리하므로). 관리자 목록도 그대로다.
+  - 보호된 스레드에 댓글을 쓰려면(회원, 비회원 모두) 같은 헤더가 필요하다. 없거나 틀리면
+    403 `entry.access_required`. 자기 댓글 수정과 삭제는 예전과 같다.
+  - 틀린 증명은 클라이언트 주소마다 10분에 20번까지 받는다. 그 뒤로는 확인하지 않고
+    429 `entry.access_throttled`. 토큰은 로그에 남기지 않는다.
+  - 글을 쓰거나 고칠 때 `protection.accessToken`을 함께 보낸다. 비밀번호를 바꾸면 새 토큰으로,
+    보호를 풀면 지운다. 토큰 없이 키가 바뀌면(다른 비밀번호의 리비전으로 되돌리기 등) 비워지고,
+    아래 "예전에 보호된 글"과 같이 된다.
+  - **예전에 보호된 글**(`access_hash`가 없는 글)은 글쓴이가 그 글을 비밀번호로 열 때까지
+    아무에게도 댓글을 주지 않는다(fail closed). 글쓴이가 열면 브라우저가
+    `PUT /api/entries/{id}/access` `{ accessToken }`(글쓴이 전용)으로 토큰을 등록하고, 그다음부터는
+    위 규칙대로다. 글쓴이 화면에는 스레드의 `accessUnset: true`로 알려 준다.
 - 서버는 암호문을 검증할 수 없다. 그래서 복호화된 payload는 브라우저에서 다시 검증한다
   (http(s) URL만 허용, 길이 제한 등).
 - **알아둘 점**: 암호문은 누구나 받을 수 있으므로, 약한 비밀번호는 오프라인 대입 공격에
@@ -246,6 +271,9 @@ node tests/e2e/admin-users.mjs                # 사용자 관리, 사이트 설�
 node tests/e2e/translate.mjs                  # 자동 번역 화면
 node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/crosscheck.py
                                               # 브라우저 암호화를 pyca/cryptography로 교차 복호화
+node --experimental-transform-types --no-warnings tests/crypto/legacy-key.ts
+                                              # deriveKey 시절 암호문이 그대로 열리는지, access 토큰
+node tests/e2e/protected.mjs                  # 보호된 글의 댓글: 잠김, 열기, 댓글 쓰기, 다른 브라우저
 ```
 
 ## 폰트와 아이콘
@@ -292,4 +320,5 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
 
 [MIT](LICENSE). GeoIP 조회에 쓰는 DB-IP Lite 데이터베이스는 저장소에 들어 있지 않으며
 (`scripts/fetch-geoip.sh`로 받는다) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따른다.
+기본 사이트 아이콘(`backend/Bytelog.Api/Settings/DefaultIcon/`)은 [Font Awesome](https://fontawesome.com) Free의 feather 아이콘으로 그렸으며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따른다.
 KoPubWorld 글꼴은 저장소에 들어 있지 않고 npm 패키지(`font-kopubworld`)로 받으며, 그 글꼴의 라이선스를 따른다.

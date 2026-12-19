@@ -24,11 +24,13 @@ public sealed class TranslationRow
     public string Status { get; init; } = TranslationStatus.Pending;
     public int SourceRevision { get; init; }
     public string? Error { get; init; }
+    public string Format { get; init; } = Docs.BodyFormats.Text;
 }
 
 /// <summary>The post as the worker translates it.</summary>
 /// <param name="AuthorIsAdmin">The author is an admin now (a server agent translates only theirs).</param>
-public sealed record TranslationSource(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin = false);
+public sealed record TranslationSource(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin = false,
+    string Format = Docs.BodyFormats.Text);
 
 public sealed class TranslationRepository(NpgsqlDataSource db)
 {
@@ -70,17 +72,20 @@ public sealed class TranslationRepository(NpgsqlDataSource db)
     public async Task<TranslationSource?> GetSourceAsync(long entryId)
     {
         await using var conn = await db.OpenConnectionAsync();
-        var row = await conn.QuerySingleOrDefaultAsync<(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin)>("""
+        var row = await conn.QuerySingleOrDefaultAsync<(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin, string Format)>("""
             SELECT e.lang, e.title, e.body, e.revision, (e.parent_id IS NULL AND e.ciphertext IS NULL) AS translatable,
-                   COALESCE(u.is_admin, false) AS author_is_admin
+                   COALESCE(u.is_admin, false) AS author_is_admin, e.format
             FROM entries e LEFT JOIN users u ON u.id = e.author_id
             WHERE e.id = @entryId AND e.deleted_at IS NULL
             """, new { entryId });
-        return row == default ? null : new TranslationSource(row.Lang, row.Title, row.Body, row.Revision, row.Translatable, row.AuthorIsAdmin);
+        return row == default ? null : new TranslationSource(row.Lang, row.Title, row.Body, row.Revision, row.Translatable, row.AuthorIsAdmin, row.Format);
     }
 
     /// <summary>Stores a finished translation, unless the row moved on meanwhile (see <see cref="TranslationRules.ShouldStore"/>).</summary>
-    public async Task<bool> StoreAsync(long entryId, string lang, int revision, string from, string model, TranslationOutcome outcome)
+    /// <param name="format">The translation's format (a document's translation is a document).</param>
+    /// <param name="bodyText">A document translation's plain text (excerpts); null for text.</param>
+    public async Task<bool> StoreAsync(long entryId, string lang, int revision, string from, string model, TranslationOutcome outcome,
+        string format = Docs.BodyFormats.Text, string? bodyText = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
@@ -95,13 +100,14 @@ public sealed class TranslationRepository(NpgsqlDataSource db)
 
         await conn.ExecuteAsync(outcome.Ok
             ? """
-              UPDATE entry_translations SET status = 'done', title = @Title, body = @Body, model = @model, error = NULL, updated_at = now()
+              UPDATE entry_translations SET status = 'done', title = @Title, body = @Body, model = @model, error = NULL, updated_at = now(),
+                     format = @format, body_text = @bodyText
               WHERE entry_id = @entryId AND lang = @lang
               """
             : """
               UPDATE entry_translations SET status = 'failed', model = @model, error = @Error, updated_at = now()
               WHERE entry_id = @entryId AND lang = @lang
-              """, new { entryId, lang, model, outcome.Title, outcome.Body, outcome.Error }, tx);
+              """, new { entryId, lang, model, outcome.Title, outcome.Body, outcome.Error, format, bodyText }, tx);
         await tx.CommitAsync();
         return true;
     }
@@ -133,7 +139,7 @@ public sealed class TranslationRepository(NpgsqlDataSource db)
         if (ids.Length == 0) return Array.Empty<TranslationRow>().ToLookup(r => r.EntryId);
         await using var conn = await db.OpenConnectionAsync();
         var rows = await conn.QueryAsync<TranslationRow>("""
-            SELECT entry_id, lang, title, body, status, source_revision, error
+            SELECT entry_id, lang, title, body, status, source_revision, error, format
             FROM entry_translations WHERE entry_id = ANY(@ids)
             ORDER BY entry_id, array_position(ARRAY['ko', 'en', 'ja'], lang)
             """, new { ids });

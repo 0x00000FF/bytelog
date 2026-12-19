@@ -23,11 +23,14 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="9.0.23" />
     <PackageReference Include="Npgsql" Version="9.0.4" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <PackageReference Include="StackExchange.Redis" Version="3.5.15" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Data/Migrations/*.sql" />
+    <EmbeddedResource Include="Settings/DefaultIcon/*" LogicalName="Bytelog.Api.Settings.DefaultIcon.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

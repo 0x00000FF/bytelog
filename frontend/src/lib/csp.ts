@@ -31,7 +31,7 @@ function defaultConfig(dev: boolean, https: boolean): CspConfig {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self'${dev ? " ws: wss:" : ""}`,
-    "media-src 'self'",
+    "media-src 'self' blob:",
     "frame-src 'none'",
     "worker-src 'self' blob:",
     "object-src 'none'",

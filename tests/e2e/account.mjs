@@ -53,7 +53,7 @@ async function freshCode(secret, usedStep) {
 
 /** Korean text in the page's UI outside user content (same idea as i18n.mjs). */
 const uiHangul = (page) => page.evaluate(() => {
-  const content = ["script", "style", "title", ".nav-me", ".side-section", ".author", ".brand", ".site-footer"].join(",");
+  const content = ["script", "style", "title", ".sticky-post-bar", ".nav-me", ".side-section", ".author", ".brand", ".site-footer"].join(",");
   const found = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {

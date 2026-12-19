@@ -1,4 +1,4 @@
-import { feedRequest, feedResponse, loadFeed, paragraphsHtml, xmlEscape as esc, type Feed } from "@/lib/feed";
+import { feedRequest, feedResponse, loadFeed, xmlEscape as esc, type Feed } from "@/lib/feed";
 
 /**
  * RSS 2.0 of the newest public posts (/rss.xml, ?category=, ?tag=, ?lang=). Full text goes in
@@ -25,13 +25,14 @@ function rss(feed: Feed): string {
     ...(it.category ? [`      <category domain="${esc(it.category.url)}">${esc(it.category.name)}</category>`] : []),
     ...it.tags.map((t) => `      <category>${esc(t)}</category>`),
     `      <description>${esc(it.summary)}</description>`,
-    ...(it.body ? [`      <content:encoded><![CDATA[${cdata(paragraphsHtml(it.body))}]]></content:encoded>`] : []),
+    ...(it.thumbnail ? [`      <media:thumbnail url="${esc(it.thumbnail.url)}" width="${it.thumbnail.width}" height="${it.thumbnail.height}"/>`] : []),
+    ...(it.html ? [`      <content:encoded><![CDATA[${cdata(it.html)}]]></content:encoded>`] : []),
     `      <comments>${esc(`${it.url}#comments`)}</comments>`,
     "    </item>",
   ].join("\n"));
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">`,
+    `<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">`,
     "  <channel>",
     `    <title>${esc(feed.title)}</title>`,
     `    <link>${esc(feed.siteUrl)}</link>`,

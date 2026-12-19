@@ -4,6 +4,7 @@ import { Loading } from "@/components/Loading";
 import { AuthorLink } from "@/components/Avatar";
 import { TagList } from "@/components/EntryList";
 import { Highlight } from "@/components/Highlight";
+import { EntryThumb } from "@/components/EntryThumb";
 import { VisibilityBadge } from "@/components/VisibilityBadge";
 import { Icon, faChevronLeft, faChevronRight, faMagnifyingGlass, faReply } from "@/components/icons";
 import { apiGet } from "@/lib/api-server";
@@ -36,7 +37,8 @@ async function Results({ searchParams }: { searchParams: PageProps<"/[lang]/sear
       {data && data.items.length > 0 && (
         <ol className="entry-list">
           {data.items.map((h) => (
-            <li key={h.id} className="entry-card">
+            <li key={h.id} className={`entry-card${h.thumbnail ? " has-thumb" : ""}`}>
+              <div className="entry-card-text">
               <h2 className="entry-card-title">
                 {h.isReply && <Icon icon={faReply} flip="horizontal" className="muted" />}{" "}
                 <Link href={entryHref(h.id)}><Highlight text={h.title} terms={terms} /></Link>{" "}
@@ -49,6 +51,8 @@ async function Results({ searchParams }: { searchParams: PageProps<"/[lang]/sear
                 {h.category && <Link href={categoryHref(h.category.slug)} className="category-link">{h.category.name}</Link>}
               </div>
               <TagList tags={h.tags} />
+              </div>
+              <EntryThumb thumb={h.thumbnail} href={entryHref(h.id)} />
             </li>
           ))}
         </ol>

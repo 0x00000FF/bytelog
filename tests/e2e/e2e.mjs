@@ -195,9 +195,9 @@ check("edit form prefilled from decrypted payload", (await page.inputValue(".bod
 await page.fill(".body-input", "수정된 비밀 내용");
 await page.click('.composer button[type="submit"]');
 await page.waitForURL(protectedUrl, { timeout: 30000 });
-await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
-await page.click('.unlock button[type="submit"]');
+// The password opened the post in this tab already: no password card this time.
 await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
+check("a password known in the tab skips the password card", (await page.locator(".protected-gate").count()) === 0);
 check("edited content decrypts", (await page.locator(".entry-page .body-text").innerText()) === "수정된 비밀 내용");
 await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
 check("attachment survives re-encryption (per-file key)", true);

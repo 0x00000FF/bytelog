@@ -40,7 +40,11 @@ unl = create(admin, title="링크공개 글", body="링크로만", visibility="u
 prv = create(admin, title="비공개 글", body="나만", visibility="private").json()["id"]
 prot_payload = {"iterations": 600000, "salt": base64.b64encode(os.urandom(16)).decode(),
                 "iv": base64.b64encode(os.urandom(12)).decode(), "ciphertext": base64.b64encode(os.urandom(64)).decode()}
-r = create(admin, title="보호된 글", visibility="protected", protection=prot_payload, tags=["비밀"])
+# A protected post carries its access token (in the browser: HMAC-SHA256(key, "bytelog:access:v1"));
+# its replies are read and written with it in X-Bytelog-Access.
+PROT_TOKEN = base64.b64encode(os.urandom(32)).decode()
+PROOF = {"X-Bytelog-Access": PROT_TOKEN}
+r = create(admin, title="보호된 글", visibility="protected", protection=dict(prot_payload, accessToken=PROT_TOKEN), tags=["비밀"])
 check("create protected", r.status_code == 201, r.text)
 prot = r.json()["id"]
 check("public ids are 12 base62 chars", len(pub) == 12 and pub.isalnum())
@@ -114,17 +118,17 @@ check("reply permalink includes ancestors", [a["id"] for a in tr["ancestors"]] =
 
 r = create(alice, parentId=prv, body="비공개에 댓글")
 check("cannot reply to someone else's private entry", r.status_code == 422, r.status_code)
-r = create(alice, parentId=prot, body="평문 댓글")
+r = alice.post(f"{API}/api/entries", json={"parentId": prot, "body": "평문 댓글"}, headers=PROOF)
 check("plain reply in protected thread -> 422", r.status_code == 422, r.status_code)
 own_salt = dict(prot_payload, salt=base64.b64encode(os.urandom(16)).decode())
-r = create(alice, parentId=prot, protection=own_salt)
+r = alice.post(f"{API}/api/entries", json={"parentId": prot, "protection": own_salt}, headers=PROOF)
 check("reply under another salt (another key) -> 422", r.status_code == 422, r.status_code)
-r = create(alice, parentId=prot, protection=prot_payload)
+r = alice.post(f"{API}/api/entries", json={"parentId": prot, "protection": prot_payload}, headers=PROOF)
 check("encrypted reply in protected thread ok", r.status_code == 201, r.text)
 enc_reply = r.json()["id"]
 check("encrypted reply is listed as a public reply with ciphertext",
-      next(x for x in anon.get(f"{API}/api/entries/{prot}").json()["replies"] if x["id"] == enc_reply)["protection"] is not None)
-r = create(alice, parentId=prot, visibility="private", protection=prot_payload)
+      next(x for x in anon.get(f"{API}/api/entries/{prot}", headers=PROOF).json()["replies"] if x["id"] == enc_reply)["protection"] is not None)
+r = alice.post(f"{API}/api/entries", json={"parentId": prot, "visibility": "private", "protection": prot_payload}, headers=PROOF)
 check("private encrypted reply in protected thread ok", r.status_code == 201, r.text)
 enc_private = r.json()["id"]
 r = alice.put(f"{API}/api/entries/{enc_reply}", json={"body": "평문으로"})
@@ -1245,6 +1249,441 @@ check("report endpoint is rate-limited per client", codes.count(204) == 60 and c
 admin.delete(CSP_REPORTS)
 admin.put(CSP, json={"mode": "enforce", "sources": csp0["sources"]})
 check("CSP settings restored", admin.get(CSP).json()["sources"] == csp0["sources"])
+
+# protected posts: replies (and their count) only with the access proof ---------------------
+ENTRIES = f"{API}/api/entries"
+def proof(t): return {"X-Bytelog-Access": t}
+def tok(): return base64.b64encode(os.urandom(32)).decode()
+LK_TOKEN, WRONG = tok(), tok()
+lk = create(admin, title="댓글 잠긴 글", visibility="protected", protection=dict(prot_payload, accessToken=LK_TOKEN), tags=["잠금"]).json()["id"]
+r = alice.post(ENTRIES, json={"parentId": lk, "protection": prot_payload})
+check("reply in a protected thread without the proof -> 403", r.status_code == 403 and r.json().get("detail") == "entry.access_required", r.text)
+r = alice.post(ENTRIES, json={"parentId": lk, "protection": prot_payload}, headers=proof(WRONG))
+check("reply with a wrong proof -> 403", r.status_code == 403, r.status_code)
+r = alice.post(ENTRIES, json={"parentId": lk, "protection": prot_payload, "tags": ["잠긴댓글태그"]}, headers=proof(LK_TOKEN))
+check("reply with the proof -> 201", r.status_code == 201, r.text)
+lk_r1 = r.json()["id"]
+lk_r2 = alice.post(ENTRIES, json={"parentId": lk_r1, "protection": prot_payload}, headers=proof(LK_TOKEN)).json()["id"]
+lk_r3 = bob.post(ENTRIES, json={"parentId": lk_r1, "protection": prot_payload}, headers=proof(LK_TOKEN)).json()["id"]
+cs_lk = admin.get(f"{API}/api/admin/settings/comments").json()
+admin.put(f"{API}/api/admin/settings/comments", json={**cs_lk, "allowGuests": True})
+guest = {"parentId": lk, "name": "손님", "email": "guest@example.com", "protection": prot_payload}
+gxff = {"X-Forwarded-For": f"198.51.100.{int(time.time()) % 200 + 21}"}
+r = requests.post(f"{ENTRIES}/guest", json=guest, headers={**H, **gxff})
+check("guest reply in a protected thread without the proof -> 403", r.status_code == 403 and r.json().get("detail") == "entry.access_required", r.text)
+r = requests.post(f"{ENTRIES}/guest", json=guest, headers={**H, **gxff, **proof(LK_TOKEN)})
+check("guest reply with the proof -> 201", r.status_code == 201, r.text)
+lk_guest = r.json()["id"] if r.ok else None
+admin.put(f"{API}/api/admin/settings/comments", json=cs_lk)
+
+for who, s in (("anonymous", anon), ("another member", bob)):
+    r = s.get(f"{ENTRIES}/{lk}")
+    t = r.json()
+    check(f"{who}: no replies and no trace of them", t["replies"] == [] and t["repliesLocked"] is True
+          and lk_r1 not in r.text and lk_r2 not in r.text and "replyCount" not in r.text, r.text[:300])
+r = anon.get(f"{ENTRIES}/{lk}", headers=proof(WRONG))
+check("wrong proof: still no replies", r.status_code == 200 and r.json()["replies"] == [] and r.json()["repliesLocked"] is True, r.status_code)
+r = anon.get(f"{ENTRIES}/{lk}", headers={"X-Bytelog-Access": "not a token"})
+check("malformed proof: still no replies", r.status_code == 200 and r.json()["replies"] == [], r.status_code)
+t = anon.get(f"{ENTRIES}/{lk}", headers=proof(LK_TOKEN)).json()
+check("with the proof: every reply", {x["id"] for x in t["replies"]} == {lk_r1, lk_r2, lk_r3, lk_guest} and t["repliesLocked"] is False, t["replies"])
+check("the post's author sees replies without the proof", {x["id"] for x in admin.get(f"{ENTRIES}/{lk}").json()["replies"]} == {lk_r1, lk_r2, lk_r3, lk_guest})
+check("the proof is not accepted in the URL", anon.get(f"{ENTRIES}/{lk}", params={"access": LK_TOKEN}).json()["replies"] == [])
+
+r = bob.get(f"{ENTRIES}/{lk_r2}")
+t = r.json()
+check("locked reply permalink answers with the post", t["entry"]["id"] == lk and t["ancestors"] == [] and t["replies"] == []
+      and lk_r1 not in r.text and lk_r2 not in r.text, r.text[:300])
+t = alice.get(f"{ENTRIES}/{lk_r2}").json()
+check("the reply's own author gets their reply", t["entry"]["id"] == lk_r2 and t["replies"] == [] and t["repliesLocked"] is True, t["entry"]["id"])
+t = bob.get(f"{ENTRIES}/{lk_r1}", headers=proof(LK_TOKEN)).json()
+check("reply permalink with the proof", t["entry"]["id"] == lk_r1 and [a["id"] for a in t["ancestors"]] == [lk]
+      and {x["id"] for x in t["replies"]} == {lk_r2, lk_r3}, t)
+r = bob.put(f"{ENTRIES}/{lk_r3}", json={"visibility": "public", "protection": prot_payload})
+check("editing one's own reply needs no proof", r.status_code == 204, r.text)
+check("deleting one's own reply needs no proof", bob.delete(f"{ENTRIES}/{lk_r3}").status_code == 204)
+
+def count_in(page, eid):
+    return next(x for x in page["items"] if x["id"] == eid)["replyCount"]
+check("home list: no count for anonymous", count_in(anon.get(ENTRIES).json(), lk) is None)
+check("home list: no count for other members", count_in(bob.get(ENTRIES).json(), lk) is None)
+check("tag list: no count", count_in(anon.get(ENTRIES, params={"tag": "잠금"}).json(), lk) is None)
+check("profile list: no count", count_in(anon.get(ENTRIES, params={"author": "owner", "pageSize": 50}).json(), lk) is None)
+check("the author's lists keep the count", count_in(admin.get(ENTRIES).json(), lk) == 3 and count_in(admin.get(f"{ENTRIES}/mine").json(), lk) == 3)
+open_post = create(admin, title="댓글 수가 보이는 글", body="공개").json()["id"]
+create(alice, parentId=open_post, body="공개 댓글")
+check("public posts keep their count", count_in(anon.get(ENTRIES).json(), open_post) == 1)
+check("search does not list a protected post's replies", search("잠긴댓글태그")["items"] == [])
+adm = admin.get(f"{API}/api/admin/entries", params={"kind": "posts", "q": "댓글 잠긴 글"}).json()["items"]
+check("admin entry list keeps the count", any(x["id"] == lk and x["replyCount"] == 2 for x in adm), adm)  # direct replies
+
+# an admin who did not write the post sees its replies too (members may post for a moment)
+cfg_lk = admin.get(f"{API}/api/admin/settings/site").json()
+admin.put(f"{API}/api/admin/settings/site", json={**cfg_lk, "postPolicy": "members"})
+al_token = tok()
+r = alice.post(ENTRIES, json={"title": "앨리스의 보호 글", "visibility": "protected", "protection": dict(prot_payload, accessToken=al_token)})
+admin.put(f"{API}/api/admin/settings/site", json=cfg_lk)
+check("member's protected post", r.status_code == 201, r.text)
+al_post = r.json()["id"]
+al_r = bob.post(ENTRIES, json={"parentId": al_post, "protection": prot_payload}, headers=proof(al_token)).json()["id"]
+check("admins see the replies without the proof", [x["id"] for x in admin.get(f"{ENTRIES}/{al_post}").json()["replies"]] == [al_r])
+check("admins see the count", count_in(admin.get(ENTRIES, params={"author": "alice"}).json(), al_post) == 1
+      and count_in(bob.get(ENTRIES, params={"author": "alice"}).json(), al_post) is None)
+
+# a new password brings a new proof; turning protection off drops it
+new_token = tok()
+cur = {x["id"]: x for x in admin.get(f"{ENTRIES}/{lk}").json()["replies"] if not x["deleted"]}
+rk_salt = base64.b64encode(os.urandom(16)).decode()
+rw3 = [{"id": i, "revision": x["revision"], "visibility": x["visibility"], "protection": enc(rk_salt)} for i, x in cur.items()]
+r = admin.put(f"{ENTRIES}/{lk}", json={"title": "댓글 잠긴 글", "visibility": "protected", "tags": ["잠금"],
+                                        "protection": dict(enc(rk_salt), accessToken=new_token), "replies": rw3})
+check("new password with a new proof", r.status_code == 204, r.text)
+check("the old proof no longer opens the replies", anon.get(f"{ENTRIES}/{lk}", headers=proof(LK_TOKEN)).json()["replies"] == [])
+check("the new proof does", len(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json()["replies"]) == 3)
+r = admin.put(f"{ENTRIES}/{lk}", json={"title": "댓글 잠긴 글", "visibility": "protected", "tags": ["잠금", "그대로"],
+                                        "protection": enc(rk_salt)})
+check("an edit under the same key without a token keeps the proof", r.status_code == 204
+      and len(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json()["replies"]) == 3, r.text)
+
+# legacy: protected before there were proofs (no token) -> nobody else until the author unlocks it
+lg = create(admin, title="예전 보호 글", visibility="protected", protection=prot_payload).json()["id"]
+lg_token = tok()
+r = alice.post(ENTRIES, json={"parentId": lg, "protection": prot_payload}, headers=proof(lg_token))
+check("legacy post: replies need the author first", r.status_code == 403, r.status_code)
+lg_r = admin.post(ENTRIES, json={"parentId": lg, "protection": prot_payload}).json()["id"]
+check("legacy post: the author still replies and reads", [x["id"] for x in admin.get(f"{ENTRIES}/{lg}").json()["replies"]] == [lg_r])
+t = anon.get(f"{ENTRIES}/{lg}", headers=proof(lg_token)).json()
+check("legacy post: no replies for anyone else, even with a token", t["replies"] == [] and t["repliesLocked"] is True)
+check("legacy post: the author is told it has no proof", admin.get(f"{ENTRIES}/{lg}").json()["accessUnset"] is True
+      and anon.get(f"{ENTRIES}/{lg}").json()["accessUnset"] is False)
+check("only the author sets the proof", alice.put(f"{ENTRIES}/{lg}/access", json={"accessToken": lg_token}).status_code == 403)
+check("the proof must be a token", admin.put(f"{ENTRIES}/{lg}/access", json={"accessToken": "short"}).status_code == 400)
+check("only protected posts take a proof", admin.put(f"{ENTRIES}/{open_post}/access", json={"accessToken": lg_token}).status_code == 400)
+check("the author sets the proof", admin.put(f"{ENTRIES}/{lg}/access", json={"accessToken": lg_token}).status_code == 204)
+t = anon.get(f"{ENTRIES}/{lg}", headers=proof(lg_token)).json()
+check("then the usual rules apply", [x["id"] for x in t["replies"]] == [lg_r] and admin.get(f"{ENTRIES}/{lg}").json()["accessUnset"] is False)
+r = admin.put(f"{ENTRIES}/{lg}", json={"title": "예전 보호 글", "body": "이제 공개", "replies": [
+    {"id": lg_r, "revision": 1, "visibility": "public", "body": "평문 댓글"}]})
+check("turning protection off opens the replies to everyone", r.status_code == 204
+      and [x["id"] for x in anon.get(f"{ENTRIES}/{lg}").json()["replies"]] == [lg_r], r.text)
+
+# wrong proofs are limited per client; then even the right one is refused for a while
+xff = {"X-Forwarded-For": f"198.51.100.{int(time.time()) % 200 + 20}"}
+codes = [anon.get(f"{ENTRIES}/{lk}", headers={**proof(tok()), **xff}).status_code for _ in range(22)]
+check("wrong proofs are rate-limited", codes.count(200) == 20 and codes[-1] == 429, codes)
+r = anon.get(f"{ENTRIES}/{lk}", headers={**proof(new_token), **xff})
+check("blocked client: even the right proof -> 429", r.status_code == 429 and r.json().get("detail") == "entry.access_throttled", r.status_code)
+check("blocked client without a proof still reads the post", anon.get(f"{ENTRIES}/{lk}", headers=xff).status_code == 200)
+check("other clients unaffected", len(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json()["replies"]) == 3)
+
+# link previews -------------------------------------------------------------------------------
+# A local stand-in site (pages with Open Graph tags, a PNG og:image, redirects, a PDF). The API reads
+# it only when the runner turned on the Development allowlist (LinkPreviews__AllowPrivateHosts=true)
+# and says so with BYTELOG_SMOKE_PRIVATE_LINKS=1; otherwise loopback is refused like any private host.
+import json as _json, threading, zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+LP = f"{API}/api/link-previews"
+PRIVATE_LINKS = os.environ.get("BYTELOG_SMOKE_PRIVATE_LINKS") == "1"
+def lp_png(w, h):
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + b"\xc8\x3c\x1e" * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+LP_PNG = lp_png(1600, 900)
+lp_seen = []
+lp_version = [1]
+class LinkSite(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def answer(self, status, ctype, body=b"", location=None):
+        self.send_response(status)
+        if ctype: self.send_header("Content-Type", ctype)
+        if location: self.send_header("Location", location)
+        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        lp_seen.append((self.path, dict(self.headers)))
+        p = self.path
+        if p.startswith("/page"):
+            html = f"""<!doctype html><html><head><meta charset="utf-8"><title>Fallback title</title>
+<meta property="og:title" content="Stand-in &amp; page"><meta property="og:description" content="Version {lp_version[0]}">
+<meta property="og:site_name" content="Smoke Site"><meta property="og:image" content="/img.png"></head><body>{"x" * 5000}</body></html>"""
+            return self.answer(200, "text/html; charset=utf-8", html.encode())
+        if p == "/img.png": return self.answer(200, "image/png", LP_PNG)
+        if p == "/file.pdf": return self.answer(200, "application/pdf", b"%PDF-1.4\n")
+        if p.startswith("/hop/"):
+            n = int(p.split("/")[2])
+            return self.answer(302, None, location=f"/hop/{n - 1}" if n > 0 else "/page-after-hops")
+        if p == "/to-metadata": return self.answer(302, None, location="http://169.254.169.254/latest/meta-data/")
+        self.answer(404, "text/plain", b"no")
+link_site = ThreadingHTTPServer(("127.0.0.1", 0), LinkSite)
+threading.Thread(target=link_site.serve_forever, daemon=True).start()
+SITE = f"http://127.0.0.1:{link_site.server_address[1]}"
+def preview(url, s=admin, refresh=False):
+    return s.post(LP + ("?refresh=true" if refresh else ""), json={"url": url})
+def lp_detail(r):
+    try: return r.json().get("detail")
+    except ValueError: return None
+
+check("link preview: anonymous -> 401", requests.post(LP, json={"url": "https://example.com/"}, headers=H).status_code == 401)
+check("link preview: without X-Bytelog-Request -> 403",
+      requests.post(LP, json={"url": "https://example.com/"}, cookies=admin.cookies).status_code == 403)
+r = preview(f"{SITE}/page", s=alice)
+check("link preview: members can't while only admins post", r.status_code == 403 and lp_detail(r) in ("entry.owner_only", "email.unverified"), r.text)
+cfg_lp = admin.get(f"{API}/api/admin/settings/site").json()
+admin.put(f"{API}/api/admin/settings/site", json={**cfg_lp, "postPolicy": "members"})
+r = preview("http://169.254.169.254/latest/meta-data/", s=alice)
+admin.put(f"{API}/api/admin/settings/site", json=cfg_lp)
+check("link preview: members may when members post (metadata still refused)", r.status_code == 422 and lp_detail(r) == "link.blocked", r.text)
+
+for bad in ["ftp://example.com/", "javascript:alert(1)", "https://user:pw@example.com/", "example.com", ""]:
+    r = preview(bad)
+    check(f"link preview: {bad!r} -> link.invalid_url", r.status_code == 400 and r.json().get("errors", {}).get("url") == ["link.invalid_url"], r.text)
+for blocked in ["http://169.254.169.254/latest/meta-data/", "http://[fd00:ec2::254]/", "http://100.100.100.200/", "http://[::ffff:169.254.169.254]/"]:
+    r = preview(blocked)
+    check(f"link preview: metadata {blocked} -> link.blocked even with the allowlist", r.status_code == 422 and lp_detail(r) == "link.blocked", r.text)
+
+if PRIVATE_LINKS:
+    lp_seen.clear()
+    r = preview(f"{SITE}/page#section")
+    j = r.json() if r.status_code == 200 else {}
+    check("link preview: OG tags read", r.status_code == 200 and j.get("url") == f"{SITE}/page" and j.get("title") == "Stand-in & page"
+          and j.get("description") == "Version 1" and j.get("siteName") == "Smoke Site" and j.get("fetchedAt"), r.text)
+    img = j.get("image") or {}
+    check("link preview: thumbnail at most 1200 wide, aspect kept", img.get("width") == 1200 and img.get("height") == 675, img)
+    check("link preview: the stand-in saw no cookies or credentials", lp_seen and all(
+          not {"Cookie", "Authorization"} & set(h) and "owner" not in h.get("User-Agent", "") for _, h in lp_seen), lp_seen)
+    ri = anon.get(f"{LP}/{img.get('id')}/image")
+    check("link preview image: public, WebP, nosniff, sandboxed, immutable", ri.status_code == 200
+          and ri.headers.get("Content-Type") == "image/webp" and ri.content[:4] == b"RIFF" and ri.content[8:12] == b"WEBP"
+          and ri.headers.get("X-Content-Type-Options") == "nosniff"
+          and ri.headers.get("Content-Security-Policy") == "default-src 'none'; sandbox"
+          and "immutable" in ri.headers.get("Cache-Control", "") and "public" in ri.headers.get("Cache-Control", ""),
+          (ri.status_code, dict(ri.headers)))
+    check("link preview image: no metadata of the original (re-encoded)", b"tEXt" not in ri.content and len(ri.content) < len(LP_PNG))
+    lp_seen.clear(); lp_version[0] = 2
+    r2 = preview(f"{SITE}/page")
+    check("link preview: cached (same fetchedAt, the site not read again)", r2.status_code == 200
+          and r2.json()["fetchedAt"] == j.get("fetchedAt") and r2.json()["description"] == "Version 1" and lp_seen == [], (r2.text, lp_seen))
+    r3 = preview(f"{SITE}/page", refresh=True)
+    check("link preview: refresh=true reads the page again", r3.status_code == 200 and r3.json()["description"] == "Version 2"
+          and r3.json()["fetchedAt"] != j.get("fetchedAt") and any(p == "/page" for p, _ in lp_seen), r3.text)
+    check("link preview: an unchanged thumbnail keeps its id", (r3.json().get("image") or {}).get("id") == img.get("id"), r3.text)
+    r = preview(f"{SITE}/file.pdf")
+    check("link preview: not HTML -> link.not_html", r.status_code == 422 and lp_detail(r) == "link.not_html", r.text)
+    r = preview(f"{SITE}/hop/2")  # 3 redirects: fine
+    check("link preview: 3 redirects are followed", r.status_code == 200 and r.json()["url"] == f"{SITE}/hop/2" and r.json()["title"] == "Stand-in & page", r.text)
+    r = preview(f"{SITE}/hop/3")  # 4 redirects
+    check("link preview: more than 3 redirects -> link.too_many_redirects", r.status_code == 422 and lp_detail(r) == "link.too_many_redirects", r.text)
+    r = preview(f"{SITE}/to-metadata")
+    check("link preview: a redirect to a metadata address -> link.blocked", r.status_code == 422 and lp_detail(r) == "link.blocked", r.text)
+    r = preview(f"{SITE}/missing")
+    check("link preview: an error page -> link.fetch_failed", r.status_code == 502 and lp_detail(r) == "link.fetch_failed", r.text)
+else:
+    for blocked in [f"{SITE}/page", "http://127.0.0.1/", "http://localhost/", "http://10.0.0.1/", "http://[::1]/"]:
+        r = preview(blocked)
+        check(f"link preview: private {blocked} -> link.blocked", r.status_code == 422 and lp_detail(r) == "link.blocked", r.text)
+check("link preview image: unknown id -> 404", anon.get(f"{LP}/00000000-0000-0000-0000-000000000000/image").status_code == 404)
+link_site.shutdown()
+
+# site icon -----------------------------------------------------------------------------------
+import zlib
+def png_of(w, h, rgba=(200, 60, 30, 255), idat=None):
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    raw = idat if idat is not None else zlib.compress(b"".join(b"\x00" + bytes(rgba) * w for _ in range(h)))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"tEXt", b"Comment\x00smoke-icon-marker") + chunk(b"IDAT", raw) + chunk(b"IEND", b""))
+def png_dims(b): return struct.unpack(">II", b[16:24]) if b[:8] == b"\x89PNG\r\n\x1a\n" else None
+def ico_sizes(b):
+    if b[:4] != b"\x00\x00\x01\x00": return None
+    n = struct.unpack("<H", b[4:6])[0]
+    out = []
+    for i in range(n):
+        w, h, _, _, planes, bpp, size, off = struct.unpack("<BBBBHHII", b[6 + 16 * i:22 + 16 * i])
+        out.append((w, h, bpp, png_dims(b[off:off + size])))
+    return out
+ICON = f"{API}/api/site/icon"
+ICON_SIZES = {"icon-32.png": 32, "icon-192.png": 192, "icon-512.png": 512, "apple-touch-icon.png": 180}
+def put_icon(s, data, name="icon.png", ctype="image/png"):
+    return s.put(f"{API}/api/admin/settings/site/icon", files={"file": (name, data, ctype)})
+def icon_error(r): return (r.json().get("errors") or {}).get("file") if r.headers.get("Content-Type", "").startswith("application/problem+json") else None
+
+check("site icon: built-in at first (iconVersion null)", anon.get(f"{API}/api/site").json().get("iconVersion", "missing") is None)
+builtin = {n: anon.get(f"{ICON}/{n}") for n in [*ICON_SIZES, "favicon.ico"]}
+check("site icon: built-in files", all(r.status_code == 200 for r in builtin.values())
+      and all(png_dims(builtin[n].content) == (px, px) for n, px in ICON_SIZES.items())
+      and builtin["favicon.ico"].headers.get("Content-Type") == "image/x-icon" and ico_sizes(builtin["favicon.ico"].content),
+      {n: (r.status_code, r.headers.get("Content-Type")) for n, r in builtin.items()})
+check("site icon: only the five names", all(anon.get(f"{ICON}/{n}").status_code == 404 for n in ["icon-64.png", "secret.key", "..%2Fsecret.key", "FAVICON.ICO"]))
+r = put_icon(alice, png_of(300, 200))
+check("site icon: non-admin upload -> 403", r.status_code == 403, r.status_code)
+check("site icon: non-admin reset -> 403", alice.delete(f"{API}/api/admin/settings/site/icon").status_code == 403)
+nobody = requests.Session(); nobody.headers.update(H)
+check("site icon: anonymous upload -> 401", put_icon(nobody, png_of(300, 200)).status_code == 401)
+r = put_icon(admin, b"definitely not an image, whatever the name says", "x.gif", "image/gif")
+check("site icon: garbage -> icon.invalid", r.status_code == 400 and icon_error(r) == ["icon.invalid"], r.text)
+r = put_icon(admin, png_of(300, 200)[:60])
+check("site icon: a cut-off PNG -> icon.invalid", r.status_code == 400 and icon_error(r) == ["icon.invalid"], r.text)
+r = put_icon(admin, b"BM" + os.urandom(200), "x.bmp", "image/bmp")
+check("site icon: not one of the four formats -> icon.invalid", r.status_code == 400 and icon_error(r) == ["icon.invalid"], r.text)
+r = put_icon(admin, png_of(40, 300))
+check("site icon: under 48 px -> icon.too_small|48", r.status_code == 400 and icon_error(r) == ["icon.too_small|48"], r.text)
+r = put_icon(admin, png_of(8000, 8000, idat=zlib.compress(bytes(1 << 20))))
+check("site icon: 64 MP header (bomb) -> icon.too_large|8192|40", r.status_code == 400 and icon_error(r) == ["icon.too_large|8192|40"], r.text)
+r = put_icon(admin, png_of(9000, 50, idat=zlib.compress(bytes(1 << 16))))
+check("site icon: 9000 px wide -> icon.too_large", r.status_code == 400 and icon_error(r) == ["icon.too_large|8192|40"], r.text)
+r = put_icon(admin, b"\x89PNG" + bytes(5 * 1024 * 1024))
+check("site icon: over 5 MiB -> icon.file_too_large|5", r.status_code == 400 and icon_error(r) == ["icon.file_too_large|5"], r.text)
+check("site icon: still built-in after refusals", anon.get(f"{API}/api/site").json().get("iconVersion") is None)
+
+r = put_icon(admin, png_of(300, 200))
+iv = r.json().get("iconVersion") if r.status_code == 200 else None
+check("site icon: upload -> new version", r.status_code == 200 and iv and re.fullmatch(r"[0-9a-f]{16}", iv), r.text)
+check("site icon: public settings carry the version", anon.get(f"{API}/api/site").json().get("iconVersion") == iv)
+got = {n: anon.get(f"{ICON}/{n}", params={"v": iv}) for n in [*ICON_SIZES, "favicon.ico"]}
+for n, px in ICON_SIZES.items():
+    g = got[n]
+    check(f"site icon: {n} is a {px}x{px} PNG", g.status_code == 200 and g.headers.get("Content-Type") == "image/png"
+          and png_dims(g.content) == (px, px), (g.status_code, g.headers.get("Content-Type"), png_dims(g.content)))
+fav = got["favicon.ico"]
+check("site icon: favicon.ico holds 16/32/48 PNGs", fav.headers.get("Content-Type") == "image/x-icon"
+      and ico_sizes(fav.content) == [(s_, s_, 32, (s_, s_)) for s_ in (16, 32, 48)], ico_sizes(fav.content))
+check("site icon: apple-touch-icon is opaque (RGB)", got["apple-touch-icon.png"].content[25] == 2)
+check("site icon: re-encoded, no metadata of the upload", all(b"smoke-icon-marker" not in g.content for g in got.values()))
+check("site icon: changed from the built-in", got["favicon.ico"].content != builtin["favicon.ico"].content)
+check("site icon: nosniff, sandboxed", all(g.headers.get("X-Content-Type-Options") == "nosniff"
+      and g.headers.get("Content-Security-Policy") == "default-src 'none'; sandbox" for g in got.values()))
+check("site icon: ?v=current -> immutable for a year", all(g.headers.get("Cache-Control") == "public, max-age=31536000, immutable" for g in got.values()),
+      [g.headers.get("Cache-Control") for g in got.values()])
+plain, stale = anon.get(f"{ICON}/icon-32.png"), anon.get(f"{ICON}/icon-32.png", params={"v": "0123456789abcdef"})
+check("site icon: without ?v= or with another -> short cache, same bytes", all(x.headers.get("Cache-Control") == "public, max-age=300"
+      and x.content == got["icon-32.png"].content for x in (plain, stale)), (plain.headers.get("Cache-Control"), stale.headers.get("Cache-Control")))
+etag = got["icon-32.png"].headers.get("ETag")
+r = anon.get(f"{ICON}/icon-32.png", params={"v": iv}, headers={"If-None-Match": etag})
+check("site icon: ETag -> 304", bool(etag) and r.status_code == 304 and not r.content, (etag, r.status_code))
+check("site icon: another ETag -> 200", anon.get(f"{ICON}/icon-32.png", headers={"If-None-Match": '"nope"'}).status_code == 200)
+r = put_icon(admin, png_of(300, 200))
+check("site icon: the same picture again -> the same version", r.status_code == 200 and r.json().get("iconVersion") == iv, r.text)
+r = put_icon(admin, png_of(120, 400, rgba=(20, 90, 200, 128)))
+iv2 = r.json().get("iconVersion") if r.status_code == 200 else None
+check("site icon: another picture -> another version", iv2 and iv2 != iv, r.text)
+check("site icon: an old ?v= gets the new icon, briefly cached", (lambda x: x.headers.get("Cache-Control") == "public, max-age=300"
+      and x.content != got["icon-512.png"].content)(anon.get(f"{ICON}/icon-512.png", params={"v": iv})))
+
+r = admin.delete(f"{API}/api/admin/settings/site/icon")
+check("site icon: reset", r.status_code == 200 and r.json() == {"iconVersion": None}, r.text)
+check("site icon: reset -> iconVersion null", anon.get(f"{API}/api/site").json().get("iconVersion") is None)
+check("site icon: reset -> the built-in files again", all(anon.get(f"{ICON}/{n}").content == b.content for n, b in builtin.items()))
+check("site icon: reset -> ?v= of the old version is not immutable", anon.get(f"{ICON}/favicon.ico", params={"v": iv2}).headers.get("Cache-Control") == "public, max-age=300")
+
+# code embeds -----------------------------------------------------------------------------------
+# A local stand-in for GitHub's API and raw files runs on BYTELOG_SMOKE_GIT_STANDIN (a port; the
+# runner starts the API with CodeEmbeds__GitHubApi=http://127.0.0.1:<port>, CodeEmbeds__GitHubRaw=
+# http://127.0.0.1:<port>/raw and LinkPreviews__AllowPrivateHosts=true). Without it only refusals
+# are checked: the real github.com is never called from here.
+import json as _json, threading, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+CE = f"{API}/api/code-embeds"
+GIT_STANDIN = os.environ.get("BYTELOG_SMOKE_GIT_STANDIN")
+CE_MAIN = "abc1234" + "0" * 32 + "1"
+CE_FEAT = "fea7" + "1" * 35 + "2"
+CE_TAG_OBJ = "7a9" + "3" * 37
+CE_REFS = {"heads": {"main": (CE_MAIN, "commit"), "feature/deep/x": (CE_FEAT, "commit"), "feature-other": (CE_MAIN, "commit")},
+           "tags": {"v1.0": (CE_TAG_OBJ, "tag")}}
+CE_APP = "".join(f"line {i}\r\n" for i in range(1, 41))  # 40 lines, CRLF
+CE_FILES = {(CE_MAIN, "src/app.py"): ("text/plain; charset=utf-8", CE_APP.encode()),
+            (CE_FEAT, "lib/util.ts"): ("text/plain; charset=utf-8", b"export const a = 1;\nexport const b = 2;\n"),
+            (CE_MAIN, "bin/logo.png"): ("application/octet-stream", b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"),
+            (CE_MAIN, "big.txt"): ("text/plain; charset=utf-8", b"x" * 1100 * 1024)}
+ce_hits = []
+class GitStandIn(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def answer(self, status, ctype, body, extra=()):
+        self.send_response(status); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        for k, v in extra: self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        path = urllib.parse.unquote(self.path.split("?")[0])
+        ce_hits.append((path, dict(self.headers)))
+        parts = path.strip("/").split("/")
+        if parts[:3] == ["repos", "octo", "limited"]:
+            return self.answer(403, "application/json", b'{"message":"API rate limit exceeded"}', [("x-ratelimit-remaining", "0")])
+        if parts[:3] == ["repos", "octo", "demo"]:
+            rest = parts[3:]
+            if rest[:2] == ["git", "matching-refs"] and len(rest) >= 4:
+                ns, prefix = rest[2], "/".join(rest[3:])
+                refs = [{"ref": f"refs/{ns}/{n}", "object": {"sha": sha, "type": t}}
+                        for n, (sha, t) in CE_REFS.get(ns, {}).items() if n.startswith(prefix)]
+                return self.answer(200, "application/json", _json.dumps(refs).encode())
+            if rest[:1] == ["commits"]:
+                ref = "/".join(rest[1:])
+                if self.headers.get("Accept") != "application/vnd.github.sha":
+                    return self.answer(415, "application/json", b"{}")
+                for sha in (CE_MAIN, CE_FEAT):
+                    if len(ref) >= 7 and sha.startswith(ref): return self.answer(200, "application/vnd.github.sha", sha.encode())
+                if ref in ("HEAD", "heads/main", "main", "tags/v1.0"): return self.answer(200, "application/vnd.github.sha", CE_MAIN.encode())
+                return self.answer(422, "application/json", b'{"message":"No commit found for SHA"}')
+        if parts[:3] == ["raw", "octo", "demo"] and len(parts) > 4:
+            hit = CE_FILES.get((parts[3], "/".join(parts[4:])))
+            if hit: return self.answer(200, hit[0], hit[1])
+        self.answer(404, "application/json", b'{"message":"Not Found"}')
+
+def code_embed(url, s=admin): return s.post(CE, json={"url": url})
+def ce_detail(r):
+    try: return r.json().get("detail")
+    except ValueError: return None
+GH = "https://github.com/octo/demo/blob"
+
+check("code embed: anonymous -> 401", requests.post(CE, json={"url": f"{GH}/main/src/app.py"}, headers=H).status_code == 401)
+check("code embed: without X-Bytelog-Request -> 403", requests.post(CE, json={"url": f"{GH}/main/src/app.py"}, cookies=admin.cookies).status_code == 403)
+r = code_embed(f"{GH}/main/src/app.py", s=alice)
+check("code embed: members can't while only admins post", r.status_code == 403 and ce_detail(r) in ("entry.owner_only", "email.unverified"), r.text)
+for bad in ["http://github.com/octo/demo/blob/main/src/app.py", "https://github.com/octo/demo", "https://github.com/octo/demo/tree/main/src",
+            "ftp://example.com/a.txt", "not a url", ""]:
+    r = code_embed(bad)
+    check(f"code embed: {bad!r} -> code.url", r.status_code == 400 and r.json().get("errors", {}).get("url") == ["code.url"], r.text)
+r = code_embed("https://169.254.169.254/latest/meta-data/iam")
+check("code embed: metadata address -> link.blocked", r.status_code == 422 and ce_detail(r) == "link.blocked", r.text)
+
+if GIT_STANDIN:
+    git_standin = ThreadingHTTPServer(("127.0.0.1", int(GIT_STANDIN)), GitStandIn)
+    threading.Thread(target=git_standin.serve_forever, daemon=True).start()
+    r = code_embed(f"{GH}/main/src/app.py#L10-L12")
+    j = r.json() if r.status_code == 200 else {}
+    check("code embed: blob URL resolved to its commit, pinned, with its lines", r.status_code == 200
+          and (j["provider"], j["host"], j["repo"], j["path"], j["ref"], j["commit"]) == ("github", "github.com", "octo/demo", "src/app.py", "main", CE_MAIN)
+          and j["url"] == f"{GH}/{CE_MAIN}/src/app.py#L10-L12" and j["lines"] == {"start": 10, "end": 12}
+          and j["language"] == "python" and j["totalLines"] == 40 and j["code"] == CE_APP.replace("\r\n", "\n"), r.text)
+    check("code embed: the git host saw no cookies or credentials",
+          ce_hits and all(not {"Cookie", "Authorization"} & set(h) for _, h in ce_hits), ce_hits)
+    raw_hits = sum(1 for p, _ in ce_hits if p.startswith("/raw/"))
+    r = code_embed(f"{GH}/main/src/app.py#L35-L99")
+    check("code embed: cached per commit (file not read again), range clamped to the file",
+          r.status_code == 200 and r.json()["lines"] == {"start": 35, "end": 40} and r.json()["url"].endswith("#L35-L40")
+          and sum(1 for p, _ in ce_hits if p.startswith("/raw/")) == raw_hits, r.text)
+    r = code_embed(f"{GH}/main/src/app.py#L50")
+    check("code embed: a range past the end -> no lines", r.status_code == 200 and r.json()["lines"] is None and "#" not in r.json()["url"], r.text)
+    r = code_embed(f"{GH}/feature/deep/x/lib/util.ts#L2")
+    j = r.json() if r.status_code == 200 else {}
+    check("code embed: a branch with slashes", r.status_code == 200 and j["ref"] == "feature/deep/x" and j["commit"] == CE_FEAT
+          and j["path"] == "lib/util.ts" and j["language"] == "typescript" and j["lines"] == {"start": 2, "end": 2}
+          and j["url"] == f"{GH}/{CE_FEAT}/lib/util.ts#L2" and j["totalLines"] == 2, r.text)
+    r = code_embed(f"{GH}/abc1234/src/app.py")
+    check("code embed: a short sha", r.status_code == 200 and r.json()["ref"] == "abc1234" and r.json()["commit"] == CE_MAIN
+          and r.json()["lines"] is None and r.json()["url"] == f"{GH}/{CE_MAIN}/src/app.py", r.text)
+    r = code_embed(f"{GH}/v1.0/src/app.py")
+    check("code embed: an annotated tag", r.status_code == 200 and r.json()["ref"] == "v1.0" and r.json()["commit"] == CE_MAIN, r.text)
+    r = code_embed("https://raw.githubusercontent.com/octo/demo/main/src/app.py")
+    check("code embed: raw.githubusercontent.com URL", r.status_code == 200 and r.json()["commit"] == CE_MAIN and r.json()["path"] == "src/app.py", r.text)
+    for url, what in [("https://github.com/octo/missing/blob/main/a.py", "repository"), (f"{GH}/nope/src/app.py", "ref"),
+                      (f"{GH}/main/src/nope.py", "file")]:
+        r = code_embed(url)
+        check(f"code embed: unknown {what} -> code.not_found", r.status_code == 422 and ce_detail(r) == "code.not_found", r.text)
+    r = code_embed(f"{GH}/main/bin/logo.png")
+    check("code embed: binary file -> code.binary", r.status_code == 422 and ce_detail(r) == "code.binary", r.text)
+    r = code_embed(f"{GH}/main/big.txt")
+    check("code embed: over 1 MB -> code.too_large", r.status_code == 422 and ce_detail(r) == "code.too_large", r.text)
+    r = code_embed("https://github.com/octo/limited/blob/main/a.py")
+    check("code embed: GitHub's rate limit -> code.rate_limited", r.status_code == 429 and ce_detail(r) == "code.rate_limited", r.text)
+    git_standin.shutdown()
 
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}

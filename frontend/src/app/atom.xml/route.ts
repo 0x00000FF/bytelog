@@ -1,4 +1,4 @@
-import { feedRequest, feedResponse, loadFeed, paragraphsHtml, xmlEscape as esc, type Feed } from "@/lib/feed";
+import { feedRequest, feedResponse, loadFeed, xmlEscape as esc, type Feed } from "@/lib/feed";
 
 /**
  * Atom 1.0 (RFC 4287) of the newest public posts (/atom.xml, ?category=, ?tag=, ?lang=): the same
@@ -26,12 +26,13 @@ function atom(feed: Feed): string {
     ...(it.category ? [`    <category term="${esc(it.category.name)}" scheme="${esc(new URL("category/", feed.siteUrl).toString())}" label="${esc(it.category.name)}"/>`] : []),
     ...it.tags.map((t) => `    <category term="${esc(t)}"/>`),
     `    <summary type="text">${esc(it.summary)}</summary>`,
-    ...(it.body ? [`    <content type="html">${esc(paragraphsHtml(it.body))}</content>`] : []),
+    ...(it.thumbnail ? [`    <media:thumbnail url="${esc(it.thumbnail.url)}" width="${it.thumbnail.width}" height="${it.thumbnail.height}"/>`] : []),
+    ...(it.html ? [`    <content type="html">${esc(it.html)}</content>`] : []),
     "  </entry>",
   ].join("\n"));
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<feed xmlns="http://www.w3.org/2005/Atom"${feed.lang ? ` xml:lang="${feed.lang}"` : ""}>`,
+    `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/"${feed.lang ? ` xml:lang="${feed.lang}"` : ""}>`,
     `  <id>${esc(self)}</id>`,
     `  <title type="text">${esc(feed.title)}</title>`,
     `  <subtitle type="text">${esc(feed.description)}</subtitle>`,

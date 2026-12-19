@@ -3,6 +3,11 @@ import { cacheLife, cacheTag } from "next/cache";
 import { isLocale, type Locale } from "@/i18n/config";
 import { API_INTERNAL_URL } from "./api-server";
 import { SITE_TAG, getSite, siteUrl } from "./site";
+import { MESSAGES } from "@/i18n/messages";
+import { DEFAULT_LOCALE } from "@/i18n/config";
+import { docHtml } from "./doc/html";
+import { parseDoc } from "./doc/parse";
+import { blocksOf, docText } from "./doc/schema";
 import type { Category, EntrySummary, Page, Thread } from "./types";
 
 /** One post in a feed, already resolved to absolute URLs and the requested language. */
@@ -18,6 +23,10 @@ export interface FeedItem {
   summary: string;
   /** Full plain text; null for a protected post. */
   body: string | null;
+  /** The full text as HTML (documents rendered, plain text as paragraphs); null for a protected post. */
+  html: string | null;
+  /** A document post's thumbnail, absolute (never for protected posts). */
+  thumbnail: { url: string; width: number; height: number; alt: string } | null;
   protected: boolean;
 }
 
@@ -91,7 +100,18 @@ export async function loadFeed(category: string | null, tag: string | null, lang
     const isProtected = s.visibility === "protected";
     const translated = lang && entry?.lang !== lang
       ? entry?.translations?.find((t) => t.lang === lang && t.status === "done") : undefined;
-    const body = isProtected ? null : translated?.body ?? entry?.body ?? s.excerpt;
+    const raw = isProtected ? null : translated?.body ?? entry?.body ?? s.excerpt;
+    // A document (or its translation, a document too) as HTML; its text for the summary.
+    const doc = raw !== null && entry?.format === "doc" ? parseDoc(raw) : null;
+    const docLang = lang ?? entry?.lang ?? DEFAULT_LOCALE;
+    const body = doc ? docText(doc) || [...blocksOf(doc)].find((b) => b.type === "image")?.alt || s.title : raw;
+    const thumbnail = !isProtected && s.thumbnail
+      ? { url: abs(s.thumbnail.url), width: s.thumbnail.width, height: s.thumbnail.height, alt: s.thumbnail.alt } : null;
+    const rendered = doc ? docHtml(doc, { base: String(base), locale: docLang, t: MESSAGES[docLang].doc }) : raw === null ? null : paragraphsHtml(raw);
+    // A video post leads with its poster (the player itself is only a link in feeds).
+    const html = rendered !== null && thumbnail && s.thumbnail?.video
+      ? `<p><a href="${xmlEscape(abs(`/e/${s.id}`))}"><img src="${xmlEscape(thumbnail.url)}" width="${thumbnail.width}" height="${thumbnail.height}" alt="${xmlEscape(thumbnail.alt)}"></a></p>\n${rendered}`
+      : rendered;
     return {
       url: abs(`/e/${s.id}`),
       title: s.title,
@@ -102,6 +122,8 @@ export async function loadFeed(category: string | null, tag: string | null, lang
       tags: s.tags,
       summary: isProtected ? "🔒" : excerpt(body ?? ""),
       body,
+      html,
+      thumbnail,
       protected: isProtected,
     };
   });
