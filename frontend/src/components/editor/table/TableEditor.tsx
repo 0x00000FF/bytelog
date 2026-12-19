@@ -10,17 +10,18 @@ import {
   Icon, faAlignCenter, faAlignLeft, faAlignRight, faArrowsDownToLine, faArrowsUpToLine, faBan, faBorderAll, faCompress,
   faEllipsis, faFillDrip, faGripLines, faHeading, faObjectGroup, faObjectUngroup, faTableCells, faTableColumns, faTableList, faTrash,
 } from "@/components/icons";
-import { evaluateTable, formatValue, isError, parseFormula, readNumber } from "@/lib/doc/formula";
+import { cellName, colName, evaluateTable, formatValue, isError, parseFormula, readNumber } from "@/lib/doc/formula";
 import { MAX_FORMULA_LENGTH, SHADES, inlineText, type CellBorder, type NumberFormat, type Shade, type TableCell } from "@/lib/doc/schema";
 import { borderCss, shadeBg, shadeFg } from "@/lib/doc/table-style";
 import { InlineEditor, InlineView, type InlineEditorHandle, type RefNumber } from "../inline";
 import { Menu, SubForm, type Anchor, type MenuItem } from "../popovers";
 import {
-  CALC_DIRS, CALC_FUNCS, calcFormula, canAddCol, canAddRow, cellOrder, colsOf, deleteCols, deleteRows, expandRect, hasMerged,
+  CALC_DIRS, CALC_FUNCS, addTotalRow, addressOf, calcFormula, commitCellText, formulaSuggestions, canAddCol, canAddRow, cellOrder, colsOf, deleteCols, deleteRows, expandRect, hasMerged,
   insertCol, insertRow, mergeCells, ownerAt, owners, parseCalc, rectOf, resizeColumn, rowsOf, sanitizeShade, setBorders,
   splitCells, updateCells, type BorderPreset, type Rect, type TableData,
 } from "./model";
 import "@/styles/doc.css";
+import "@/styles/editor.css";
 import "@/styles/editor-table.css";
 
 export interface TableHost { undo(): void; redo(): void; focusPrev(): void; focusNext(): void; newBlockAfter(): void; deleteBlock(): void }
@@ -33,7 +34,8 @@ type CaretAt = "start" | "end" | "all" | { x: number; y: number };
 type Pop =
   | { kind: "structure" | "shade" | "border" }
   | { kind: "menu"; anchor: Anchor }
-  | { kind: "calc"; anchor: Anchor; r: number; c: number };
+  | { kind: "calc"; anchor: Anchor; r: number; c: number }
+  | { kind: "format"; anchor: Anchor };
 
 const CURRENCIES = ["KRW", "USD", "EUR", "JPY", "CNY", "GBP", "CAD", "AUD", "CHF", "HKD", "SGD", "TWD", "INR", "VND", "THB"];
 
@@ -71,6 +73,19 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
   const [focused, setFocused] = useState(false);
   const [pop, setPop] = useState<Pop | null>(null);
 
+  /**
+   * A formula being written in a cell (typed "=" first, or a calculated cell opened with a double
+   * click, Enter or F2): plain text in an input until Enter, Tab, a move or a click outside commits it.
+   * Meanwhile clicks on other cells insert their addresses, and faint column letters and row numbers
+   * show around the table.
+   */
+  const [draft, setDraftState] = useState<{ r: number; c: number; text: string } | null>(null);
+  const draftRef = useRef(draft);
+  const setDraft = (d: typeof draft) => { draftRef.current = d; setDraftState(d); };
+  const draftInput = useRef<HTMLInputElement>(null);
+  const draftCaret = useRef<number | null>(null);
+  const picking = useRef<{ start: number; end: number; from: [number, number] } | null>(null);
+
   /** Where a cell's editor puts the caret when it mounts (it does that itself, before the next key). */
   const [mountAt, setMountAt] = useState<"start" | "end" | "all" | null>(null);
   const cur = activeRaw ? ownerAt(value, Math.min(activeRaw.r, rows - 1), Math.min(activeRaw.c, cols - 1), map) : null;
@@ -90,6 +105,14 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
     setActive(pos);
     setMountAt(typeof at === "string" ? at : "end");
     caret.current = at;
+    // Text that starts with "=" (a formula that didn't read) opens as a formula to fix.
+    const raw = o && !o.cell.formula ? inlineText(o.cell.text) : "";
+    if (raw.trimStart().startsWith("=")) {
+      caret.current = null;
+      draftCaret.current = raw.length;
+      draftRef.current = { ...pos, text: raw };
+      setDraftState(draftRef.current);
+    }
   }, []);
 
   // Place the caret once the cell's editor is there (next frame: a dev remount may replace it first).
@@ -121,10 +144,122 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
 
   /** Back to where the user was (after a toolbar or menu action). */
   const refocus = () => requestAnimationFrame(() => {
+    // An action that opened a popover (계산…, 숫자 형식) keeps the focus there.
+    if (root.current?.querySelector(".ed-calc-popover, .ed-format-popover")) return;
     const view = editor.current?.view();
     if (view) view.focus();
     else if (cur) cellEl(cur.r, cur.c)?.focus({ preventScroll: true });
   });
+
+  function startDraft(r: number, c: number, text: string) {
+    setPop(null);
+    setRange(null);
+    setActive({ r, c });
+    caret.current = null;
+    draftCaret.current = text.length;
+    setDraftPos(text.length);
+    setSuggestIndex(0);
+    setSuggestOff(null);
+    setDraft({ r, c, text });
+  }
+
+  /** Writes the formula (or text) into its cell; `then` moves on from there. */
+  function commitDraft(then?: () => void) {
+    const d = draftRef.current;
+    if (!d) return;
+    setDraft(null);
+    picking.current = null;
+    change(commitCellText(latest.current.value, d.r, d.c, d.text, parseFormula));
+    if (then) then();
+    else { setActive({ r: d.r, c: d.c }); setMountAt("end"); caret.current = "end"; }
+  }
+
+  function cancelDraft() {
+    const d = draftRef.current;
+    if (!d) return;
+    setDraft(null);
+    picking.current = null;
+    setActive({ r: d.r, c: d.c });
+    setMountAt("end");
+    caret.current = "end";
+  }
+
+  /** Clicks on cells while writing a formula: their address goes in at the caret (a drag: a range). */
+  function pickRef(p: [number, number], extend: boolean) {
+    const d = draftRef.current, input = draftInput.current;
+    if (!d || !input) return;
+    if (!extend || !picking.current) {
+      picking.current = { start: input.selectionStart ?? d.text.length, end: input.selectionEnd ?? d.text.length, from: p };
+    }
+    const { start, end, from } = picking.current;
+    const name = addressOf(latest.current.value, from, p, cellName);
+    const text = d.text.slice(0, start) + name + d.text.slice(end);
+    picking.current = { start, end: start + name.length, from };
+    draftCaret.current = start + name.length;
+    setDraftPos(start + name.length);
+    setDraft({ ...d, text });
+  }
+
+  // Autocomplete and the live result while a formula is typed.
+  const [draftPos, setDraftPos] = useState(0);
+  const [suggestIndex, setSuggestIndex] = useState(0);
+  const [suggestOff, setSuggestOff] = useState<string | null>(null);
+  const suggest = draft && suggestOff !== draft.text ? formulaSuggestions(draft.text, draftPos) : null;
+  const shownIndex = suggest ? Math.min(suggestIndex, suggest.items.length - 1) : 0;
+  let resultPreview: { ok: boolean; text: string } | null = null;
+  if (draft) {
+    const src = draft.text.trim();
+    if (src.startsWith("=") && src.length > 1) {
+      if (!parseFormula(src)) resultPreview = { ok: false, text: t.formulaErrors.parse };
+      else {
+        const trial = updateCells(value, { r1: draft.r, c1: draft.c, r2: draft.r, c2: draft.c }, (x) => { x.formula = src; x.text = []; });
+        const v = evaluateTable({ id: "", type: "table", ...trial }).get(`${draft.r},${draft.c}`) ?? null;
+        resultPreview = isError(v)
+          ? { ok: false, text: t.formulaErrors[v.error as keyof typeof t.formulaErrors] ?? v.error }
+          : { ok: true, text: formatValue(v, value.cells[draft.r]?.[draft.c] ?? {}, locale) };
+      }
+    }
+  }
+
+  function pickSuggestion(insert: string) {
+    const d = draftRef.current;
+    if (!d || !suggest) return;
+    const text = d.text.slice(0, suggest.start) + insert + d.text.slice(draftPos);
+    const pos = suggest.start + insert.length;
+    draftCaret.current = pos;
+    setDraftPos(pos);
+    setSuggestIndex(0);
+    setDraft({ ...d, text });
+  }
+
+  useLayoutEffect(() => {
+    const input = draftInput.current;
+    if (draftCaret.current === null || !input) return;
+    if (document.activeElement !== input) input.focus({ preventScroll: true });
+    input.setSelectionRange(draftCaret.current, draftCaret.current);
+    draftCaret.current = null;
+  });
+
+  function draftKeys(e: React.KeyboardEvent<HTMLInputElement>) {
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.nativeEvent.isComposing) return;
+    const done = () => { e.preventDefault(); e.stopPropagation(); };
+    if (suggest && !mod) {
+      if (e.key === "ArrowDown") { done(); setSuggestIndex((shownIndex + 1) % suggest.items.length); return; }
+      if (e.key === "ArrowUp") { done(); setSuggestIndex((shownIndex - 1 + suggest.items.length) % suggest.items.length); return; }
+      if (e.key === "Enter" || e.key === "Tab") { done(); pickSuggestion(suggest.items[shownIndex].insert); return; }
+      if (e.key === "Escape") { done(); setSuggestOff(draftRef.current?.text ?? null); return; }
+    }
+    if (e.key === "Escape") { done(); cancelDraft(); return; }
+    if (e.key === "Enter" && mod) { done(); commitDraft(() => host.newBlockAfter()); return; }
+    if (e.key === "Enter") { done(); commitDraft(); return; }
+    if (e.key === "Tab") { done(); commitDraft(() => { if (!step(e.shiftKey ? -1 : 1)) enter(cur!.r, cur!.c, "end"); }); return; }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      done();
+      const dir = e.key === "ArrowUp" ? -1 : 1;
+      commitDraft(() => { if (!vertical(dir, dir < 0 ? "end" : "start")) { if (dir < 0) host.focusPrev(); else host.focusNext(); } });
+    }
+  }
 
   useImperativeHandle(handleRef, () => ({
     focus: (at = "start") => {
@@ -194,7 +329,7 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
 
   const dragFrom = useRef<[number, number] | null>(null);
   useEffect(() => {
-    const up = () => { dragFrom.current = null; };
+    const up = () => { dragFrom.current = null; picking.current = null; };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
   }, []);
@@ -212,6 +347,14 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
 
   function cellDown(e: React.MouseEvent, r: number, c: number, cell: TableCell) {
     if (e.button !== 0) return;
+    const d = draftRef.current;
+    if (d) {
+      if (d.r === r && d.c === c) return; // the formula's own input
+      e.preventDefault();
+      dragFrom.current = [r, c];
+      pickRef([r, c], e.shiftKey);
+      return;
+    }
     if ((e.target as Element).closest(".ed-cell-menu-button")) return;
     if (e.shiftKey && cur) {
       e.preventDefault();
@@ -237,6 +380,7 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
   function cellEnter(r: number, c: number) {
     const from = dragFrom.current;
     if (!from || (from[0] === r && from[1] === c)) return;
+    if (draftRef.current) { if (picking.current) pickRef([r, c], true); return; }
     setRange(rectOf(from, [r, c]));
     window.getSelection()?.collapseToEnd?.();
   }
@@ -269,7 +413,7 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
   };
 
   useEffect(() => {
-    if (!pop || pop.kind === "menu" || pop.kind === "calc") return;
+    if (!pop || pop.kind === "menu" || pop.kind === "calc" || pop.kind === "format") return;
     const away = (e: PointerEvent) => { if (!(e.target as Element).closest?.(".ed-table-pop, .ed-table-popbutton")) setPop(null); };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
@@ -335,6 +479,38 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
     el.addEventListener("pointercancel", up);
   }
 
+  // ---- address hints (only while a formula is being written) ---------------------------------------------
+
+  const [hints, setHints] = useState<{
+    cols: { c: number; left: number; width: number }[]; rows: { r: number; top: number; height: number }[];
+    top: number; left: number; cell: { left: number; bottom: number };
+  } | null>(null);
+  useLayoutEffect(() => {
+    const table = tableEl.current, base = root.current?.getBoundingClientRect();
+    if (!draft || !table || !base) { setHints((h) => (h ? null : h)); return; }
+    const tb = table.getBoundingClientRect();
+    const colBox = new Map<number, { left: number; width: number }>();
+    table.querySelectorAll<HTMLElement>("[data-rc]").forEach((el) => {
+      const [r, c] = el.dataset.rc!.split(",").map(Number);
+      const cell = value.cells[r]?.[c];
+      if (!cell || (cell.colSpan ?? 1) !== 1 || colBox.has(c)) return;
+      const b = el.getBoundingClientRect();
+      colBox.set(c, { left: b.left - base.left, width: b.width });
+    });
+    const colsOut = Array.from({ length: cols }, (_, c) => {
+      const box = colBox.get(c) ?? { left: tb.left - base.left + (tb.width / cols) * c, width: tb.width / cols };
+      return { c, ...box };
+    });
+    const rowsOut = Array.from(table.rows).map((tr, r) => {
+      const b = tr.getBoundingClientRect();
+      return { r, top: b.top - base.top, height: b.height };
+    });
+    const own = cellEl(draft.r, draft.c)?.getBoundingClientRect();
+    const cell = own ? { left: own.left - base.left, bottom: own.bottom - base.top } : { left: 0, bottom: tb.bottom - base.top };
+    const next = { cols: colsOut, rows: rowsOut, top: tb.top - base.top, left: tb.left - base.left, cell };
+    setHints((h) => (JSON.stringify(h) === JSON.stringify(next) ? h : next));
+  }, [draft, value, cols, preview]);
+
   // ---- actions --------------------------------------------------------------------------------------------------
 
   const target = sel ?? { r1: 0, c1: 0, r2: 0, c2: 0 };
@@ -347,7 +523,7 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
   const anchorCell = cur ?? { r: target.r1, c: target.c1 };
 
   type Action = "rowAbove" | "rowBelow" | "colLeft" | "colRight" | "deleteRow" | "deleteCol" | "merge" | "split"
-    | "headerRow" | "headerCol" | "striped" | "compact" | "calc" | "deleteTable";
+    | "headerRow" | "headerCol" | "striped" | "compact" | "calc" | "format" | "addTotal" | "deleteTable";
   function run(action: Action) {
     switch (action) {
       case "rowAbove": act(insertRow(value, target.r1), { r: anchorCell.r + 1, c: anchorCell.c }); return;
@@ -363,6 +539,8 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
       case "striped": act(withStyle(value, { striped: value.style?.striped ? undefined : true })); return;
       case "compact": act(withStyle(value, { compact: value.style?.compact ? undefined : true })); return;
       case "calc": setPop(null); openCalc(anchorCell.r, anchorCell.c); return;
+      case "format": { const el = cellEl(anchorCell.r, anchorCell.c); setPop(el ? { kind: "format", anchor: anchorAt(el) } : null); return; }
+      case "addTotal": act(addTotalRow(value, t.totalLabel, (x) => !!x.formula || readNumber(inlineText(x.text)) !== null), { r: rows, c: 0 }); return;
       case "deleteTable": setPop(null); host.deleteBlock(); return;
     }
   }
@@ -393,6 +571,8 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
     { key: "headerCol" as Action, label: t.headerCol, icon: faTableColumns, checked: !!value.headerCols },
     "separator",
     { key: "calc" as Action, label: t.calcMenu },
+    { key: "format" as Action, label: t.numberFormat },
+    { key: "addTotal" as Action, label: t.addTotal, disabled: !can.row },
     "separator",
     { key: "deleteTable" as Action, label: t.deleteTable, icon: faTrash, danger: true },
   ];
@@ -418,13 +598,35 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
         const isActive = !!cur && cur.r === r && cur.c === c;
         let content: React.ReactNode;
         let numeric = false, error = false;
-        if (cell.formula) {
+        const drafting = !!draft && draft.r === r && draft.c === c;
+        const rawText = cell.formula ? "" : inlineText(cell.text);
+        const bad = !drafting && rawText.trimStart().startsWith("=");
+        if (drafting) {
+          content = (
+            <input ref={draftInput} className="ed-formula-input" value={draft.text} autoFocus spellCheck={false} autoComplete="off"
+              aria-label={t.formula} maxLength={MAX_FORMULA_LENGTH}
+              onChange={(e) => {
+                picking.current = null;
+                setSuggestIndex(0);
+                setDraftPos(e.target.selectionStart ?? e.target.value.length);
+                setDraft({ ...draft, text: e.target.value });
+              }}
+              onSelect={(e) => setDraftPos(e.currentTarget.selectionStart ?? 0)}
+              onKeyDown={draftKeys}
+              onBlur={() => { if (draftRef.current) commitDraft(() => {}); }} />
+          );
+        } else if (cell.formula) {
           const v = results.get(`${r},${c}`) ?? null;
           error = isError(v);
           numeric = typeof v === "number";
           content = <>{formatValue(v, cell, locale)}<span className="ed-calc-mark" title={t.calculated} aria-hidden>∑</span></>;
         } else if (isActive) {
-          content = <InlineEditor key={`${r},${c}`} value={cell.text} onChange={(text) => setText(r, c, text)} onKeyDown={cellKeys}
+          content = <InlineEditor key={`${r},${c}`} value={cell.text} onKeyDown={cellKeys}
+            onChange={(text) => {
+              const typed = inlineText(text);
+              if (typed.trimStart().startsWith("=")) startDraft(r, c, typed.replace(/\n/g, " "));
+              else setText(r, c, text);
+            }}
             refNumber={refNumber} className="ed-cell-text" handleRef={editor} label={t.table} autoFocus={mountAt ?? undefined} />;
         } else {
           const n = cell.format ? readNumber(inlineText(cell.text)) : null;
@@ -434,23 +636,25 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
         const st = cellStyle(cell);
         if (numeric && !cell.align) st.textAlign = "right";
         const cls = ["ed-cell", numeric ? "num" : "", error ? "doc-formula-error" : "", inSel(r, c) ? "ed-sel" : "", isActive ? "ed-active" : "",
-          cell.formula ? "ed-calc" : ""].filter(Boolean).join(" ");
+          cell.formula && !drafting ? "ed-calc" : "", drafting ? "ed-formula-editing" : "", bad ? "ed-formula-bad" : ""].filter(Boolean).join(" ");
         return (
           <Tag key={c} className={cls} style={Object.keys(st).length ? st : undefined} data-rc={`${r},${c}`}
             rowSpan={cell.rowSpan && cell.rowSpan > 1 ? cell.rowSpan : undefined}
             colSpan={cell.colSpan && cell.colSpan > 1 ? cell.colSpan : undefined}
-            tabIndex={cell.formula ? -1 : undefined}
+            tabIndex={cell.formula && !drafting ? -1 : undefined}
             onMouseDown={(e) => cellDown(e, r, c, cell)} onMouseEnter={() => cellEnter(r, c)} onContextMenu={(e) => cellMenu(e, r, c)}
-            onKeyDown={cell.formula ? (e) => {
+            onDoubleClick={cell.formula && !drafting ? () => startDraft(r, c, cell.formula!) : undefined}
+            onKeyDown={cell.formula && !drafting ? (e) => {
               if (e.target !== e.currentTarget) return;
-              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCalc(r, c); return; }
+              if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startDraft(r, c, cell.formula!); return; }
+              if (e.key === " ") { e.preventDefault(); openCalc(r, c); return; }
               const mod = e.ctrlKey || e.metaKey;
               if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); if (e.shiftKey) host.redo(); else host.undo(); return; }
               if (mod && (e.key === "y" || e.key === "Y")) { e.preventDefault(); host.redo(); return; }
               if (cellKeys(e.nativeEvent, null)) e.preventDefault();
             } : undefined}>
             {content}
-            {isActive && !pop && (
+            {isActive && !pop && !drafting && (
               <button type="button" className="ed-cell-menu-button" aria-label={t.cellMenu} title={t.cellMenu} tabIndex={-1}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => { setPop({ kind: "menu", anchor: anchorAt(e.currentTarget) }); }}>
@@ -476,10 +680,9 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
       <Icon icon={icon} />
     </button>
   );
-  const calcCell = pop?.kind === "calc" ? value.cells[pop.r]?.[pop.c] : null;
 
   return (
-    <div ref={root} className={`ed-table-editor${focused ? " focused" : ""}`} onFocus={onFocus} onBlur={onBlur}
+    <div ref={root} className={`ed-table-editor${focused ? " focused" : ""}${draft ? " ed-formula-mode" : ""}`} onFocus={onFocus} onBlur={onBlur}
       onKeyDown={(e) => { if (pop && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPop(null); refocus(); } }}>
       {focused && (
         <div className="ed-table-tools" role="toolbar" aria-label={t.tools} onMouseDown={(e) => {
@@ -540,7 +743,20 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
         </table>
       </div>
 
-      {focused && edges.map((e, k) => (
+      {draft && hints && (
+        <div className="ed-formula-hints" aria-hidden>
+          {hints.cols.map((h) => (
+            <span key={`c${h.c}`} className="ed-formula-hint col" data-col-hint={colName(h.c)}
+              style={{ left: h.left, width: h.width, top: hints.top - 18 }}>{colName(h.c)}</span>
+          ))}
+          {hints.rows.map((h) => (
+            <span key={`r${h.r}`} className="ed-formula-hint row" data-row-hint={h.r + 1}
+              style={{ top: h.top, height: h.height, left: hints.left - 26 }}>{h.r + 1}</span>
+          ))}
+        </div>
+      )}
+
+      {focused && !draft && edges.map((e, k) => (
         <span key={k} className="ed-col-resize" title={t.resizeColumn} aria-hidden
           style={{ left: e.x, top: e.top, height: e.height }} onPointerDown={(ev) => startResize(ev, e.i)} />
       ))}
@@ -549,15 +765,50 @@ export function TableEditor({ value, onChange, refNumber, host, handleRef }: {
         <SpecMenu spec={menuSpec} onRun={run} anchor={pop.anchor} label={t.cellMenu}
           onClose={() => { setPop(null); refocus(); }} />
       )}
-      {pop?.kind === "calc" && calcCell && (
-        <CalcPopover anchor={pop.anchor} cell={calcCell}
-          onFormula={(formula) => change(updateCells(latest.current.value, { r1: pop.r, c1: pop.c, r2: pop.r, c2: pop.c }, (x) => {
-            if (formula) { x.formula = formula.slice(0, MAX_FORMULA_LENGTH); x.text = []; } else { delete x.formula; x.text = []; }
-          }))}
-          onFormat={(f) => change(updateCells(latest.current.value, { r1: pop.r, c1: pop.c, r2: pop.r, c2: pop.c }, (x) => {
-            if (f) x.format = f; else delete x.format;
-          }))}
+      {pop?.kind === "calc" && (
+        <QuickCalc anchor={pop.anchor} table={value} r={pop.r} c={pop.c}
+          onPick={(formula) => {
+            change(updateCells(latest.current.value, { r1: pop.r, c1: pop.c, r2: pop.r, c2: pop.c }, (x) => { x.formula = formula; x.text = []; }));
+            setPop(null);
+            enter(pop.r, pop.c, "end");
+          }}
+          onCustom={() => startDraft(pop.r, pop.c, value.cells[pop.r]?.[pop.c]?.formula ?? "=")}
+          onClear={() => {
+            change(updateCells(latest.current.value, { r1: pop.r, c1: pop.c, r2: pop.r, c2: pop.c }, (x) => { delete x.formula; x.text = []; }));
+            setPop(null);
+            enter(pop.r, pop.c, "end");
+          }}
           onClose={() => { setPop(null); enter(pop.r, pop.c, "end"); }} />
+      )}
+      {pop?.kind === "format" && (
+        <FormatPopover anchor={pop.anchor} format={cur?.cell.format}
+          onFormat={(f) => change(updateCells(latest.current.value, target, (x) => { if (f) x.format = f; else delete x.format; }))}
+          onClose={() => { setPop(null); refocus(); }} />
+      )}
+
+      {draft && hints && (suggest || resultPreview) && (
+        <div className="ed-formula-assist" style={{ left: hints.cell.left, top: hints.cell.bottom + 4 }}>
+          {suggest && (
+            <ul className="ed-formula-suggest" role="listbox" aria-label={t.formula}>
+              {suggest.items.map((x, i) => (
+                <li key={x.insert} role="option" aria-selected={i === shownIndex} data-insert={x.insert}
+                  className={i === shownIndex ? "active" : undefined}
+                  onMouseDown={(e) => { e.preventDefault(); pickSuggestion(x.insert); }} onPointerEnter={() => setSuggestIndex(i)}>
+                  <code>{x.name}</code>
+                  <span>{x.kind === "func" ? t.funcDesc[x.name as keyof typeof t.funcDesc] : t.dirDesc[x.name as keyof typeof t.dirDesc]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {resultPreview && <div className={`ed-formula-preview${resultPreview.ok ? "" : " error"}`}>{resultPreview.text}</div>}
+        </div>
+      )}
+
+      {focused && !draft && (
+        <button type="button" className="ed-add-total" onMouseDown={(e) => e.preventDefault()} onClick={() => run("addTotal")}
+          disabled={!can.row}>
+          <span aria-hidden>+ </span>{t.addTotal}
+        </button>
       )}
       {/* For screen readers: the selected range, in words that need no addresses. */}
       <span className="sr-only" aria-live="polite">{many && sel ? fmt(t.sizeLabel, { rows: sel.r2 - sel.r1 + 1, cols: sel.c2 - sel.c1 + 1 }) : ""}</span>
@@ -654,98 +905,125 @@ function Swatches({ label, current, kind, noneLabel, onPick }: {
   );
 }
 
-/** 계산…: a function over the cells in one direction, or a typed formula, plus the number format. */
-function CalcPopover({ anchor, cell, onFormula, onFormat, onClose }: {
+/** The calculations that fit a cell (over the cells above, to the left…), each with what it would give. */
+function QuickCalc({ anchor, table, r, c, onPick, onCustom, onClear, onClose }: {
   anchor: Anchor;
-  cell: TableCell;
-  onFormula: (formula: string | null) => void;
-  onFormat: (format: NumberFormat | null) => void;
+  table: TableData;
+  r: number;
+  c: number;
+  onPick: (formula: string) => void;
+  onCustom: () => void;
+  onClear: () => void;
   onClose: () => void;
 }) {
   const { m, fmt, locale } = useI18n();
   const t = m.editorTable;
   const root = useRef<HTMLDivElement>(null);
-  const current = parseCalc(cell.formula);
-  const [custom, setCustom] = useState(cell.formula ?? "=");
-  const customOk = !!parseFormula(custom);
-  const f = cell.format;
+  const cell = table.cells[r]?.[c];
+  const current = parseCalc(cell?.formula);
+  const rows = rowsOf(table), cols = colsOf(table);
+  const hr = table.headerRows ?? 0, hc = table.headerCols ?? 0;
+  const has: Record<(typeof CALC_DIRS)[number], boolean> = {
+    ABOVE: r - 1 >= hr, LEFT: c - 1 >= hc,
+    BELOW: r + (cell?.rowSpan ?? 1) < rows, RIGHT: c + (cell?.colSpan ?? 1) < cols,
+  };
+  const items = CALC_DIRS.filter((d) => has[d]).flatMap((dir) => CALC_FUNCS.map((fn) => {
+    const formula = calcFormula(fn, dir);
+    const trial = updateCells(table, { r1: r, c1: c, r2: r, c2: c }, (x) => { x.formula = formula; x.text = []; });
+    const v = evaluateTable({ id: "", type: "table", ...trial }).get(`${r},${c}`) ?? null;
+    return { fn, dir, formula, label: fmt(t.calcLabel, { dir: t.dirCells[dir], fn: t.funcs[fn] }), value: formatValue(v, cell ?? {}, locale) };
+  }));
 
+  useEffect(() => {
+    const away = (e: PointerEvent) => {
+      const target = e.target as Element;
+      if (root.current && !root.current.contains(target)) onClose();
+    };
+    document.addEventListener("pointerdown", away, true);
+    root.current?.querySelector<HTMLElement>("button[aria-checked=true], button")?.focus();
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [onClose]);
+
+  const move = (e: React.KeyboardEvent, dir: 1 | -1) => {
+    const list = Array.from(root.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    e.preventDefault();
+    list[(i + dir + list.length) % list.length]?.focus();
+  };
+
+  return (
+    <div ref={root} className="ed-popover ed-keep-focus ed-calc-popover" role="menu" aria-label={t.calc}
+      style={{ left: anchor.left, top: anchor.top }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
+        else if (e.key === "ArrowDown") move(e, 1);
+        else if (e.key === "ArrowUp") move(e, -1);
+      }}>
+      <div className="ed-calc-list">
+        {items.map((x) => {
+          const on = current?.fn === x.fn && current.dir === x.dir;
+          return (
+            <button key={x.formula} type="button" role="menuitemradio" aria-checked={on} data-calc={`${x.fn}:${x.dir}`}
+              className={`ed-calc-option${on ? " on" : ""}`} onClick={() => onPick(x.formula)}>
+              <span className="ed-calc-label">{x.label}</span>
+              <span className="ed-calc-sep" aria-hidden> — </span>
+              <span className="ed-calc-value">{x.value}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="ed-calc-foot">
+        <button type="button" role="menuitem" data-calc="custom" className="ed-calc-option" onClick={onCustom}>{t.customFormula}</button>
+        {cell?.formula && <button type="button" role="menuitem" data-calc="clear" className="ed-calc-option danger" onClick={onClear}>{t.clearCalc}</button>}
+      </div>
+    </div>
+  );
+}
+
+/** 숫자 형식 for the selected cells: kind, decimals, currency, thousands separator. */
+function FormatPopover({ anchor, format, onFormat, onClose }: {
+  anchor: Anchor;
+  format: NumberFormat | undefined;
+  onFormat: (format: NumberFormat | null) => void;
+  onClose: () => void;
+}) {
+  const { m, locale } = useI18n();
+  const t = m.editorTable;
+  const root = useRef<HTMLDivElement>(null);
+  const f = format;
   useEffect(() => {
     const away = (e: PointerEvent) => {
       const target = e.target as Element;
       if (root.current && !root.current.contains(target) && !target.closest?.(".select-list")) onClose();
     };
     document.addEventListener("pointerdown", away, true);
-    root.current?.querySelector<HTMLElement>("button[aria-pressed=true], .ed-calc-grid button")?.focus();
+    root.current?.querySelector<HTMLElement>(".select-trigger")?.focus();
     return () => document.removeEventListener("pointerdown", away, true);
   }, [onClose]);
-
   return (
-    <div ref={root} className="ed-popover ed-keep-focus ed-calc-popover" role="dialog" aria-label={t.calc}
+    <div ref={root} className="ed-popover ed-keep-focus ed-format-popover" role="dialog" aria-label={t.numberFormat}
       style={{ left: anchor.left, top: anchor.top }}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
-      <table className="ed-calc-grid">
-        <thead>
-          <tr><th />{CALC_FUNCS.map((fn) => <th key={fn} scope="col">{t.funcs[fn]}</th>)}</tr>
-        </thead>
-        <tbody>
-          {CALC_DIRS.map((dir) => (
-            <tr key={dir}>
-              <th scope="row">{t.dirs[dir]}</th>
-              {CALC_FUNCS.map((fn) => {
-                const on = current?.fn === fn && current.dir === dir;
-                const label = fmt(t.calcItem, { dir: t.dirs[dir], fn: t.funcs[fn] });
-                return (
-                  <td key={fn}>
-                    <button type="button" className={`ed-calc-item${on ? " on" : ""}`} aria-pressed={on} aria-label={label} title={label}
-                      data-calc={`${fn}:${dir}`} onClick={() => { onFormula(calcFormula(fn, dir)); setCustom(calcFormula(fn, dir)); }}>
-                      {on ? "✓" : "·"}
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <SubForm className="ed-calc-custom" onSubmit={() => { if (customOk) onFormula(custom.trim()); }}>
-        <label>
-          <span>{t.custom}</span>
-          <input value={custom} onChange={(e) => setCustom(e.target.value)} className={customOk || custom === "=" ? undefined : "invalid"}
-            spellCheck={false} autoComplete="off" maxLength={MAX_FORMULA_LENGTH} aria-label={t.custom} />
-        </label>
-        <button type="button" data-submit className="secondary" disabled={!customOk}>{t.apply}</button>
-      </SubForm>
-
-      <div className="ed-calc-format">
-        <Select<"general" | NumberFormat["kind"]> label={t.numberFormat} value={f?.kind ?? "general"}
-          onChange={(k) => onFormat(k === "general" ? null : {
-            ...f, kind: k, ...(k === "currency" && !f?.currency ? { currency: locale === "ko" ? "KRW" : locale === "ja" ? "JPY" : "USD" } : {}),
-          })}
-          options={(["general", "number", "percent", "currency"] as const).map((k) => ({ value: k, label: t.kinds[k] }))} />
-        {f && (
-          <>
-            <Select<string> label={t.decimals} value={f.decimals === undefined ? "auto" : String(f.decimals)}
-              onChange={(d) => { const next = { ...f }; if (d === "auto") delete next.decimals; else next.decimals = Number(d); onFormat(next); }}
-              options={[{ value: "auto", label: `${t.decimals}: ${t.auto}` }, ...[0, 1, 2, 3, 4, 5, 6].map((d) => ({ value: String(d), label: `${t.decimals}: ${d}` }))]} />
-            {f.kind === "currency" && (
-              <Select<string> label={t.currency} value={f.currency ?? "USD"} onChange={(c) => onFormat({ ...f, currency: c })}
-                options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
-            )}
-            <label className="check">
-              <input type="checkbox" checked={f.grouping !== false}
-                onChange={(e) => { const next = { ...f }; if (e.target.checked) delete next.grouping; else next.grouping = false; onFormat(next); }} />
-              {t.grouping}
-            </label>
-          </>
-        )}
-      </div>
-
-      {cell.formula && (
-        <div className="ed-popover-actions">
-          <button type="button" className="link-button danger" onClick={() => { onFormula(null); onClose(); }}>{t.removeCalc}</button>
-        </div>
+      onKeyDown={(e) => { if (e.key === "Escape" && !(e.target as Element).closest(".select-list")) { e.preventDefault(); e.stopPropagation(); onClose(); } }}>
+      <Select<"general" | NumberFormat["kind"]> label={t.numberFormat} value={f?.kind ?? "general"}
+        onChange={(k) => onFormat(k === "general" ? null : {
+          ...f, kind: k, ...(k === "currency" && !f?.currency ? { currency: locale === "ko" ? "KRW" : locale === "ja" ? "JPY" : "USD" } : {}),
+        })}
+        options={(["general", "number", "percent", "currency"] as const).map((k) => ({ value: k, label: t.kinds[k] }))} />
+      {f && (
+        <>
+          <Select<string> label={t.decimals} value={f.decimals === undefined ? "auto" : String(f.decimals)}
+            onChange={(d) => { const next = { ...f }; if (d === "auto") delete next.decimals; else next.decimals = Number(d); onFormat(next); }}
+            options={[{ value: "auto", label: `${t.decimals}: ${t.auto}` }, ...[0, 1, 2, 3, 4, 5, 6].map((d) => ({ value: String(d), label: `${t.decimals}: ${d}` }))]} />
+          {f.kind === "currency" && (
+            <Select<string> label={t.currency} value={f.currency ?? "USD"} onChange={(c) => onFormat({ ...f, currency: c })}
+              options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
+          )}
+          <label className="check">
+            <input type="checkbox" checked={f.grouping !== false}
+              onChange={(e) => { const next = { ...f }; if (e.target.checked) delete next.grouping; else next.grouping = false; onFormat(next); }} />
+            {t.grouping}
+          </label>
+        </>
       )}
     </div>
   );

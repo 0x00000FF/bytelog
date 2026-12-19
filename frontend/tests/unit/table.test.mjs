@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import {
   newTable, sanitizeTable, isValidGrid, insertRow, insertCol, deleteRows, deleteCols, mergeCells, splitCells,
   expandRect, setBorders, shiftFormula, clearCells, resizeColumn, owners, hasMerged,
-  calcFormula, parseCalc, cellOrder, CALC_FUNCS, CALC_DIRS,
+  calcFormula, parseCalc, cellOrder, CALC_FUNCS, CALC_DIRS, commitCellText, addressOf, formulaSuggestions, addTotalRow,
 } from "../../src/components/editor/table/model.ts";
-import { evaluateTable } from "../../src/lib/doc/formula.ts";
+import { evaluateTable, parseFormula, cellName, readNumber } from "../../src/lib/doc/formula.ts";
 
 const txt = (s) => (s ? [{ t: s }] : []);
 const grid = (rows) => ({ cells: rows.map((r) => r.map((v) => (v === null ? null : typeof v === "object" ? v : { text: txt(String(v)) }))) });
@@ -181,4 +181,54 @@ test("a total above stays right when rows are added or removed", () => {
 test("cell order skips covered slots", () => {
   const t = mergeCells(grid([["a", "b", "c"], ["d", "e", "f"]]), { r1: 0, c1: 0, r2: 1, c2: 1 });
   assert.deepEqual(cellOrder(t), [[0, 0], [0, 2], [1, 2]]);
+});
+
+test("typed text: a readable =… becomes the formula, anything else stays text", () => {
+  let t = commitCellText(newTable(2, 2), 1, 1, "=SUM(ABOVE)", parseFormula);
+  assert.equal(t.cells[1][1].formula, "=SUM(ABOVE)");
+  assert.equal(t.cells[1][1].text.length, 0);
+  t = commitCellText(t, 1, 1, "=SUM(", parseFormula);
+  assert.equal(t.cells[1][1].formula, undefined);
+  assert.equal(t.cells[1][1].text[0].t, "=SUM(");
+  t = commitCellText(t, 1, 1, "메모", parseFormula);
+  assert.deepEqual(t.cells[1][1].text, [{ t: "메모" }]);
+  t = commitCellText(t, 1, 1, "  ", parseFormula);
+  assert.deepEqual(t.cells[1][1].text, []);
+  assert.equal(commitCellText(t, 1, 1, "=", parseFormula).cells[1][1].formula, undefined);
+});
+
+test("addresses of picked cells and ranges", () => {
+  const t = mergeCells(newTable(4, 3), { r1: 1, c1: 1, r2: 2, c2: 2 });
+  assert.equal(addressOf(t, [1, 0], [1, 0], cellName), "A2");
+  assert.equal(addressOf(t, [1, 0], [3, 0], cellName), "A2:A4");
+  assert.equal(addressOf(t, [2, 2], [2, 2], cellName), "B2");   // inside a merged cell: its top-left
+  assert.equal(addressOf(t, [3, 2], [0, 0], cellName), "A1:C4");
+});
+
+test("formula autocomplete follows the word at the caret", () => {
+  const names = (text, caret = text.length) => formulaSuggestions(text, caret)?.items.map((x) => x.name) ?? null;
+  assert.deepEqual(names("=su"), ["SUM"]);
+  assert.equal(formulaSuggestions("=su", 3).start, 1);
+  assert.ok(names("=").includes("SUM") && names("=").includes("ABOVE"));
+  assert.deepEqual(names("=SUM(AB").sort(), ["ABOVE", "ABS"]);
+  assert.equal(names("=SUM(ABOVE)"), null);
+  assert.equal(names("=B2"), null);
+  assert.equal(names("=12+3"), null);
+  assert.equal(names("abc"), null);
+  assert.equal(names('="su'), null);
+  assert.equal(formulaSuggestions("=SUM(", 5).items.find((x) => x.name === "SUM").insert, "SUM(");
+  assert.equal(formulaSuggestions("=SUM(", 5).items.find((x) => x.name === "ABOVE").insert, "ABOVE");
+});
+
+test("a total row sums the columns with numbers", () => {
+  const isNumber = (cell) => !!cell.formula || readNumber(cell.text.map((x) => x.t ?? "").join("")) !== null;
+  let t = grid([["item", "price", "qty"], ["a", "100", "x"], ["b", "250", "y"]]);
+  t.headerRows = 1;
+  t = addTotalRow(t, "합계", isNumber);
+  assert.equal(t.cells.length, 4);
+  assert.deepEqual(t.cells[3][0].text, [{ t: "합계" }]);
+  assert.equal(t.cells[3][1].formula, "=SUM(ABOVE)");
+  assert.equal(t.cells[3][2].formula, undefined);
+  assert.equal(evaluateTable(t).get("3,1"), 350);
+  assert.ok(isValidGrid(t));
 });

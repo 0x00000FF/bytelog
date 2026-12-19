@@ -556,18 +556,28 @@ if (run("table")) {
     await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
   }
   await page.keyboard.type("합계");
-  // the total: cell menu → 계산… → 위쪽 합계
-  await cell(4, 1).click({ button: "right" });
-  await page.locator('.ed-table-cellmenu [data-key="calc"]').click();
-  await page.locator('.ed-calc-popover button[aria-label="위쪽 합계"]').click();
-  await page.keyboard.press("Escape").catch(() => {});
-  check("위쪽 합계 adds the numbers above", (await value(4, 1)) === "35", await value(4, 1));
+  // the caret shows in a cell (no inherited caret-color: transparent)
+  await cell(1, 0).click();
+  const caret = await page.evaluate(() => getComputedStyle(document.activeElement).caretColor);
+  check("a clicked cell shows the caret", !/rgba\(0, 0, 0, 0\)|transparent/.test(caret), caret);
+  // the total, typed in the cell: "=su" → pick SUM( from the list → ABOVE) → Enter
+  await cell(4, 1).click();
+  await page.keyboard.type("=su");
+  await page.waitForSelector(".ed-formula-suggest [role=option]");
+  check("typing = opens the formula list", (await page.locator('.ed-formula-suggest [data-insert="SUM("]').count()) === 1);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("ABOVE)");
+  check("the result shows while typing", (await page.locator(".ed-formula-preview").innerText()).includes("35"));
+  await page.keyboard.press("Enter");
+  check("=SUM(ABOVE) in a cell adds the numbers above", (await value(4, 1)) === "35", await value(4, 1));
   check("a calculated cell carries the ∑ mark", (await cell(4, 1).locator(".ed-calc-mark").count()) === 1);
+  check("no address hints when no formula is being written", (await page.locator(".ed-formula-hints").count()) === 0);
   await cell(1, 1).click();
   await page.keyboard.press("End");
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
   await page.keyboard.type("15");
+  await page.keyboard.press("Tab");
   check("changing a number above recalculates at once", (await value(4, 1)) === "40", await value(4, 1));
   // a row added above the total is counted
   await cell(3, 1).click();
@@ -575,7 +585,45 @@ if (run("table")) {
   await page.locator('.ed-table-menu [data-key="rowBelow"]').click();
   await cell(4, 1).click();
   await page.keyboard.type("2");
+  await page.keyboard.press("Tab");
   check("a row added above the total is counted", (await value(5, 1)) === "42", await value(5, 1));
+  // the quick list shows what each choice would give
+  await cell(5, 1).click();
+  await page.waitForSelector(".ed-calc-popover");
+  check("the quick list reads 위 셀 합계 — 42", (await page.locator('.ed-calc-popover [data-calc="SUM:ABOVE"] .ed-calc-label').innerText()) === "위 셀 합계"
+    && (await page.locator('.ed-calc-popover [data-calc="SUM:ABOVE"] .ed-calc-value').innerText()).includes("42"));
+  await page.keyboard.press("Escape");
+  // an address by clicking a cell while writing a formula
+  await cell(3, 2).click();
+  await page.keyboard.type("=");
+  check("address hints show only while writing a formula", (await page.locator('.ed-formula-hints [data-col-hint="A"]').count()) === 1
+    && (await page.locator('.ed-formula-hints [data-row-hint="1"]').count()) === 1);
+  await cell(1, 1).click();
+  await page.keyboard.type("*2");
+  check("clicking a cell puts its address in the formula", (await page.locator(".ed-formula-input").inputValue()) === "=B2*2");
+  await page.keyboard.press("Enter");
+  check("=B2*2 shows its result", (await value(3, 2)) === "30", await value(3, 2));
+  check("the hints go when the formula is done", (await page.locator(".ed-formula-hints").count()) === 0);
+  await cell(3, 2).dblclick();
+  await page.waitForSelector(".ed-formula-input");
+  check("double-click edits the formula's source", (await page.locator(".ed-formula-input").inputValue()) === "=B2*2");
+  await page.keyboard.type("+1");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape").catch(() => {});
+  check("Esc cancels the edit", (await value(3, 2)) === "30", await value(3, 2));
+  // a formula that doesn't read stays as text, marked
+  await cell(3, 3).click();
+  await page.keyboard.type("=SUM(1");
+  await page.keyboard.press("Enter");
+  check("a bad formula is marked and kept as text", (await cell(3, 3).evaluate((el) => el.matches(".ed-formula-bad") || !!el.closest(".ed-formula-bad"))));
+  // number format, apart from the calculation
+  await cell(5, 1).click({ button: "right" });
+  await page.locator('.ed-table-cellmenu [data-key="format"]').click();
+  await page.waitForSelector(".ed-format-popover");
+  await page.locator('.ed-format-popover .select-trigger[aria-label="숫자 형식"]').click();
+  await page.locator(".ed-format-popover [role=option]", { hasText: "통화" }).click();
+  await page.keyboard.press("Escape");
+  check("a number format of its own (currency)", (await value(5, 1)).includes("₩") && (await value(5, 1)).includes("42"), await value(5, 1));
   // merge 2×2, shade it, border preset
   await cell(1, 2).click();
   await cell(2, 3).click({ modifiers: ["Shift"] });
@@ -591,22 +639,35 @@ if (run("table")) {
   await page.keyboard.press("Escape");
   const text = await page.locator(".ed-row > .ed-table").innerText();
   check("no cell addresses or formula bar on screen", !/\b[A-Z]{1,2}[0-9]{1,3}\b/.test(text) && (await page.locator(".ed-table-bar").count()) === 0, text);
+  // 합계 행 추가: a row of totals under every column with numbers
+  await cell(1, 0).click();
+  const rowsBefore = await page.locator(".ed-table-editor tbody tr, .ed-table-editor thead tr").count();
+  await page.locator(".ed-add-total").click();
+  check("합계 행 추가 appends a total row", (await page.locator(".ed-table-editor tbody tr, .ed-table-editor thead tr").count()) === rowsBefore + 1
+    && (await cell(rowsBefore, 1).locator(".ed-calc-mark").count()) === 1);
+  await page.keyboard.press("Escape").catch(() => {});
   // the caption sits above the table, with its label before the text
   await page.locator(".ed-row > .ed-table .ed-caption").click();
   await page.keyboard.type("분기별 값");
   const cap = await page.locator(".ed-row > .ed-table .ed-caption").boundingBox();
   const grid = await page.locator(".ed-row > .ed-table table").boundingBox();
   check("a table's caption is above the table", cap.y + cap.height <= grid.y + 2, { cap, grid });
+  check("the caption shows the caret", !/rgba\(0, 0, 0, 0\)|transparent/.test(await page.evaluate(() => getComputedStyle(document.activeElement).caretColor)));
   check("…labelled 표 1.", (await page.locator(".ed-row > .ed-table .ed-caption").getAttribute("data-label")) === "표 1.");
   const id = await publish();
   const table = blocks(await docOf(id)).find((b) => b.type === "table");
   const total = table?.cells[5]?.[1];
   const merged = table?.cells[1]?.[2];
-  check("table saved: header row, total as =SUM(ABOVE), merged and shaded cell, caption", table?.headerRows === 1 && total?.formula === "=SUM(ABOVE)"
-    && merged?.rowSpan === 2 && merged?.colSpan === 2 && merged?.bg === "blue" && !!merged?.borders && textOf({ text: table.caption }) === "분기별 값", table);
+  check("table saved: header row, total as =SUM(ABOVE) in currency, merged and shaded cell, caption", table?.headerRows === 1 && total?.formula === "=SUM(ABOVE)"
+    && total?.format?.kind === "currency" && merged?.rowSpan === 2 && merged?.colSpan === 2 && merged?.bg === "blue" && !!merged?.borders
+    && textOf({ text: table.caption }) === "분기별 값", table);
+  check("…the address formula and the bad one as text", table?.cells[3]?.[2]?.formula === "=B2*2" && !table?.cells[3]?.[3]?.formula
+    && textOf(table?.cells[3]?.[3] ?? {}) === "=SUM(1", [table?.cells[3]?.[2], table?.cells[3]?.[3]]);
+  check("…and the added total row", table?.cells[table.cells.length - 1]?.[1]?.formula === "=SUM(ABOVE)");
   await openEdit(id);
   await page.waitForSelector(".ed-table-editor");
-  check("the table comes back with its total", (await (await page.locator('.ed-table-editor [data-rc="5,1"]').innerText()).replace("∑", "").trim()) === "42");
+  check("the table comes back with its totals", (await (await page.locator('.ed-table-editor [data-rc="5,1"]').innerText()).includes("42"))
+    && (await (await page.locator('.ed-table-editor [data-rc="3,2"]').innerText()).replace("∑", "").trim()) === "30");
 }
 
 // ---- placeholder text (lorem ipsum) ------------------------------------------------------------------

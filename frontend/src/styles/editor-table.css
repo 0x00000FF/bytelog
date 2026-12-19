@@ -112,23 +112,50 @@
 /* ---- cell menu and 계산 ------------------------------------------------------------------------------ */
 
 .ed-table-editor .ed-menu { z-index: 45; }
-.ed-calc-popover { flex-direction: column; align-items: stretch; gap: 0.6rem; width: auto; min-width: 19rem; max-width: calc(100vw - 2rem); }
-.ed-calc-grid { border-collapse: collapse; font-size: 0.85rem; }
-.ed-calc-grid th { font-weight: 600; color: var(--muted); padding: 0.2rem 0.3rem; text-align: center; white-space: nowrap; }
-.ed-calc-grid th[scope="row"] { text-align: left; }
-.ed-calc-grid td { padding: 0.1rem; text-align: center; }
-.ed-calc-item {
-  width: 100%; min-width: 2.6rem; height: 1.9rem; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
-  color: var(--muted); cursor: pointer; outline: none; font-size: 0.9rem;
+.ed-calc-popover {
+  flex-direction: column; align-items: stretch; gap: 0.25rem; width: auto; min-width: 16rem; max-width: calc(100vw - 2rem);
+  max-height: 22rem; overflow-y: auto; padding: 0.3rem;
 }
-.ed-calc-item:hover, .ed-calc-item:focus-visible { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
-.ed-calc-item.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 700; }
-.ed-calc-custom { display: flex; align-items: flex-end; gap: 0.4rem; }
-.ed-calc-custom label { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.78rem; color: var(--muted); }
-.ed-calc-custom input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; padding: 0.35rem 0.5rem; }
-.ed-calc-format { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.ed-calc-format .select { min-width: 7.5rem; }
-.ed-calc-format .check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
+.ed-calc-list, .ed-calc-foot { display: flex; flex-direction: column; }
+.ed-calc-foot { border-top: 1px solid var(--line); padding-top: 0.25rem; }
+.ed-calc-option {
+  display: flex; align-items: baseline; gap: 0.15rem; width: 100%; padding: 0.38rem 0.6rem; border: 0; border-radius: calc(var(--radius) - 3px);
+  background: none; color: var(--text); font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer; white-space: nowrap; outline: none;
+}
+.ed-calc-option:hover, .ed-calc-option:focus-visible, .ed-calc-option:focus { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ed-calc-option.on { color: var(--accent); font-weight: 600; }
+.ed-calc-option.danger { color: var(--danger); }
+.ed-calc-sep { color: var(--muted); }
+.ed-calc-value { margin-left: auto; padding-left: 1rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+.ed-calc-option.on .ed-calc-value { color: var(--accent); }
+
+.ed-format-popover { flex-direction: column; align-items: stretch; gap: 0.45rem; width: auto; min-width: 13rem; }
+.ed-format-popover .select { display: block; }
+.ed-format-popover .check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
+
+/* Under the table while it has the focus. */
+.ed-add-total {
+  position: absolute; z-index: 3; left: 0; top: calc(100% + 2px); padding: 0.1rem 0.4rem; border: 0; border-radius: 5px;
+  background: var(--surface); color: var(--muted); font: inherit; font-family: var(--font-ui), sans-serif; font-size: 0.8rem; cursor: pointer; outline: none;
+}
+.ed-add-total:hover, .ed-add-total:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.ed-add-total:disabled { opacity: 0.4; cursor: default; }
+
+/* Autocomplete and live result under a cell while a formula is typed. */
+.ed-formula-assist { position: absolute; z-index: 44; display: flex; align-items: flex-start; gap: 0.4rem; font-family: var(--font-ui), sans-serif; }
+.ed-formula-suggest {
+  margin: 0; padding: 0.25rem; list-style: none; max-height: 15rem; overflow-y: auto; min-width: 15rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+}
+.ed-formula-suggest li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.3rem 0.5rem; border-radius: calc(var(--radius) - 3px); cursor: pointer; font-size: 0.86rem; white-space: nowrap; }
+.ed-formula-suggest li.active { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.ed-formula-suggest code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; color: var(--text); min-width: 6.5rem; }
+.ed-formula-suggest span { color: var(--muted); }
+.ed-formula-preview {
+  padding: 0.25rem 0.55rem; border-radius: 6px; font-size: 0.85rem; font-variant-numeric: tabular-nums; white-space: nowrap;
+  background: var(--surface); border: 1px solid var(--line); color: var(--text); box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+}
+.ed-formula-preview.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
 
 /* ---- size picker -------------------------------------------------------------------------------------- */
 
@@ -140,3 +167,23 @@
 }
 .ed-table-size-cell.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
 .ed-table-size-label { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* ---- writing a formula in a cell ---------------------------------------------------------------------- */
+
+/* Room for the address hints around the table while a formula is being written. */
+.ed-table-editor.ed-formula-mode { padding: 1.15rem 0 0 1.75rem; }
+.ed-formula-hints { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.ed-formula-hint {
+  position: absolute; display: flex; align-items: center; justify-content: center;
+  font: 600 0.7rem/1 var(--font-ui), sans-serif; color: color-mix(in srgb, var(--muted) 75%, transparent); font-variant-numeric: tabular-nums;
+}
+.ed-formula-hint.col { height: 14px; }
+.ed-formula-hint.row { width: 22px; justify-content: flex-end; padding-right: 4px; }
+.ed-table-editor .ed-cell.ed-formula-editing { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.ed-formula-input {
+  display: block; width: 100%; min-width: 4rem; margin: 0; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; border-radius: 0;
+  outline: none; color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88rem; line-height: 1.55;
+}
+/* A "=…" that didn't read as a formula: kept as text, marked to be fixed. */
+.ed-table-editor .ed-cell.ed-formula-bad { box-shadow: inset 0 0 0 1.5px var(--danger); color: var(--danger); }
+.ed-table-editor .ed-cell.ed-formula-bad .ed-cell-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88rem; }

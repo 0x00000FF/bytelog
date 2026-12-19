@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
+import "@/styles/editor.css";
 import "@/styles/editor-table.css";
 
 const MAX = 10;

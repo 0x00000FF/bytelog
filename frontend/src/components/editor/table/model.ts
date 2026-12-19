@@ -458,3 +458,81 @@ export function parseCalc(formula: string | undefined): { fn: CalcFunc; dir: Cal
 
 /** The cells in reading order (top-left positions), for Tab. */
 export const cellOrder = (t: TableData): [number, number][] => cellsIn(t, { r1: 0, c1: 0, r2: rowsOf(t) - 1, c2: colsOf(t) - 1 });
+
+/**
+ * A cell's typed text, committed: "=…" that reads as a formula becomes the cell's formula (its text
+ * cleared); anything else stays text (a "=…" that doesn't read stays as written, to be fixed).
+ */
+export function commitCellText(t: TableData, r: number, c: number, text: string, parse: (src: string) => unknown): TableData {
+  const src = text.replace(/\r?\n/g, " ");
+  const trimmed = src.trim();
+  return updateCells(t, { r1: r, c1: c, r2: r, c2: c }, (cell) => {
+    if (trimmed.startsWith("=") && trimmed.length > 1 && parse(trimmed)) {
+      cell.formula = trimmed.slice(0, MAX_FORMULA_LENGTH);
+      cell.text = [];
+    } else {
+      delete cell.formula;
+      cell.text = trimmed ? [{ t: src.trim() }] : [];
+    }
+  });
+}
+
+/** The address text for a picked cell or range ("B2", "B2:B5"), merged cells by their top-left. */
+export function addressOf(t: TableData, from: [number, number], to: [number, number], name: (r: number, c: number) => string): string {
+  const a = ownerAt(t, from[0], from[1]), b = ownerAt(t, to[0], to[1]);
+  const p = a ? [a.r, a.c] as const : from, q = b ? [b.r, b.c] as const : to;
+  if (p[0] === q[0] && p[1] === q[1]) return name(p[0], p[1]);
+  const r = rectOf([p[0], p[1]], [q[0], q[1]]);
+  return `${name(r.r1, r.c1)}:${name(r.r2, r.c2)}`;
+}
+
+// ---- writing formulas in a cell -----------------------------------------------------------------------------
+
+/** What the formula autocomplete offers: lib/doc/formula.ts's functions, then the directions. */
+export const FORMULA_FUNCS = [
+  "SUM", "AVERAGE", "MIN", "MAX", "COUNT", "ROUND", "IF", "COUNTA", "MEDIAN", "PRODUCT", "ROUNDUP", "ROUNDDOWN",
+  "ABS", "SQRT", "MOD", "POWER", "AND", "OR", "NOT", "CONCAT",
+] as const;
+export type FormulaFunc = (typeof FORMULA_FUNCS)[number];
+
+export interface Suggestion { kind: "func" | "dir"; name: string; insert: string }
+
+/**
+ * Autocomplete at the caret of a formula being typed: the word before the caret, where it starts,
+ * and what fits it. Nothing after a number, an address or ")", or outside a formula.
+ */
+export function formulaSuggestions(text: string, caret: number): { start: number; word: string; items: Suggestion[] } | null {
+  if (!text.trimStart().startsWith("=")) return null;
+  const before = text.slice(0, caret);
+  if (/"[^"]*$/.test(before.replace(/"[^"]*"/g, ""))) return null; // inside a string
+  const word = /[A-Za-z]+$/.exec(before)?.[0] ?? "";
+  const start = caret - word.length;
+  const prev = before.slice(0, start);
+  if (!/(^\s*=|[=(,+\-*/^&<>:%\s])$/.test(prev)) return null;
+  if (/^[A-Za-z]{1,2}$/.test(word) && /^\$?\d/.test(text.slice(caret))) return null; // an address being typed
+  const up = word.toUpperCase();
+  const items: Suggestion[] = [
+    ...FORMULA_FUNCS.filter((f) => f.startsWith(up)).map((f): Suggestion => ({ kind: "func", name: f, insert: `${f}(` })),
+    ...CALC_DIRS.filter((d) => d.startsWith(up)).map((d): Suggestion => ({ kind: "dir", name: d, insert: d })),
+  ];
+  return items.length ? { start, word, items } : null;
+}
+
+/** A total row at the bottom: =SUM(ABOVE) under every column with numbers, `label` in the first if it has none. */
+export function addTotalRow(t0: TableData, label: string, isNumber: (cell: TableCell) => boolean): TableData {
+  if (!canAddRow(t0)) return t0;
+  const rows = rowsOf(t0), cols = colsOf(t0);
+  const hr = t0.headerRows ?? 0;
+  const numeric = Array.from({ length: cols }, (_, c) => {
+    for (let r = hr; r < rows; r++) { const cell = t0.cells[r][c]; if (cell && isNumber(cell)) return true; }
+    return false;
+  });
+  const t = insertRow(t0, rows);
+  t.cells[rows] = t.cells[rows].map((cell, c) => {
+    if (!cell) return cell;
+    if (numeric[c]) return { ...cell, formula: calcFormula("SUM", "ABOVE"), text: [] };
+    if (c === 0) return { ...cell, text: [{ t: label }] };
+    return cell;
+  });
+  return t;
+}
