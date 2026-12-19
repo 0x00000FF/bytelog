@@ -267,10 +267,15 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
   Next.js Cache Components에서는 요청 시점의 판단이 스트리밍 이후에 실행되기 때문이다
   (Next.js 문서에 명시된 동작).
 - 엔트리에서 떨어진 업로드 파일(고아 파일)을 정리하는 작업이 없다.
-- 세션 무효화(비밀번호 변경 시 기존 쿠키 폐기)와 Data Protection 키 영속화(다중 인스턴스)는
-  아직 없다.
+- Data Protection 키 영속화(다중 인스턴스)는 아직 없다.
 - 한글 폰트 서브셋(unicode-range 분할)을 하면 첫 로딩이 크게 줄어든다.
 - 실제 SNS 로그인은 각 서비스의 키가 있어야 끝까지 검증할 수 있다. 지금은 공급자로 넘어가는
   리다이렉트(콜백 URL 포함)만 더미 키로 테스트한다.
 - 프로필 사진은 리사이즈하지 않는다(CSS로 크기만 맞춘다).
 - 관리자의 태그 이름 변경과 병합은 리비전을 남기지 않는다(과거 리비전에는 옛 태그 이름이 남는다).
+
+## 라이선스
+
+[MIT](LICENSE). GeoIP 조회에 쓰는 DB-IP Lite 데이터베이스는 저장소에 들어 있지 않으며
+(`scripts/fetch-geoip.sh`로 받는다) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따른다.
+KoPubWorld 글꼴은 저장소에 들어 있지 않고 npm 패키지(`font-kopubworld`)로 받으며, 그 글꼴의 라이선스를 따른다.

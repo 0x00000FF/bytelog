@@ -498,3 +498,6 @@ next-env.d.ts
 
 # Uploaded files (local storage)
 backend/Bytelog.Api/storage/
+
+# Python virtualenv
+.venv/
