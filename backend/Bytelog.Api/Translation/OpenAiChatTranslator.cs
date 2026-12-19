@@ -120,7 +120,7 @@ public sealed class OpenAiChatTranslator(IHttpClientFactory http, ILogger<OpenAi
             }
 
             var reply = new Reply();
-            await using var stream = await res.Content.ReadAsStreamAsync(idle.Token);
+            await using var stream = await LlmHttp.ReadBodyAsync(res, idle.Token);
             if (LlmHttp.IsEventStream(res))
             {
                 await foreach (var data in LlmHttp.ReadSseAsync(stream, idle, idle.Token))
@@ -214,7 +214,7 @@ public sealed class OpenAiChatTranslator(IHttpClientFactory http, ILogger<OpenAi
                 log.LogInformation("Model list from {Provider} answered {Status}", provider, (int)res.StatusCode);
                 return LlmModelList.Fail(LlmHttp.ListError((int)res.StatusCode, LlmHttp.ParseError(await LlmHttp.ReadErrorBodyAsync(res, cts.Token))));
             }
-            await using var stream = await res.Content.ReadAsStreamAsync(cts.Token);
+            await using var stream = await LlmHttp.ReadBodyAsync(res, cts.Token);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token);
             if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
                 return LlmModelList.Fail("llm.models_unavailable");

@@ -68,7 +68,7 @@ public sealed class GeminiTranslator(IHttpClientFactory http, ILogger<GeminiTran
                 log.LogWarning("Translation call to {Provider} answered {Status}", t.Provider, status);
                 return LlmHttp.FromStatus(status, LlmHttp.ParseError(await LlmHttp.ReadErrorBodyAsync(res, idle.Token))).Outcome;
             }
-            await using var stream = await res.Content.ReadAsStreamAsync(idle.Token);
+            await using var stream = await LlmHttp.ReadBodyAsync(res, idle.Token);
             if (LlmHttp.IsEventStream(res))
             {
                 await foreach (var data in LlmHttp.ReadSseAsync(stream, idle, idle.Token))
@@ -152,7 +152,7 @@ public sealed class GeminiTranslator(IHttpClientFactory http, ILogger<GeminiTran
                     log.LogInformation("Model list from gemini answered {Status}", (int)res.StatusCode);
                     return LlmModelList.Fail(LlmHttp.ListError((int)res.StatusCode, LlmHttp.ParseError(await LlmHttp.ReadErrorBodyAsync(res, cts.Token))));
                 }
-                await using var stream = await res.Content.ReadAsStreamAsync(cts.Token);
+                await using var stream = await LlmHttp.ReadBodyAsync(res, cts.Token);
                 using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cts.Token);
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("models", out var list) || list.ValueKind != JsonValueKind.Array)

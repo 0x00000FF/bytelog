@@ -28,10 +28,13 @@ public static class YouTubeEndpoints
         YouTubeSearchService.Configure(services);
         services.Configure<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>(o =>
         {
-            // Each search costs 101 of the key's 10 000 daily units: per writer, not too often.
+            // Each search costs 101 of the key's 10 000 daily units, the whole site's: an admin not too
+            // often, a member a share of the day that leaves the rest of it to everyone else.
             o.AddPolicy(RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.User.Id() is { } id ? $"user:{id}" : Http.ClientAddress.Key(ctx),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
+                _ => ctx.User.IsAdmin()
+                    ? new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }
+                    : new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromDays(1) }));
             o.AddPolicy(TestRateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.User.Id() is { } id ? $"user:{id}" : Http.ClientAddress.Key(ctx),
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));

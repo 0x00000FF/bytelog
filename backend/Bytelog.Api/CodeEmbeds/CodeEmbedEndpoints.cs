@@ -15,11 +15,14 @@ public static class CodeEmbedEndpoints
         services.Configure<CodeEmbedOptions>(config.GetSection(CodeEmbedOptions.Section));
         services.AddSingleton<CodeEmbedRepository>();
         services.AddSingleton<CodeEmbedService>();
-        // Each call may ask a git host's API a few times (GitHub allows anonymous callers 60 an hour).
+        // Each call may ask a git host's API a few times, and GitHub allows anonymous callers 60 an hour,
+        // the whole server's: a member gets a part of that hour, not several times all of it.
         services.Configure<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>(o => o.AddPolicy(RateLimitPolicy, ctx =>
             RateLimitPartition.GetFixedWindowLimiter(
                 ctx.User.Id() is { } id ? $"user:{id}" : Http.ClientAddress.Key(ctx),
-                _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) })));
+                _ => ctx.User.IsAdmin()
+                    ? new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) }
+                    : new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromHours(1) })));
         return services;
     }
 

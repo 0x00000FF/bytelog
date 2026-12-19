@@ -140,6 +140,44 @@ public static partial class LlmHttp
         }
     }
 
+    /// <summary>The most a provider's answer may be: far more than any translation or model list.</summary>
+    public const long MaxResponseBytes = 32L * 1024 * 1024;
+
+    /// <summary>
+    /// The response body, cut off with an <see cref="IOException"/> past <see cref="MaxResponseBytes"/>:
+    /// the provider's address is a setting, and an endpoint that never stops sending must not fill memory.
+    /// </summary>
+    public static async Task<Stream> ReadBodyAsync(HttpResponseMessage res, CancellationToken ct) =>
+        new CappedStream(await res.Content.ReadAsStreamAsync(ct), MaxResponseBytes);
+
+    private sealed class CappedStream(Stream inner, long max) : Stream
+    {
+        private long _read;
+
+        private int Count(int n)
+        {
+            if ((_read += n) > max) throw new IOException("The response is larger than allowed.");
+            return n;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Count(await inner.ReadAsync(buffer, cancellationToken));
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _read; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+        public override ValueTask DisposeAsync() => inner.DisposeAsync();
+    }
+
     public static bool IsEventStream(HttpResponseMessage res) =>
         res.Content.Headers.ContentType?.MediaType is { } t && t.Contains("event-stream", StringComparison.OrdinalIgnoreCase);
 
