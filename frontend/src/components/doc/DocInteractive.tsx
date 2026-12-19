@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ImageBlock } from "@/lib/doc/schema";
+import { CiteSheet, CiteTooltip, readRef, type RefPreview } from "./CitePreview";
 import { Lightbox } from "./Lightbox";
 import type { DocModel } from "./model";
 
@@ -31,16 +32,43 @@ function targetOf(hash: string): HTMLElement | null {
   return document.getElementById(id);
 }
 
+/** Touch screens (no hover): citations open a sheet instead of a tooltip, and don't jump. */
+const touchOnly = () => typeof window !== "undefined" && window.matchMedia("(hover: none), (pointer: coarse)").matches;
+
 /**
- * The interactive parts of a document around its (server-rendered) markup: citations jump to
- * their reference and back links to the cited spot, both highlighted (also for #ref-n deep
- * links); images open in the lightbox.
+ * The interactive parts of a document around its (server-rendered) markup: citations show their
+ * reference (a tooltip on hover with a mouse, a sheet on touch screens) and jump to it when
+ * clicked, back links return to the cited spot, both highlighted (also for #ref-n deep links);
+ * images open in the lightbox.
  */
 export function DocInteractive({ images, model, children }: {
   images: ImageBlock[]; model: LightboxModel; children: React.ReactNode;
 }) {
   const [open, setOpen] = useState<{ index: number; from: HTMLElement | null } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ r: RefPreview; anchor: DOMRect; el: HTMLElement } | null>(null);
+  const [sheet, setSheet] = useState<{ r: RefPreview; from: HTMLElement } | null>(null);
+  const hideTimer = useRef<number | undefined>(undefined);
+
+  const showTip = (a: HTMLAnchorElement) => {
+    if (touchOnly() || !root.current) return;
+    const r = readRef(root.current, Number(a.dataset.cite));
+    if (!r) return;
+    window.clearTimeout(hideTimer.current);
+    a.setAttribute("aria-describedby", `citeprev-${r.n}`);
+    setTip({ r, anchor: a.getBoundingClientRect(), el: a });
+  };
+  // A short grace period lets the pointer move from the number onto the card (to click its link).
+  const hideTip = () => { window.clearTimeout(hideTimer.current); hideTimer.current = window.setTimeout(() => setTip(null), 160); };
+  const citeOf = (t: EventTarget) => (t as HTMLElement).closest?.<HTMLAnchorElement>("a[data-cite]") ?? null;
+
+  useEffect(() => {
+    if (!tip) return;
+    const away = () => setTip(null);
+    window.addEventListener("scroll", away, { passive: true });
+    window.addEventListener("resize", away);
+    return () => { window.removeEventListener("scroll", away); window.removeEventListener("resize", away); };
+  }, [tip]);
 
   const openAt = useCallback((imageId: string, from: HTMLElement | null) => {
     const index = images.findIndex((i) => i.id === imageId);
@@ -66,6 +94,11 @@ export function DocInteractive({ images, model, children }: {
     const el = targetOf(hash);
     if (!el) return;
     e.preventDefault();
+    if (a.dataset.cite && touchOnly() && root.current) {
+      const r = readRef(root.current, Number(a.dataset.cite));
+      if (r) { setSheet({ r, from: a }); return; }
+    }
+    setTip(null);
     window.history.replaceState(window.history.state, "", hash);
     flash(el);
   };
@@ -73,9 +106,24 @@ export function DocInteractive({ images, model, children }: {
   return (
     <LightboxCtx.Provider value={openAt}>
       { }
-      <div ref={root} className="doc-root" onClick={onClick}>
+      <div ref={root} className="doc-root" onClick={onClick}
+        onMouseOver={(e) => { const a = citeOf(e.target); if (a) showTip(a); }}
+        onMouseOut={(e) => { if (citeOf(e.target)) hideTip(); }}
+        onFocus={(e) => { const a = citeOf(e.target); if (a) showTip(a); }}
+        onBlur={(e) => { if (citeOf(e.target)) hideTip(); }}
+        onKeyDown={(e) => { if (e.key === "Escape" && tip) setTip(null); }}>
         {children}
       </div>
+      {tip && <CiteTooltip r={tip.r} anchor={tip.anchor} onEnter={() => window.clearTimeout(hideTimer.current)} onLeave={hideTip} />}
+      {sheet && (
+        <CiteSheet r={sheet.r} model={model}
+          onClose={() => { const from = sheet.from; setSheet(null); window.setTimeout(() => from.focus({ preventScroll: true }), 0); }}
+          onGoto={() => {
+            const el = document.getElementById(`ref-${sheet.r.n}`);
+            setSheet(null);
+            if (el) { window.history.replaceState(window.history.state, "", `#ref-${sheet.r.n}`); window.setTimeout(() => flash(el), 0); }
+          }} />
+      )}
       {open && (
         <Lightbox images={images} start={open.index} model={model}
           onClose={() => {

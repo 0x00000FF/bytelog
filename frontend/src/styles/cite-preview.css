@@ -1,0 +1,31 @@
+/* ---- a citation's reference: tooltip (mouse) and sheet (touch) ---------------------------------- */
+.doc-citeprev { font-family: var(--font-ui), sans-serif; font-size: 0.88rem; line-height: 1.55; color: var(--text); }
+.doc-citeprev-tip {
+  position: fixed; z-index: 60; max-width: min(26rem, calc(100vw - 20px)); display: flex; gap: 0.5rem;
+  padding: 0.6rem 0.75rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.16); animation: citeprev-in 0.12s ease-out;
+}
+@keyframes citeprev-in { from { opacity: 0; transform: translateY(3px); } }
+.doc-citeprev-n { flex: none; color: var(--accent); font-weight: 700; }
+.doc-citeprev-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.doc-citeprev-text a { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+.doc-citeprev-note { color: var(--text); opacity: 0.85; }
+.doc-citeprev-host { color: var(--muted); font-size: 0.8rem; }
+
+.doc-citeprev-sheet {
+  width: 100%; max-width: 100%; margin: auto auto 0; padding: 0; border: none; background: transparent;
+}
+.doc-citeprev-sheet::backdrop { background: rgb(20 16 12 / 0.45); backdrop-filter: blur(2px); }
+.doc-citeprev-sheet[open] .doc-citeprev-card { animation: citesheet-in 0.18s ease-out; }
+@keyframes citesheet-in { from { transform: translateY(100%); } }
+.doc-citeprev-card {
+  display: flex; flex-direction: column; gap: 0.85rem; padding: 0.9rem 1.1rem calc(1rem + env(safe-area-inset-bottom));
+  background: var(--surface); border-top-left-radius: 16px; border-top-right-radius: 16px; border: 1px solid var(--line); border-bottom: none;
+}
+.doc-citeprev-head { display: flex; align-items: center; justify-content: space-between; font-weight: 700; color: var(--muted); font-size: 0.82rem; }
+.doc-citeprev-head .icon-button { width: 2.5rem; height: 2.5rem; }
+.doc-citeprev-row { display: flex; gap: 0.6rem; font-size: 0.98rem; }
+.doc-citeprev-goto { justify-content: center; min-height: 2.75rem; }
+@media (prefers-reduced-motion: reduce) {
+  .doc-citeprev-tip, .doc-citeprev-sheet[open] .doc-citeprev-card { animation: none; }
+}
