@@ -1,6 +1,7 @@
 import type { Messages } from "../ko";
 
 export const entry: Messages["entry"] = {
+  backToTop: "トップへ",
   noPosts: "まだ記事がありません。",
   deleted: "削除されました",
   deletedNotice: "削除されました。",

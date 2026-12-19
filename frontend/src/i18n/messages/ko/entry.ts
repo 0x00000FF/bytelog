@@ -1,5 +1,6 @@
 /** Thread view, entry parts, citations, entry lists, sidebar. */
 export const entry = {
+  backToTop: "맨 위로",
   noPosts: "아직 글이 없습니다.",
   deleted: "삭제된 엔트리",
   deletedNotice: "삭제된 엔트리입니다.",

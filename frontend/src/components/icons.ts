@@ -6,6 +6,7 @@ config.autoAddCss = false;
 export { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 export {
   faArrowLeft,
+  faArrowUp,
   faArrowUpRightFromSquare,
   faArrowsRotate,
   faBan,

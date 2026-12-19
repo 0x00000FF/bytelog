@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
+import { StickyPostBar } from "@/components/StickyPostBar";
 import { ThreadView } from "@/components/ThreadView";
 import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
@@ -75,8 +76,11 @@ async function EntryPage({ params }: { params: PageProps<"/[lang]/e/[id]">["para
 
 export default function Page({ params }: PageProps<"/[lang]/e/[id]">) {
   return (
-    <Suspense fallback={<Loading />}>
-      <EntryPage params={params} />
-    </Suspense>
+    <>
+      <Suspense fallback={<Loading />}>
+        <EntryPage params={params} />
+      </Suspense>
+      <StickyPostBar />
+    </>
   );
 }

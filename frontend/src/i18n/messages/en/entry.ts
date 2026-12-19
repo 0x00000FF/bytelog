@@ -1,6 +1,7 @@
 import type { Messages } from "../ko";
 
 export const entry: Messages["entry"] = {
+  backToTop: "Back to top",
   noPosts: "No posts yet.",
   deleted: "Deleted",
   deletedNotice: "This was deleted.",
