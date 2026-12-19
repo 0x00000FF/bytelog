@@ -176,6 +176,10 @@ public class SsoRedirectTests
     [InlineData("//evil.example", "/")]
     [InlineData("https://evil.example", "/")]
     [InlineData("/\\evil.example", "/")]
+    [InlineData("/\t/evil.example", "/")]
+    [InlineData("/\n/evil.example", "/")]
+    [InlineData("/a\\b", "/")]
+    [InlineData("/me/security?sso=linked", "/me/security?sso=linked")]
     [InlineData(null, "/")]
     public void ReturnUrlsStayOnTheSite(string? url, string expected) => Assert.Equal(expected, ExternalAuthEndpoints.SafeReturnUrl(url));
 }

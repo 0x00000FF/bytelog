@@ -5,13 +5,11 @@ import { SignInOptions } from "@/components/SignInOptions";
 import { Icon, faCircleExclamation } from "@/components/icons";
 import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
+import { safeNext } from "@/lib/safe-next";
 import { getAuthState } from "@/lib/session";
 import type { ProviderOption } from "@/lib/types";
 
 type SearchParams = PageProps<"/[lang]/login">["searchParams"];
-
-const safeNext = (next: unknown) =>
-  typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/";
 
 /** SNS and SSO buttons the admin allows for signing in, sending the visitor back where they came from. */
 async function Sns({ searchParams }: { searchParams: SearchParams }) {

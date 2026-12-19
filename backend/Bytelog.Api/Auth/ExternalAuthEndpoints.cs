@@ -170,7 +170,12 @@ public static class ExternalAuthEndpoints
             "text/html; charset=utf-8");
     }
 
-    /// <summary>Only same-site paths: "/e/abc" yes, "//evil.example" or "https://evil.example" no.</summary>
+    /// <summary>
+    /// Only same-site paths: "/e/abc" yes, "//evil.example" or "https://evil.example" no. Browsers
+    /// drop tabs and line breaks from a URL and read "\" as "/", so "/\t/evil.example" would leave
+    /// the site: control characters, spaces and backslashes are refused anywhere in it.
+    /// </summary>
     public static string SafeReturnUrl(string? url) =>
-        url is { Length: > 0 and <= 500 } u && u.StartsWith('/') && !u.StartsWith("//") && !u.StartsWith("/\\") ? u : "/";
+        url is { Length: > 0 and <= 500 } u && u.StartsWith('/') && !u.StartsWith("//")
+        && !u.Any(c => c == '\\' || c <= ' ' || c == '\u007f') ? u : "/";
 }

@@ -11,11 +11,7 @@ import {
   Icon, faArrowLeft, faCheck, faCircleExclamation, faEnvelope, faEye, faEyeSlash, faFingerprint, faHourglassHalf, faKey,
   faLock, faRightToBracket, faShieldHalved, faSpinner, faUser, faUserPlus,
 } from "./icons";
-
-/** Only same-site paths, so ?next= cannot bounce people to another site. */
-function safeNext(next: string | null) {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
-}
+import { safeNext } from "@/lib/safe-next";
 
 const noSubscribe = () => () => {};
 /** False on the server and in browsers without WebAuthn, so the passkey buttons only appear where they work. */
