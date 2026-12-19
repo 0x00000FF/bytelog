@@ -32,7 +32,12 @@ public static partial class CspReportParser
         return mt is "application/csp-report" or "application/reports+json" or "application/json";
     }
 
-    public static IReadOnlyList<CspViolation> Parse(ReadOnlySpan<byte> body)
+    /// <param name="siteHost">
+    /// The site's host name when it is known: a report about a page anywhere else is dropped. The
+    /// endpoint is open to anyone, and the admin can add a reported origin to the policy with one
+    /// click, so at least a report has to be about this site's own page.
+    /// </param>
+    public static IReadOnlyList<CspViolation> Parse(ReadOnlySpan<byte> body, string? siteHost = null)
     {
         if (body.Length is 0 or > MaxBytes) return [];
         try
@@ -41,14 +46,14 @@ public static partial class CspReportParser
             var found = new List<CspViolation>();
             var root = doc.RootElement;
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("csp-report", out var legacy))
-                Add(found, legacy);
+                Add(found, legacy, siteHost);
             else if (root.ValueKind == JsonValueKind.Array)
             {
                 foreach (var report in root.EnumerateArray().Take(MaxPerRequest))
-                    AddReport(found, report);
+                    AddReport(found, report, siteHost);
             }
             else if (root.ValueKind == JsonValueKind.Object)
-                AddReport(found, root);
+                AddReport(found, root, siteHost);
             return found;
         }
         catch (JsonException)
@@ -57,13 +62,13 @@ public static partial class CspReportParser
         }
     }
 
-    private static void AddReport(List<CspViolation> found, JsonElement report)
+    private static void AddReport(List<CspViolation> found, JsonElement report, string? siteHost)
     {
         if (report.ValueKind == JsonValueKind.Object && Str(report, "type") == "csp-violation" && report.TryGetProperty("body", out var body))
-            Add(found, body);
+            Add(found, body, siteHost);
     }
 
-    private static void Add(List<CspViolation> found, JsonElement r)
+    private static void Add(List<CspViolation> found, JsonElement r, string? siteHost)
     {
         if (r.ValueKind != JsonValueKind.Object || found.Count >= MaxPerRequest) return;
         var directive = (Str(r, "effectiveDirective") ?? Str(r, "effective-directive")
@@ -74,6 +79,8 @@ public static partial class CspReportParser
         var source = Str(r, "sourceFile") ?? Str(r, "source-file");
         // Pages and scripts of browser extensions are not the site's business.
         if (IsExtension(document) || IsExtension(source)) return;
+        if (siteHost is not null && !(Uri.TryCreate(document, UriKind.Absolute, out var page)
+                                      && string.Equals(page.IdnHost, siteHost, StringComparison.OrdinalIgnoreCase))) return;
 
         var blocked = Blocked(Str(r, "blockedURL") ?? Str(r, "blocked-uri"));
         if (blocked is null) return;

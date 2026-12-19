@@ -87,6 +87,13 @@ public sealed class LinkFetcher : IDisposable
     /// <summary>The Development allowlist for loopback and private hosts is on.</summary>
     public bool AllowPrivate { get; }
 
+    /// <summary>localhost and names under it: this machine by definition, nothing to find out.</summary>
+    private static bool IsLocalName(string host)
+    {
+        var h = host.TrimEnd('.');
+        return h.Equals("localhost", StringComparison.OrdinalIgnoreCase) || h.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static async ValueTask<Stream> ConnectAsync(DnsEndPoint endPoint, bool allowPrivate, CancellationToken ct)
     {
         var host = endPoint.Host.Trim('[', ']');
@@ -99,7 +106,10 @@ public sealed class LinkFetcher : IDisposable
         }
         if (addresses.Length == 0) throw new LinkPreviewException("link.fetch_failed");
         // All of them: a host that also points somewhere internal is refused outright.
-        if (addresses.Any(a => !LinkAddress.IsAllowed(a, allowPrivate))) throw new LinkPreviewException("link.blocked");
+        // An address written out is refused as such. A name that resolves to one is answered like a
+        // name that resolves to nothing: saying which would let a member map the internal network's names.
+        if (addresses.Any(a => !LinkAddress.IsAllowed(a, allowPrivate)))
+            throw new LinkPreviewException(literal is not null || IsLocalName(host) ? "link.blocked" : "link.fetch_failed");
 
         Exception? last = null;
         foreach (var address in addresses)

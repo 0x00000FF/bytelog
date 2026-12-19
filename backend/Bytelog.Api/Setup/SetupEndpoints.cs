@@ -67,10 +67,12 @@ public static class SetupEndpoints
     public static void Map(WebApplication app)
     {
         var g = app.MapGroup("/api/setup").RequireRateLimiting("setup");
-        g.MapGet("/status", (InstallProbe probe, IConfiguration config) =>
+        g.MapGet("/status", (HttpContext ctx, InstallProbe probe, IConfiguration config) =>
         {
             var cs = InstallProbe.ConfiguredConnectionString(config);
-            return Results.Ok(new SetupStatusDto(cs is not null, cs is null ? null : SetupDatabase.Describe(cs)));
+            // Where the database is (host, name, user) is for whoever holds the setup token, not for any visitor.
+            var tokenOk = SetupToken.Process.Matches(ctx.Request.Headers[TokenHeader].ToString());
+            return Results.Ok(new SetupStatusDto(cs is not null, cs is null || !tokenOk ? null : SetupDatabase.Describe(cs)));
         }).AddEndpointFilter(Guard(needsToken: false))
             // The web server asks this on every page request, all from its own address: counting it would
             // soon turn the wizard (and the site's pages before installation) away. It reads and changes nothing.

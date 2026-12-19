@@ -44,10 +44,11 @@ function Field({ label, icon, optional, children }: { label: string; icon?: Para
   );
 }
 
-export function SetupWizard({ status, license }: { status: SetupStatus; license: string }) {
+export function SetupWizard({ status: initial, license }: { status: SetupStatus; license: string }) {
   const { m, fmt, errorText } = useI18n();
   const t = m.setup;
   const [step, setStep] = useState<Step>("start");
+  const [status, setStatus] = useState(initial);
   const [mode, setMode] = useState<Mode>("fresh");
   const [token, setToken] = useState("");
   const [agreed, setAgreed] = useState(false);
@@ -119,6 +120,7 @@ export function SetupWizard({ status, license }: { status: SetupStatus; license:
       switch (step) {
         case "start":
           await call("/api/setup/check", { method: "POST" });
+          setStatus(await call<SetupStatus>("/api/setup/status"));
           setStep("license");
           break;
         case "license":

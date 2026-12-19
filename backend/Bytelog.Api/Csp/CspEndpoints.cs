@@ -107,7 +107,8 @@ public static class CspEndpoints
     /// Violation reports from browsers (report-uri and the Reporting API). Anonymous, small, and
     /// never an error the browser would retry: what cannot be read is dropped.
     /// </summary>
-    private static async Task<IResult> Report(HttpContext ctx, CspReportRepository reports, ILoggerFactory logs)
+    private static async Task<IResult> Report(
+        HttpContext ctx, CspReportRepository reports, SiteSettingsService site, IConfiguration config, ILoggerFactory logs)
     {
         if (!CspReportParser.IsReportContentType(ctx.Request.ContentType)) return Results.StatusCode(StatusCodes.Status415UnsupportedMediaType);
         if (ctx.Request.ContentLength > CspReportParser.MaxBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
@@ -122,7 +123,9 @@ public static class CspEndpoints
                 read += n;
             }
             if (read > CspReportParser.MaxBytes) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
-            await reports.RecordAsync(CspReportParser.Parse(buffer.AsSpan(0, read)));
+            var known = (await site.GetSiteAsync()).SiteUrl ?? config["Site:Url"];
+            var host = Uri.TryCreate(known, UriKind.Absolute, out var u) ? u.IdnHost : null;
+            await reports.RecordAsync(CspReportParser.Parse(buffer.AsSpan(0, read), host));
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

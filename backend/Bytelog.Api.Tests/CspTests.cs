@@ -253,6 +253,19 @@ public class CspReportParserTests
     }
 
     [Fact]
+    public void Keeps_only_reports_about_the_sites_own_pages_when_its_host_is_known()
+    {
+        static string Report(string page) =>
+            "{\"csp-report\":{\"document-uri\":\"" + page + "\",\"effective-directive\":\"img-src\",\"blocked-uri\":\"https://tracker.example.net/p.gif\"}}";
+        static int Count(string page) => CspReportParser.Parse(Encoding.UTF8.GetBytes(Report(page)), "blog.example").Count;
+        Assert.Equal(1, Count("https://blog.example/e/abc"));
+        Assert.Equal(1, Count("https://BLOG.example:8443/"));
+        Assert.Equal(0, Count("https://evil.example/e/abc"));
+        Assert.Equal(0, Count("https://blog.example.evil.example/"));
+        Assert.Equal(0, Count("not a url"));
+    }
+
+    [Fact]
     public void Reads_reporting_api_batches()
     {
         var v = Parse("""
