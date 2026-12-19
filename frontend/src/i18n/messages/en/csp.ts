@@ -1,6 +1,10 @@
 import type { Messages } from "../ko";
 
 export const csp: Messages["csp"] = {
+  tabs: { policy: "Policy", sources: "Allowed sources", reports: "Violation reports" },
+  presets: "Presets",
+  presetGroups: { video: "Video", audio: "Audio", images: "Images", fonts: "Fonts & CDN", embeds: "Embeds" },
+  presetNames: {} as Record<string, string>,
   mode: "Mode",
   modes: { enforce: "Block", report: "Report only" },
   sources: "Allowed sources",

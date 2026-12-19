@@ -1,6 +1,10 @@
 import type { Messages } from "../ko";
 
 export const csp: Messages["csp"] = {
+  tabs: { policy: "ポリシー", sources: "許可するオリジン", reports: "違反レポート" },
+  presets: "プリセット",
+  presetGroups: { video: "動画", audio: "オーディオ", images: "画像", fonts: "フォント・CDN", embeds: "埋め込み" },
+  presetNames: { googleMaps: "Google マップ" } as Record<string, string>,
   mode: "適用方法",
   modes: { enforce: "ブロック", report: "報告のみ" },
   sources: "許可するオリジン",

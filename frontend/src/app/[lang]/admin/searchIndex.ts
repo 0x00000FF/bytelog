@@ -9,6 +9,8 @@ export interface SettingEntry {
   /** The admin page, as in TABS (segment). */
   segment: string;
   label: (m: Messages) => string;
+  /** A page under the tab's page (e.g. /admin/csp/reports); the tab's own page when left out. */
+  href?: string;
   /** The section the setting sits in, shown with the result. */
   section?: (m: Messages) => string;
   keywords?: string[];
@@ -22,8 +24,8 @@ const mail = (label: (m: Messages) => string, section: (m: Messages) => string, 
   ({ segment: "mail", label, section, keywords: ["smtp", "email", "mail", ...keywords] });
 const llm = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "llm", label, section, keywords: ["llm", "ai", ...keywords] });
-const csp = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
-  ({ segment: "csp", label, section, keywords: ["csp", "content security policy", "보안", ...keywords] });
+const csp = (href: string, label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "csp", href, label, section, keywords: ["csp", "content security policy", "보안", ...keywords] });
 
 export const SETTINGS: SettingEntry[] = [
   site((m) => m.site.general, (m) => m.site.general),
@@ -69,11 +71,13 @@ export const SETTINGS: SettingEntry[] = [
   llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
   llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
 
-  csp((m) => m.csp.mode, (m) => m.csp.mode, ["enforce", "report only", "block"]),
-  csp((m) => m.csp.sources, (m) => m.csp.sources,
+  csp("/admin/csp", (m) => m.csp.mode, (m) => m.csp.tabs.policy, ["enforce", "report only", "block"]),
+  csp("/admin/csp/sources", (m) => m.csp.presets, (m) => m.csp.tabs.sources,
+    ["preset", "youtube", "vimeo", "google fonts", "gravatar", "naver", "kakao", "프리셋"]),
+  csp("/admin/csp/sources", (m) => m.csp.sources, (m) => m.csp.tabs.sources,
     ["origin", "domain", "embed", "iframe", "youtube", "cdn", "script-src", "img-src", "frame-src", "출처", "도메인", "임베드"]),
-  csp((m) => m.csp.header, (m) => m.csp.header, ["header"]),
-  csp((m) => m.csp.reports, (m) => m.csp.reports, ["violation", "report-uri", "위반"]),
+  csp("/admin/csp", (m) => m.csp.header, (m) => m.csp.tabs.policy, ["header"]),
+  csp("/admin/csp/reports", (m) => m.csp.reports, (m) => m.csp.tabs.reports, ["violation", "report-uri", "위반"]),
 ];
 
 const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";

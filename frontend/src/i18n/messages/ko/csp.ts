@@ -1,5 +1,9 @@
 /** Content-Security-Policy settings and violation reports: /admin/csp. */
 export const csp = {
+  tabs: { policy: "정책", sources: "허용 출처", reports: "위반 보고" },
+  presets: "프리셋",
+  presetGroups: { video: "동영상", audio: "오디오", images: "이미지", fonts: "글꼴·CDN", embeds: "임베드" },
+  presetNames: { naver: "네이버", kakao: "카카오", googleMaps: "Google 지도" } as Record<string, string>,
   mode: "적용 방식",
   modes: { enforce: "차단", report: "보고만" },
   sources: "허용할 출처",

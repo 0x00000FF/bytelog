@@ -35,7 +35,9 @@ page.on("dialog", (d) => { nativeDialogs.push(d.message()); void d.dismiss(); })
 const api = (path) => page.request.get(`${WEB}${path}`).then((r) => r.json());
 const reports = () => api("/api/admin/csp/reports");
 const pageHeaders = async (path = "/") => (await page.request.get(`${WEB}${path}`)).headers();
-const headerBlock = () => page.locator(".csp-header").innerText();
+/** The header text the policy tab shows (same data, read from the API so any tab can ask). */
+const headerBlock = async () => (await api("/api/admin/settings/csp")).headers.map((h) => `${h.name}: ${h.value}`).join("\n");
+const tab = async (path) => { await page.click(`.page-tabs a[href="${path}"]`); await page.waitForURL((u) => u.pathname === path); };
 const directive = (d) => page.locator(`.csp-directive[data-directive="${d}"]`);
 async function save() {
   await page.click('.csp-settings button[type="submit"]');
@@ -71,13 +73,44 @@ try {
 
   // ---- admin page -------------------------------------------------------------------------------
   await page.goto(`${WEB}/admin/csp`);
-  await page.waitForSelector(".csp-directive");
+  await page.waitForSelector(".csp-mode");
   // (the nav's Suspense fallback can still be in the DOM next to the real tabs for a moment)
   const shape = [await page.locator("h1.admin-title").innerText(), Math.min(1, await page.locator('.admin-nav a[href="/admin/csp"]').count()),
-    await page.locator(".csp-directive").count(), await page.locator(".csp-mode label").count()];
-  check("admin page: heading, tab, seven directives, mode", JSON.stringify(shape) === JSON.stringify(["보안 정책", 1, 7, 2]), JSON.stringify(shape));
-  check("admin page: header block shows the policy", /^Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-\{nonce\}'/.test(await headerBlock()));
+    await page.locator(".page-tabs a").allInnerTexts(), await page.locator(".csp-mode label").count(), await page.locator(".csp-directive").count()];
+  check("policy tab: heading, nav entry, three tabs, mode only", JSON.stringify(shape) === JSON.stringify(["보안 정책", 1, ["정책", "허용 출처", "위반 보고"], 2, 0]), JSON.stringify(shape));
+  check("policy tab: header block shows the policy",
+    /^Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-\{nonce\}'/.test(await page.locator(".csp-header").innerText()));
   check("no CSP violations on the admin page", (await page.evaluate(() => window.__csp)).length === 0, (await page.evaluate(() => window.__csp)).join(" | "));
+  await tab("/admin/csp/sources");
+  await page.waitForSelector(".csp-directive");
+  check("sources tab: seven directives and the presets, no mode",
+    (await page.locator(".csp-directive").count()) === 7 && (await page.locator(".csp-preset").count()) >= 15 && (await page.locator(".csp-mode:visible").count()) === 0
+    && (await page.locator(".page-tabs a.active").allInnerTexts()).includes("허용 출처"),
+    JSON.stringify([await page.locator(".csp-directive").count(), await page.locator(".csp-preset").count(), await page.locator(".csp-mode:visible").count(),
+      await page.locator(".page-tabs a.active").allInnerTexts()]));
+  check("nothing is there unless the admin put it there", (await page.locator(".csp-chip").count()) === 0
+    && !(await headerBlock()).includes("pstatic"), await headerBlock());
+
+  // presets: turning one on fills the lists (unsaved), removing one origin makes it partial
+  const yt = page.locator('.csp-preset[data-preset="youtube"]');
+  await yt.locator("input").check();
+  check("preset on: its origins appear under their directives",
+    (await directive("frame-src").locator(".csp-chip").allInnerTexts()).map((x) => x.trim()).join() === "https://www.youtube-nocookie.com,https://www.youtube.com"
+    && (await directive("img-src").locator(".csp-chip").innerText()).trim() === "https://i.ytimg.com");
+  check("preset on: nothing stored before saving", !(await headerBlock()).includes("youtube"));
+  await directive("img-src").getByRole("button", { name: "https://i.ytimg.com 제거" }).click();
+  check("one origin removed: the preset shows as partial", (await yt.getAttribute("class")).includes("partial")
+    && await yt.locator("input").evaluate((el) => el.indeterminate));
+  await yt.locator("input").click();
+  check("partial preset clicked: all its origins go", (await page.locator(".csp-chip").count()) === 0);
+  await yt.locator("input").check();
+  await save();
+  await page.waitForSelector(".saved-note");
+  check("preset saved: header has its origins", (await headerBlock()).includes("frame-src https://www.youtube-nocookie.com https://www.youtube.com;")
+    && (await headerBlock()).includes("https://i.ytimg.com"), await headerBlock());
+  await yt.locator("input").uncheck();
+  await save();
+  check("preset off and saved: origins gone", !(await headerBlock()).includes("youtube") && (await headerBlock()).includes("frame-src 'none';"), await headerBlock());
 
   // add an origin
   const YT = "https://www.youtube-nocookie.com";
@@ -113,10 +146,13 @@ try {
   await save();
   check("removed: frame-src back to 'none'", (await headerBlock()).includes("frame-src 'none';"));
 
-  // report-only mode
+  // report-only mode (the policy tab)
+  await tab("/admin/csp");
+  await page.waitForSelector(".csp-mode");
   await page.click('.csp-mode label:has-text("보고만")');
   await save();
-  check("report-only: header block switches the header name", (await headerBlock()).startsWith("Content-Security-Policy-Report-Only: "));
+  await page.waitForSelector(".saved-note");
+  check("report-only: header block switches the header name", (await page.locator(".csp-header").innerText()).startsWith("Content-Security-Policy-Report-Only: "));
   await sleep(PROXY_CACHE_MS);
   const ro = await pageHeaders("/");
   check("report-only: pages send Content-Security-Policy-Report-Only (and still block framing)",
@@ -144,7 +180,7 @@ try {
   check("reports arrive, origin only, page path only", tracker?.directive === "img-src" && tracker.documentPath === "/" && tracker.target === "img-src"
     && got.some((r) => r.blocked === "inline" && r.target === null), JSON.stringify(got));
 
-  await page.goto(`${WEB}/admin/csp`);
+  await page.goto(`${WEB}/admin/csp/reports`);
   const row = page.locator('.csp-report-table tr[data-blocked="https://tracker.example.net"]');
   await row.waitFor();
   check("report list: the blocked origin with 허용, inline without", (await row.locator("button", { hasText: "허용" }).count()) === 1
@@ -152,6 +188,8 @@ try {
   await page.screenshot({ path: `${SHOTS}/csp-admin-reports.png`, fullPage: true });
   await row.locator("button", { hasText: "허용" }).click();
   await row.waitFor({ state: "detached" });
+  await tab("/admin/csp/sources");
+  await page.waitForSelector(".csp-directive");
   const chips = (await directive("img-src").locator(".csp-chip").allInnerTexts()).map((t) => t.trim());
   check("허용: origin added to img-src, report gone",
     chips.includes("https://tracker.example.net") && /img-src 'self' data: blob:[^;]* https:\/\/tracker\.example\.net[;\s]/.test(await headerBlock()),
@@ -159,6 +197,8 @@ try {
   check("…and stored", (await api("/api/admin/settings/csp")).sources["img-src"].includes("https://tracker.example.net"));
 
   // delete all, through the site's confirm dialog
+  await tab("/admin/csp/reports");
+  await page.waitForSelector(".csp-report-table tbody tr");
   await page.click('.csp-reports-head button:has-text("모두 삭제")');
   await page.waitForSelector("dialog[open]");
   await page.click('dialog[open] button:has-text("모두 삭제")');

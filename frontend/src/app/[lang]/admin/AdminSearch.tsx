@@ -84,7 +84,7 @@ export function AdminSearch() {
       const s = score(query, label, [page, section ?? ""], e.keywords ?? []);
       if (s > 0) {
         found.push({
-          key: `set:${i}`, href: t.href, label, find: label, icon: t.icon, score: s,
+          key: `set:${i}`, href: e.href ?? t.href, label, find: label, icon: t.icon, score: s,
           where: section && section !== label && section !== page ? `${page} › ${section}` : page,
         });
       }
