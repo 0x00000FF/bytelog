@@ -130,7 +130,7 @@ public static class AdminEndpoints
     {
         var ids = (input.Ids ?? []).Where(PublicId.IsValid).Distinct().ToArray();
         if (ids.Length is 0 or > 100)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["Give 1-100 entry ids."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["admin.bulk_ids|100"] });
         var deleted = 0;
         foreach (var id in ids)
             if (await entries.GetAsync(id) is { IsDeleted: false } e && await entries.DeleteAsync(e.Id)) deleted++;
@@ -157,7 +157,7 @@ public static class AdminEndpoints
         string name, TagRenameInput input, NpgsqlDataSource db)
     {
         if (!EntryRules.TryNormalizeTag(input.Name, out var target))
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["Invalid tag."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"tag.format|{EntryRules.MaxTagLength}"] });
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
         var from = await conn.ExecuteScalarAsync<long?>("SELECT id FROM tags WHERE name = @name FOR UPDATE", new { name }, tx);

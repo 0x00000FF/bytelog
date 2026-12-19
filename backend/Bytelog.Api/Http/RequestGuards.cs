@@ -15,7 +15,7 @@ public static class RequestGuards
         var unsafeMethod = !(HttpMethods.IsGet(m) || HttpMethods.IsHead(m) || HttpMethods.IsOptions(m));
         if (unsafeMethod && ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Headers.ContainsKey(RequestHeader))
         {
-            await Results.Problem($"Missing {RequestHeader} header.", statusCode: StatusCodes.Status403Forbidden)
+            await Results.Problem("request.header_missing", statusCode: StatusCodes.Status403Forbidden)
                 .ExecuteAsync(ctx);
             return;
         }

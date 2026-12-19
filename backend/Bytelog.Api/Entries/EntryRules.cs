@@ -107,51 +107,51 @@ public static partial class EntryRules
         draft = null!;
 
         if (!VisibilityNames.TryParse(visibility, out var vis))
-            errors["visibility"] = ["Visibility must be one of public, unlisted, protected, private."];
+            errors["visibility"] = ["entry.visibility_invalid"];
         else if (!isRoot && vis is not (Visibility.Public or Visibility.Private))
-            errors["visibility"] = ["댓글은 공개 또는 비공개만 고를 수 있습니다."];
+            errors["visibility"] = ["reply.visibility"];
         var isProtected = isRoot ? vis == Visibility.Protected : protection is not null;
 
         string? categorySlug = null;
         if (!string.IsNullOrWhiteSpace(category))
         {
-            if (!isRoot) errors["category"] = ["Only top-level entries (posts) have a category."];
-            else if (!TryNormalizeSlug(category, out var slug)) errors["category"] = ["Invalid category."];
+            if (!isRoot) errors["category"] = ["reply.no_category"];
+            else if (!TryNormalizeSlug(category, out var slug)) errors["category"] = ["category.invalid"];
             else categorySlug = slug;
         }
 
         var t = PlainText.Normalize(title, singleLine: true);
-        if (isRoot && t.Length == 0) errors["title"] = ["Title is required for a top-level entry."];
-        else if (PlainText.Length(t) > MaxTitleLength) errors["title"] = [$"Title must be at most {MaxTitleLength} characters."];
+        if (isRoot && t.Length == 0) errors["title"] = ["entry.title_required"];
+        else if (PlainText.Length(t) > MaxTitleLength) errors["title"] = [$"entry.title_too_long|{MaxTitleLength}"];
         else if (isProtected && !isRoot && t.Length > 0)
-            errors["title"] = ["An encrypted reply keeps its title inside the ciphertext."];
+            errors["title"] = ["protection.invalid"];
 
         var b = PlainText.Normalize(body);
-        if (PlainText.Length(b) > MaxBodyLength) errors["body"] = [$"Body must be at most {MaxBodyLength} characters."];
-        if (isProtected && b.Length > 0) errors["body"] = ["A protected entry keeps its body inside the ciphertext."];
+        if (PlainText.Length(b) > MaxBodyLength) errors["body"] = [$"entry.body_too_long|{MaxBodyLength}"];
+        if (isProtected && b.Length > 0) errors["body"] = ["protection.invalid"];
 
         var normTags = new List<string>();
         foreach (var raw in tags ?? [])
         {
             if (!TryNormalizeTag(raw, out var tag))
             {
-                errors["tags"] = [$"Invalid tag '{raw}'. Use letters, digits, '-' or '_' (max {MaxTagLength})."];
+                errors["tags"] = [$"tag.format|{MaxTagLength}"];
                 break;
             }
             if (!normTags.Contains(tag)) normTags.Add(tag);
         }
-        if (normTags.Count > MaxTags) errors["tags"] = [$"At most {MaxTags} tags."];
+        if (normTags.Count > MaxTags) errors["tags"] = [$"tag.too_many|{MaxTags}"];
 
         var files = (fileIds ?? []).Distinct().ToList();
-        if (files.Count > MaxFiles) errors["fileIds"] = [$"At most {MaxFiles} files."];
-        if (files.Contains(Guid.Empty)) errors["fileIds"] = ["Invalid file id."];
+        if (files.Count > MaxFiles) errors["fileIds"] = [$"file.too_many|{MaxFiles}"];
+        if (files.Contains(Guid.Empty)) errors["fileIds"] = ["file.invalid"];
 
         var refs = new List<ReferenceDraft>();
         var refList = references ?? [];
         if (isProtected && refList.Length > 0)
-            errors["references"] = ["A protected entry keeps its references inside the ciphertext."];
+            errors["references"] = ["protection.invalid"];
         else if (refList.Length > MaxReferences)
-            errors["references"] = [$"At most {MaxReferences} references."];
+            errors["references"] = [$"reference.too_many|{MaxReferences}"];
         else
         {
             for (var i = 0; i < refList.Length; i++)
@@ -169,11 +169,11 @@ public static partial class EntryRules
         }
         else if (protection is not null)
         {
-            errors["protection"] = ["Only protected entries carry encryption parameters."];
+            errors["protection"] = ["protection.invalid"];
         }
 
         if (!isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
-            errors["body"] = ["An entry needs a body, a file or a reference."];
+            errors["body"] = ["entry.empty"];
 
         if (errors.Count > 0) return false;
         draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot);
@@ -199,9 +199,9 @@ public static partial class EntryRules
             case ReferenceKinds.Entry:
             {
                 var id = input.EntryId?.Trim();
-                if (!PublicId.IsValid(id)) { error = "Invalid entry id."; return false; }
+                if (!PublicId.IsValid(id)) { error = "reference.entry_invalid"; return false; }
                 var label = Clean(input.Label);
-                if (TooLong(label, MaxLabelLength)) { error = $"Label must be at most {MaxLabelLength} characters."; return false; }
+                if (TooLong(label, MaxLabelLength)) { error = $"reference.label_too_long|{MaxLabelLength}"; return false; }
                 draft = new ReferenceDraft(ReferenceKinds.Entry, EntryId: id, Label: label);
                 return true;
             }
@@ -209,10 +209,10 @@ public static partial class EntryRules
             {
                 var title = Clean(input.Title);
                 var authors = Clean(input.Authors);
-                if (title is null) { error = "A web reference needs a title."; return false; }
+                if (title is null) { error = "reference.title_required"; return false; }
                 if (string.IsNullOrWhiteSpace(input.Url) || !TryNormalizeUrl(input.Url, out var url))
-                { error = "A web reference needs an absolute http(s) URL."; return false; }
-                if (TooLong(title, MaxCitationTitleLength) || TooLong(authors, MaxAuthorsLength)) { error = "Reference fields are too long."; return false; }
+                { error = "reference.url_required"; return false; }
+                if (TooLong(title, MaxCitationTitleLength) || TooLong(authors, MaxAuthorsLength)) { error = "reference.too_long"; return false; }
                 draft = new ReferenceDraft(ReferenceKinds.Web, Authors: authors, Title: title, Url: url);
                 return true;
             }
@@ -226,24 +226,24 @@ public static partial class EntryRules
                 var issue = Clean(input.Issue);
                 var pageStart = Clean(input.PageStart);
                 var pageEnd = Clean(input.PageEnd);
-                if (authors is null || title is null) { error = "A publication needs authors and a title."; return false; }
-                if (date is not null && !DatePattern().IsMatch(date)) { error = "Date must be YYYY, YYYY-MM or YYYY-MM-DD."; return false; }
-                if (pageEnd is not null && pageStart is null) { error = "An end page needs a start page."; return false; }
+                if (authors is null || title is null) { error = "reference.authors_title_required"; return false; }
+                if (date is not null && !DatePattern().IsMatch(date)) { error = "reference.date"; return false; }
+                if (pageEnd is not null && pageStart is null) { error = "reference.page_start_required"; return false; }
                 if (TooLong(authors, MaxAuthorsLength) || TooLong(title, MaxCitationTitleLength) || TooLong(publisher, MaxPublisherLength)
                     || new[] { volume, issue, pageStart, pageEnd }.Any(v => TooLong(v, MaxShortFieldLength)))
-                { error = "Reference fields are too long."; return false; }
+                { error = "reference.too_long"; return false; }
 
                 string? doi = null, url = null;
-                if (!string.IsNullOrWhiteSpace(input.Doi) && !TryNormalizeDoi(input.Doi, out doi)) { error = "Invalid DOI."; return false; }
-                if (!string.IsNullOrWhiteSpace(input.Url) && !TryNormalizeUrl(input.Url, out url!)) { error = "URL must be an absolute http(s) URL."; return false; }
-                if (doi is not null && url is not null) { error = "Give a DOI or a URL, not both."; return false; }
+                if (!string.IsNullOrWhiteSpace(input.Doi) && !TryNormalizeDoi(input.Doi, out doi)) { error = "reference.doi"; return false; }
+                if (!string.IsNullOrWhiteSpace(input.Url) && !TryNormalizeUrl(input.Url, out url!)) { error = "reference.url"; return false; }
+                if (doi is not null && url is not null) { error = "reference.doi_or_url"; return false; }
 
                 draft = new ReferenceDraft(ReferenceKinds.Publication, Authors: authors, Title: title, Date: date,
                     Publisher: publisher, Volume: volume, Issue: issue, PageStart: pageStart, PageEnd: pageEnd, Doi: doi, Url: url);
                 return true;
             }
             default:
-                error = "Kind must be entry, web or publication.";
+                error = "reference.kind";
                 return false;
         }
     }
@@ -270,25 +270,25 @@ public static partial class EntryRules
     {
         draft = null;
         error = "";
-        if (p is null) { error = "A protected entry needs encryption parameters."; return false; }
+        if (p is null) { error = "protection.invalid"; return false; }
         if (p.Iterations is not { } iter || iter < MinKdfIterations || iter > MaxKdfIterations)
         {
-            error = $"iterations must be between {MinKdfIterations} and {MaxKdfIterations}.";
+            error = "protection.invalid";
             return false;
         }
         if (!TryBase64(p.Salt, out var salt) || salt.Length is < MinSaltBytes or > MaxSaltBytes)
         {
-            error = $"salt must be {MinSaltBytes}-{MaxSaltBytes} bytes of base64.";
+            error = "protection.invalid";
             return false;
         }
         if (!TryBase64(p.Iv, out var iv) || iv.Length != IvBytes)
         {
-            error = $"iv must be {IvBytes} bytes of base64.";
+            error = "protection.invalid";
             return false;
         }
         if (!TryBase64(p.Ciphertext, out var ct) || ct.Length <= GcmTagBytes || ct.Length > MaxCiphertextBytes)
         {
-            error = $"ciphertext must be base64, longer than the GCM tag and at most {MaxCiphertextBytes} bytes.";
+            error = "protection.invalid";
             return false;
         }
         draft = new ProtectionDraft(iter, salt, iv, ct);

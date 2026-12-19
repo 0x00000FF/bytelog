@@ -31,14 +31,14 @@ public static class FileEndpoints
         CancellationToken ct)
     {
         if (!request.HasFormContentType)
-            return TypedResults.Problem("Send multipart/form-data with a 'file' field.", statusCode: StatusCodes.Status415UnsupportedMediaType);
+            return TypedResults.Problem("file.missing", statusCode: StatusCodes.Status415UnsupportedMediaType);
 
         var form = await request.ReadFormAsync(ct);
         var file = form.Files.GetFile("file");
         if (file is null || file.Length == 0)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["A non-empty 'file' is required."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["file.missing"] });
         if (file.Length > storage.MaxBytes)
-            return TypedResults.Problem($"Files may be at most {storage.MaxBytes / (1024 * 1024)} MiB.", statusCode: StatusCodes.Status413PayloadTooLarge);
+            return TypedResults.Problem($"file.too_large|{storage.MaxBytes / (1024 * 1024)}", statusCode: StatusCodes.Status413PayloadTooLarge);
 
         var id = Guid.CreateVersion7();
         StoredFile stored;
@@ -49,7 +49,7 @@ public static class FileEndpoints
         }
         catch (FileTooLargeException)
         {
-            return TypedResults.Problem($"Files may be at most {storage.MaxBytes / (1024 * 1024)} MiB.", statusCode: StatusCodes.Status413PayloadTooLarge);
+            return TypedResults.Problem($"file.too_large|{storage.MaxBytes / (1024 * 1024)}", statusCode: StatusCodes.Status413PayloadTooLarge);
         }
 
         var isEncrypted = encrypted == true;

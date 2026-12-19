@@ -104,7 +104,7 @@ public static class RevisionEndpoints
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),
             EntryWriteStatus.NotFound => TypedResults.NotFound(),
-            var s => TypedResults.Problem($"This revision cannot be restored ({s}).", statusCode: 422),
+            _ => TypedResults.Problem("revision.not_restorable", statusCode: 422),
         };
     }
 }

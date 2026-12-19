@@ -95,17 +95,17 @@ public static class ProfileEndpoints
         var errors = new Dictionary<string, string[]>();
 
         var name = PlainText.Normalize(input.DisplayName, singleLine: true);
-        if (PlainText.Length(name) > MaxDisplayNameLength) errors["displayName"] = [$"At most {MaxDisplayNameLength} characters."];
+        if (PlainText.Length(name) > MaxDisplayNameLength) errors["displayName"] = [$"profile.name_too_long|{MaxDisplayNameLength}"];
         var bio = PlainText.Normalize(input.Bio);
-        if (PlainText.Length(bio) > MaxBioLength) errors["bio"] = [$"At most {MaxBioLength} characters."];
+        if (PlainText.Length(bio) > MaxBioLength) errors["bio"] = [$"profile.bio_too_long|{MaxBioLength}"];
 
         if (input.AvatarFileId is { } fid)
         {
             var f = await files.GetAsync(fid);
             if (f is null || f.UploaderId != userId || f.Encrypted || !ContentSniffer.IsInlineSafe(f.ContentType))
-                errors["avatarFileId"] = ["The profile picture must be a PNG, JPEG, GIF or WebP image you uploaded."];
+                errors["avatarFileId"] = ["profile.avatar_invalid"];
             else if (f.SizeBytes > MaxAvatarBytes)
-                errors["avatarFileId"] = [$"The profile picture may be at most {MaxAvatarBytes / 1024 / 1024} MiB."];
+                errors["avatarFileId"] = [$"profile.avatar_too_large|{MaxAvatarBytes / 1024 / 1024}"];
         }
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 

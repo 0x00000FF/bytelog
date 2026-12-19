@@ -37,7 +37,7 @@ public static class AdminSettingsEndpoints
         var keys = (input.Providers ?? []).Distinct().ToArray();
         var unknown = keys.Where(k => ExternalProviders.Find(k) is null).ToArray();
         if (unknown.Length > 0)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["providers"] = [$"Unknown: {string.Join(", ", unknown)}"] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["providers"] = ["sns.unknown_provider"] });
         var value = new CommentSettings(keys, input.AllowGuests, input.AllowMembers);
         await settings.SetCommentsAsync(value);
         return TypedResults.Ok(ToDto(value, credentials));
@@ -51,11 +51,11 @@ public static class AdminSettingsEndpoints
         var secret = string.IsNullOrWhiteSpace(input.ClientSecret) ? null : input.ClientSecret.Trim();
         var errors = new Dictionary<string, string[]>();
         if (clientId.Length is 0 or > MaxLength || clientId.Any(char.IsWhiteSpace))
-            errors["clientId"] = ["Client ID를 확인해 주세요."];
+            errors["clientId"] = ["sns.client_id"];
         if (secret is { Length: > MaxLength } || secret?.Any(char.IsWhiteSpace) == true)
-            errors["clientSecret"] = ["Client Secret을 확인해 주세요."];
+            errors["clientSecret"] = ["sns.client_secret"];
         else if (secret is null && !credentials.IsConfigured(key))
-            errors["clientSecret"] = ["Client Secret을 입력해 주세요."];
+            errors["clientSecret"] = ["sns.client_secret_required"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         await credentials.SetAsync(key, clientId, secret, user.Id());

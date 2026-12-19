@@ -51,18 +51,18 @@ public static class CategoryEndpoints
         errors = [];
         slug = "";
         if (!EntryRules.TryNormalizeCategoryName(input.Name, out name))
-            errors["name"] = [$"Name is required (at most {EntryRules.MaxCategoryNameLength} characters)."];
+            errors["name"] = [$"category.name|{EntryRules.MaxCategoryNameLength}"];
         var slugSource = string.IsNullOrWhiteSpace(input.Slug) ? name : input.Slug;
         if (!EntryRules.TryNormalizeSlug(slugSource, out slug))
             errors["slug"] = [string.IsNullOrWhiteSpace(input.Slug)
-                ? "Cannot derive a slug from this name; give one (letters, digits, '-' or '_')."
-                : "Slug may contain letters, digits, '-' or '_' (max 32)."];
-        if (input.Position is < -10_000 or > 10_000) errors["position"] = ["Position must be between -10000 and 10000."];
+                ? "category.slug_underivable"
+                : "category.slug|32"];
+        if (input.Position is < -10_000 or > 10_000) errors["position"] = ["category.position|-10000|10000"];
         return errors.Count == 0;
     }
 
     private static ValidationProblem Conflict(CategoryWriteStatus status) => TypedResults.ValidationProblem(
         status == CategoryWriteStatus.NameTaken
-            ? new Dictionary<string, string[]> { ["name"] = ["A category with this name exists."] }
-            : new Dictionary<string, string[]> { ["slug"] = ["A category with this slug exists."] });
+            ? new Dictionary<string, string[]> { ["name"] = ["category.name_taken"] }
+            : new Dictionary<string, string[]> { ["slug"] = ["category.slug_taken"] });
 }

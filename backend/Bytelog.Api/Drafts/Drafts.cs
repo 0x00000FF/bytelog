@@ -110,11 +110,11 @@ public static partial class DraftEndpoints
         DraftInput input, DraftRepository repo, ClaimsPrincipal user)
     {
         if (!TargetPattern().IsMatch(input.Target ?? ""))
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["target"] = ["Invalid target."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["target"] = ["draft.target_invalid"] });
         if (!TryData(input, out var data, out var problem)) return problem!;
         var userId = user.Id()!.Value;
         if (input.Target == "new" && await repo.CountAsync(userId) >= MaxDraftsPerUser)
-            return TypedResults.Problem($"At most {MaxDraftsPerUser} drafts.", statusCode: StatusCodes.Status409Conflict);
+            return TypedResults.Problem($"draft.too_many|{MaxDraftsPerUser}", statusCode: StatusCodes.Status409Conflict);
 
         var title = Title(input.Title);
         var id = await repo.CreateAsync(userId, input.Target!, title, input.Sealed, data);
@@ -139,13 +139,13 @@ public static partial class DraftEndpoints
         problem = null;
         if (input.Data.ValueKind != JsonValueKind.Object)
         {
-            problem = TypedResults.Problem("data must be a JSON object.", statusCode: StatusCodes.Status400BadRequest);
+            problem = TypedResults.Problem("draft.invalid", statusCode: StatusCodes.Status400BadRequest);
             return false;
         }
         data = input.Data.GetRawText();
         if (System.Text.Encoding.UTF8.GetByteCount(data) > MaxDataBytes)
         {
-            problem = TypedResults.Problem("Draft is too large.", statusCode: StatusCodes.Status413PayloadTooLarge);
+            problem = TypedResults.Problem("draft.too_large", statusCode: StatusCodes.Status413PayloadTooLarge);
             return false;
         }
         return true;

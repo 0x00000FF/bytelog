@@ -60,18 +60,18 @@ public static partial class AuthEndpoints
         var password = body.Password ?? "";
         var errors = new Dictionary<string, string[]>();
         if (!UsernamePattern().IsMatch(username))
-            errors["username"] = ["3-32 characters: letters, digits or '_'."];
+            errors["username"] = ["auth.username_format|3|32"];
         if (password.Length is < MinPasswordLength or > MaxPasswordLength)
-            errors["password"] = [$"Password must be {MinPasswordLength}-{MaxPasswordLength} characters."];
+            errors["password"] = [$"auth.password_length|{MinPasswordLength}|{MaxPasswordLength}"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         var result = await users.CreateAsync(username, hasher.Hash(password), opt.Value.AllowRegistration);
         switch (result.Status)
         {
             case CreateUserStatus.RegistrationClosed:
-                return TypedResults.Problem("Registration is closed.", statusCode: StatusCodes.Status403Forbidden);
+                return TypedResults.Problem("auth.registration_closed", statusCode: StatusCodes.Status403Forbidden);
             case CreateUserStatus.UsernameTaken:
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["username"] = ["That username is taken."] });
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["username"] = ["auth.username_taken"] });
         }
 
         await SignInAsync(ctx, result.User!);
@@ -94,7 +94,7 @@ public static partial class AuthEndpoints
         {
             // Fail closed: without the throttle there is no brute-force protection.
             log.LogError(ex, "Login throttle unavailable");
-            return TypedResults.Problem("Login is temporarily unavailable.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            return TypedResults.Problem("auth.unavailable", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
         if (attempt.Blocked) return TooManyAttempts(ctx, attempt.RetryAfter);
@@ -123,7 +123,7 @@ public static partial class AuthEndpoints
             var nowBlocked = await throttle.FailAsync(client, attempt);
             log.LogWarning("Failed login for {Username} from {Client} (attempt {Attempt}{Blocked})",
                 username, client, attempt.Attempt, nowBlocked ? ", now blocked" : "");
-            return TypedResults.Problem("Wrong username or password.", statusCode: StatusCodes.Status401Unauthorized);
+            return TypedResults.Problem("auth.wrong_credentials", statusCode: StatusCodes.Status401Unauthorized);
         }
 
         await throttle.SucceedAsync(client);
@@ -145,7 +145,7 @@ public static partial class AuthEndpoints
         var seconds = (long)Math.Ceiling(retryAfter.TotalSeconds);
         ctx.Response.Headers.RetryAfter = seconds.ToString();
         return TypedResults.Problem(
-            $"Too many failed logins. Try again in {Math.Ceiling(seconds / 60.0)} minutes.",
+            $"auth.too_many_attempts|{seconds}",
             statusCode: StatusCodes.Status429TooManyRequests,
             extensions: new Dictionary<string, object?> { ["retryAfterSeconds"] = seconds });
     }

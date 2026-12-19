@@ -90,9 +90,9 @@ rp_child = create(admin, parentId=rp, body="비공개 댓글에 글쓴이가 단
 bob, _ = session("bob", "bob-password-123")
 for vis in ("unlisted", "protected"):
     r = create(alice, parentId=pub, body="댓글", visibility=vis)
-    check(f"replies cannot be {vis}", r.status_code == 400 and "visibility" in r.json().get("errors", {}), r.text)
+    check(f"replies cannot be {vis}", r.status_code == 400 and r.json().get("errors", {}).get("visibility") == ["reply.visibility"], r.text)
 r = create(alice, parentId=pub, visibility="public", protection=prot_payload)
-check("replies to an unprotected post cannot be encrypted", r.status_code == 422, r.status_code)
+check("replies to an unprotected post cannot be encrypted", r.status_code == 422 and r.json().get("detail") == "thread.unprotected", r.status_code)
 
 t = anon.get(f"{API}/api/entries/{pub}").json()
 rids = [x["id"] for x in t["replies"]]
@@ -143,7 +143,7 @@ sw_gone = create(alice, parentId=sw, body="지울 댓글").json()["id"]
 alice.delete(f"{API}/api/entries/{sw_gone}")
 to_prot = {"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload}
 r = admin.put(f"{API}/api/entries/{sw}", json=to_prot)
-check("protecting a post without its replies -> 422", r.status_code == 422 and "댓글" in r.text, r.status_code)
+check("protecting a post without its replies -> 422", r.status_code == 422 and r.json().get("detail") == "thread.replies_must_follow", r.status_code)
 live = {x["id"]: x for x in thread_of(admin, sw)["replies"] if not x["deleted"]}
 check("the post's author reads every live reply, private ones too", set(live) == {sw_reply, sw_private}, list(live))
 rw = [{"id": i, "revision": x["revision"], "visibility": x["visibility"], "protection": enc()} for i, x in live.items()]
@@ -489,13 +489,14 @@ for i in range(5):
     t0 = time.time()
     r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "wrong"}, headers={**H, **ip})
     times.append(round(time.time() - t0, 1))
-    check(f"failed login #{i+1} -> 401", r.status_code == 401, r.status_code)
+    check(f"failed login #{i+1} -> 401", r.status_code == 401 and r.json().get("detail") == "auth.wrong_credentials", r.status_code)
 print("  delays:", times)
 check("delay grows by 3s per failure", all(abs(times[i] - 3 * i) < 1.5 for i in range(5)), times)
 t0 = time.time()
 r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"}, headers={**H, **ip})
 check("blocked after 5 failures, even with right password -> 429 fast", r.status_code == 429 and time.time() - t0 < 1, (r.status_code, r.text))
 check("Retry-After ~30 min", 1700 < int(r.headers.get("Retry-After", 0)) <= 1800, r.headers.get("Retry-After"))
+check("throttle detail is a code with the seconds", r.json().get("detail") == f"auth.too_many_attempts|{r.json().get('retryAfterSeconds')}", r.text)
 r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"},
                   headers={**H, "X-Forwarded-For": "198.51.100.9"})
 check("other IP unaffected", r.status_code == 200, r.status_code)
