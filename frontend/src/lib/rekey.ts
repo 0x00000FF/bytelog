@@ -5,6 +5,13 @@ import {
 } from "./protected-crypto";
 import type { Entry, FileInfo, ReplyRewriteInput, ThreadKey, Thread } from "./types";
 
+/** Why replies could not be re-encoded; the composer puts it into words. */
+export class RekeyError extends Error {
+  constructor(public code: "noPassword" | "attachmentFetch", public fileName?: string) {
+    super(code === "noPassword" ? "no password for encrypted replies" : `attachment fetch failed: ${fileName}`);
+  }
+}
+
 interface PlainReply {
   title?: string;
   body: string;
@@ -36,7 +43,7 @@ async function read(reply: Entry, oldPassword: string | null): Promise<PlainRepl
       plainFiles: reply.files, encryptedFiles: [],
     };
   }
-  if (oldPassword === null) throw new Error("암호화된 댓글을 열 비밀번호가 없습니다.");
+  if (oldPassword === null) throw new RekeyError("noPassword");
   const p = await openPayload(oldPassword, reply.protection);
   return { title: p.title, body: p.body, references: p.references, plainFiles: [], encryptedFiles: p.files };
 }
@@ -47,7 +54,7 @@ async function rewrite(reply: Entry, c: PlainReply, target: ThreadKey | null): P
     const files = [...c.encryptedFiles];
     for (const f of c.plainFiles) {
       const res = await fetch(f.url, { credentials: "same-origin" });
-      if (!res.ok) throw new Error(`첨부를 받지 못했습니다: ${f.name}`);
+      if (!res.ok) throw new RekeyError("attachmentFetch", f.name);
       const enc = await encryptFile(new File([await res.blob()], f.name, { type: f.contentType }));
       const up = await uploadFile(enc.blob, "encrypted.bin", true);
       files.push({ id: up.id, name: f.name, type: f.contentType, size: f.size, key: enc.key, iv: enc.iv });

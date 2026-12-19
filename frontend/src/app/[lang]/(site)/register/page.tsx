@@ -1,20 +1,25 @@
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { AuthForm } from "@/components/AuthForm";
+import { getI18n } from "@/i18n/server";
 import { getAuthState } from "@/lib/session";
 
-export const metadata = { title: "가입", robots: { index: false } };
+export async function generateMetadata() {
+  const { m } = await getI18n();
+  return { title: m.nav.register, robots: { index: false } };
+}
 
 async function Register() {
-  const { registrationOpen } = await getAuthState();
-  if (!registrationOpen) return <p className="muted">지금은 가입을 받지 않습니다.</p>;
+  const [{ registrationOpen }, { m }] = await Promise.all([getAuthState(), getI18n()]);
+  if (!registrationOpen) return <p className="muted">{m.pages.register.closed}</p>;
   return <AuthForm mode="register" />;
 }
 
-export default function Page() {
+export default async function Page() {
+  const { m } = await getI18n();
   return (
     <>
-      <h1 className="page-title">가입</h1>
+      <h1 className="page-title">{m.nav.register}</h1>
       <Suspense fallback={<Loading />}>
         <Register />
       </Suspense>

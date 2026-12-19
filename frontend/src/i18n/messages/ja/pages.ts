@@ -1,3 +1,48 @@
+import { plural } from "@/i18n/format";
 import type { Messages } from "../ko";
 
-export const pages: Messages["pages"] = {};
+export const pages: Messages["pages"] = {
+  browse: "ナビゲーション",
+  notFound: {
+    title: "ページが見つかりません",
+    home: "トップへ戻る",
+  },
+  search: {
+    results: plural("{n}件"),
+  },
+  write: {
+    heading: "新しい記事",
+  },
+  register: {
+    closed: "現在、登録を受け付けていません。",
+  },
+  login: {
+    externalFailed: "ログインできませんでした。",
+  },
+  category: {
+    fallbackTitle: "カテゴリー",
+  },
+  entry: {
+    notFound: "見つかりません",
+    replyTitle: "コメント",
+    protectedDescription: "パスワードで保護された記事",
+  },
+  edit: {
+    post: "記事を編集",
+    reply: "コメントを編集",
+  },
+  history: {
+    title: "履歴",
+    current: "現在",
+    restore: "このバージョンに戻す",
+    restoreConfirm: "リビジョン {n} に戻しますか？",
+    restoreFailed: "元に戻せませんでした。",
+    fields: {
+      title: "タイトル",
+      visibility: "公開範囲",
+      category: "カテゴリー",
+      tags: "タグ",
+      files: "添付ファイル",
+    },
+  },
+};

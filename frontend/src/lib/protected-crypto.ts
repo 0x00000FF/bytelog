@@ -53,9 +53,17 @@ export interface Sealed {
   ciphertext: string;
 }
 
+/** The GCM tag did not verify. Carries no words: the UI says it in the reader's language. */
 export class WrongPasswordError extends Error {
   constructor() {
-    super("비밀번호가 맞지 않습니다.");
+    super("wrong password");
+  }
+}
+
+/** An attachment could not be fetched (HTTP `status`). */
+export class FileFetchError extends Error {
+  constructor(public status: number) {
+    super(`file fetch failed (${status})`);
   }
 }
 
@@ -214,7 +222,7 @@ export async function encryptFile(file: File): Promise<{ blob: Blob; key: string
 /** Fetches and decrypts an attachment of a protected entry. */
 export async function decryptFile(ref: EncryptedFileRef, keepType = false): Promise<Blob> {
   const res = await fetch(`/api/files/${encodeURIComponent(ref.id)}`, { credentials: "same-origin" });
-  if (!res.ok) throw new Error(`파일을 받지 못했습니다 (${res.status}).`);
+  if (!res.ok) throw new FileFetchError(res.status);
   const key = await crypto.subtle.importKey("raw", fromBase64(ref.key), "AES-GCM", false, ["decrypt"]);
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromBase64(ref.iv), additionalData: FILE_AAD }, key, await res.arrayBuffer());

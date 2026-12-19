@@ -5,15 +5,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Citation } from "@/components/Citation";
 import { ProtectedContent, UnlockProvider } from "@/components/Protected";
-import { VISIBILITY } from "@/components/VisibilityBadge";
 import { Icon, faCircleExclamation, faRotateLeft } from "@/components/icons";
-import { ApiError, api } from "@/lib/api-client";
-import { formatDateTime } from "@/lib/format";
+import { useI18n } from "@/i18n/client";
+import { api } from "@/lib/api-client";
 import { diffLines } from "@/lib/line-diff";
 import type { Revision, RevisionSummary } from "@/lib/types";
 
 export function History({ entryId, title, revisions }: { entryId: string; title: string; revisions: RevisionSummary[] }) {
   const router = useRouter();
+  const { m, fmt, dateTime, errorText } = useI18n();
   const [selected, setSelected] = useState(revisions[0]?.revision ?? 1);
   const [pair, setPair] = useState<{ rev: Revision; prev: Revision | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,19 +25,19 @@ export function History({ entryId, title, revisions }: { entryId: string; title:
     const prevNo = revisions.find((r) => r.revision < selected)?.revision;
     Promise.all([load(selected), prevNo ? load(prevNo) : Promise.resolve(null)])
       .then(([rev, prev]) => { if (live) { setPair({ rev, prev }); setError(null); } })
-      .catch(() => { if (live) setError("불러오지 못했습니다."); });
+      .catch(() => { if (live) setError(m.common.loadFailed); });
     return () => { live = false; };
-  }, [entryId, selected, revisions]);
+  }, [entryId, selected, revisions, m]);
 
   const restore = async () => {
-    if (!pair || !confirm(`리비전 ${pair.rev.revision}(으)로 되돌릴까요?`)) return;
+    if (!pair || !confirm(fmt(m.pages.history.restoreConfirm, { n: pair.rev.revision }))) return;
     setBusy(true);
     try {
       await api(`/api/entries/${entryId}/revisions/${pair.rev.revision}/restore`, { method: "POST" });
       router.push(`/e/${entryId}`);
       router.refresh();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "되돌리지 못했습니다.");
+      setError(errorText(e, m.pages.history.restoreFailed).join(" "));
     } finally {
       setBusy(false);
     }
@@ -52,8 +52,8 @@ export function History({ entryId, title, revisions }: { entryId: string; title:
             <li key={r.revision}>
               <button type="button" className={r.revision === selected ? "selected" : ""} onClick={() => setSelected(r.revision)}>
                 <span className="rev-no">r{r.revision}</span>
-                <time dateTime={r.createdAt}>{formatDateTime(r.createdAt)}</time>
-                {r.current && <span className="badge">현재</span>}
+                <time dateTime={r.createdAt}>{dateTime(r.createdAt)}</time>
+                {r.current && <span className="badge">{m.pages.history.current}</span>}
               </button>
             </li>
           ))}
@@ -64,9 +64,9 @@ export function History({ entryId, title, revisions }: { entryId: string; title:
           {pair && pair.rev.revision === selected && (
             <>
               <div className="revision-head">
-                <span>r{pair.rev.revision} · {pair.rev.editor} · {formatDateTime(pair.rev.createdAt)}</span>
+                <span>r{pair.rev.revision} · {pair.rev.editor} · {dateTime(pair.rev.createdAt)}</span>
                 {!pair.rev.current && (
-                  <button type="button" onClick={restore} disabled={busy}><Icon icon={faRotateLeft} /> 이 버전으로 되돌리기</button>
+                  <button type="button" onClick={restore} disabled={busy}><Icon icon={faRotateLeft} /> {m.pages.history.restore}</button>
                 )}
               </div>
               <FieldChanges rev={pair.rev} prev={pair.prev} />
@@ -91,13 +91,16 @@ export function History({ entryId, title, revisions }: { entryId: string; title:
 }
 
 function FieldChanges({ rev, prev }: { rev: Revision; prev: Revision | null }) {
+  const { m } = useI18n();
+  const f = m.pages.history.fields;
+  const vis = m.common.visibility;
   const rows: [string, string, string][] = [];
   const add = (label: string, a: string, b: string) => { if (!prev || a !== b) rows.push([label, a, b]); };
-  add("제목", prev?.title ?? "", rev.title ?? "");
-  add("공개 범위", prev ? VISIBILITY[prev.visibility].label : "", VISIBILITY[rev.visibility].label);
-  add("카테고리", prev?.category ?? "", rev.category ?? "");
-  add("태그", prev?.tags.join(", ") ?? "", rev.tags.join(", "));
-  add("첨부", prev?.files.map((f) => f.name).join(", ") ?? "", rev.files.map((f) => f.name).join(", "));
+  add(f.title, prev?.title ?? "", rev.title ?? "");
+  add(f.visibility, prev ? vis[prev.visibility] : "", vis[rev.visibility]);
+  add(f.category, prev?.category ?? "", rev.category ?? "");
+  add(f.tags, prev?.tags.join(", ") ?? "", rev.tags.join(", "));
+  add(f.files, prev?.files.map((f) => f.name).join(", ") ?? "", rev.files.map((f) => f.name).join(", "));
   if (rows.length === 0) return null;
   return (
     <table className="field-changes">

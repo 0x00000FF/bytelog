@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { niceTicks } from "./LineChart";
+import { useI18n } from "@/i18n/client";
 import { useWidth } from "./useWidth";
 import "./charts.css";
 
@@ -11,12 +12,14 @@ const H = 200, PAD = { top: 12, right: 8, bottom: 26, left: 44 };
  * One series of columns: <= 24px thick with air between, 4px rounded data end, square at the
  * baseline, per-bar tooltip, no legend (the title says what is plotted), and a table view.
  */
-export function BarChart({ title, labels, values, color = "var(--series-1)", valueName = "조회" }: {
+export function BarChart({ title, labels, values, color = "var(--series-1)", valueName }: {
   title: string; labels: string[]; values: number[]; color?: string; valueName?: string;
 }) {
+  const { m, num } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const [plotRef, W] = useWidth<HTMLDivElement>();
+  const name = valueName ?? m.charts.views;
   const ticks = niceTicks(Math.max(0, ...values));
   const top = ticks[ticks.length - 1] || 1;
   const slot = (W - PAD.left - PAD.right) / values.length;
@@ -35,13 +38,13 @@ export function BarChart({ title, labels, values, color = "var(--series-1)", val
     <figure className="viz-root viz-card">
       <div className="viz-head">
         <figcaption className="viz-title">{title}</figcaption>
-        <button type="button" className="viz-toggle" onClick={() => setTable((t) => !t)}>{table ? "차트" : "표"}</button>
+        <button type="button" className="viz-toggle" onClick={() => setTable((t) => !t)}>{table ? m.charts.chart : m.charts.table}</button>
       </div>
       {table ? (
         <div className="viz-table-wrap">
           <table className="viz-table">
-            <thead><tr><th>구간</th><th>{valueName}</th></tr></thead>
-            <tbody>{labels.map((l, i) => <tr key={l}><td>{l}</td><td>{values[i].toLocaleString("ko-KR")}</td></tr>)}</tbody>
+            <thead><tr><th>{m.charts.bucket}</th><th>{name}</th></tr></thead>
+            <tbody>{labels.map((l, i) => <tr key={l}><td>{l}</td><td>{num(values[i])}</td></tr>)}</tbody>
           </table>
         </div>
       ) : (
@@ -50,7 +53,7 @@ export function BarChart({ title, labels, values, color = "var(--series-1)", val
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--viz-grid)" strokeWidth={1} />
-                <text x={PAD.left - 8} y={y(t)} textAnchor="end" dominantBaseline="middle">{t.toLocaleString("ko-KR")}</text>
+                <text x={PAD.left - 8} y={y(t)} textAnchor="end" dominantBaseline="middle">{num(t)}</text>
               </g>
             ))}
             {values.map((v, i) => (
@@ -64,7 +67,7 @@ export function BarChart({ title, labels, values, color = "var(--series-1)", val
           </svg>
           {hover !== null && (
             <div className="viz-tooltip" style={{ left: PAD.left + hover * slot + slot / 2, top: y(values[hover]) }}>
-              {labels[hover]} · {valueName} <b>{values[hover].toLocaleString("ko-KR")}</b>
+              {labels[hover]} · {name} <b>{num(values[hover])}</b>
             </div>
           )}
         </div>
@@ -75,6 +78,7 @@ export function BarChart({ title, labels, values, color = "var(--series-1)", val
 
 /** Ranked list with inline bars (top entries, referrers): label, bar, value - the numbers are always visible. */
 export function RankList({ title, rows }: { title: string; rows: { label: React.ReactNode; key: string; value: number }[] }) {
+  const { num } = useI18n();
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
     <figure className="viz-root viz-card">
@@ -85,7 +89,7 @@ export function RankList({ title, rows }: { title: string; rows: { label: React.
             <li key={r.key}>
               <span className="rank-label">{r.label}</span>
               <span className="rank-bar"><span style={{ width: `${(r.value / max) * 100}%` }} /></span>
-              <span className="rank-value">{r.value.toLocaleString("ko-KR")}</span>
+              <span className="rank-value">{num(r.value)}</span>
             </li>
           ))}
         </ol>

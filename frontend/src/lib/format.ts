@@ -1,7 +1,4 @@
-// Fixed locale and time zone so server and client render identical text (no hydration mismatch).
-const dateTime = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
-
-export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
+// Dates and numbers are formatted per language: see i18n/format.ts.
 
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;

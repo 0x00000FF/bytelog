@@ -3,13 +3,17 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { EntryList } from "@/components/EntryList";
+import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { DraftSummary } from "@/lib/drafts";
 import type { EntrySummary, Page } from "@/lib/types";
 import { DraftList } from "./DraftList";
 
-export const metadata = { title: "내 글", robots: { index: false } };
+export async function generateMetadata() {
+  const { m } = await getI18n();
+  return { title: m.profile.me.title, robots: { index: false } };
+}
 
 async function Drafts() {
   const { user } = await getAuthState();
@@ -27,12 +31,13 @@ async function Mine({ searchParams }: { searchParams: PageProps<"/[lang]/me">["s
   return data && <EntryList page={data} basePath="/me" showAllBadges />;
 }
 
-export default function Page({ searchParams }: PageProps<"/[lang]/me">) {
+export default async function Page({ searchParams }: PageProps<"/[lang]/me">) {
+  const { m } = await getI18n();
   return (
     <>
       <div className="page-head">
-        <h1 className="page-title">내 글</h1>
-        <Link href="/me/profile" className="link-button">프로필 편집</Link>
+        <h1 className="page-title">{m.profile.me.title}</h1>
+        <Link href="/me/profile" className="link-button">{m.profile.me.editProfile}</Link>
       </div>
       <Suspense fallback={null}>
         <Drafts />

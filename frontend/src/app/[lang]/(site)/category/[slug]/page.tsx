@@ -4,6 +4,7 @@ import { cache, Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
 import { Loading } from "@/components/Loading";
 import { Icon, faFolder } from "@/components/icons";
+import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { Category, EntrySummary, Page } from "@/lib/types";
 
@@ -11,8 +12,8 @@ const findCategory = cache(async (slug: string) =>
   (await apiGet<Category[]>("/api/categories"))?.find((c) => c.slug === slug) ?? null);
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/category/[slug]">): Promise<Metadata> {
-  const category = await findCategory(decodeURIComponent((await params).slug));
-  return { title: category?.name ?? "카테고리" };
+  const [category, { m }] = await Promise.all([findCategory(decodeURIComponent((await params).slug)), getI18n()]);
+  return { title: category?.name ?? m.pages.category.fallbackTitle };
 }
 
 type Params = PageProps<"/[lang]/category/[slug]">["params"];

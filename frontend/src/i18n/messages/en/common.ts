@@ -16,6 +16,10 @@ export const common: Messages["common"] = {
   saveFailed: "Couldn't save.",
   deleteFailed: "Couldn't delete.",
   requestFailed: "The request failed.",
+  password: "Password",
+  category: "Category",
+  tags: "Tags",
+  searchQuery: "Search terms",
   visibility: {
     public: "Public",
     unlisted: "Unlisted",

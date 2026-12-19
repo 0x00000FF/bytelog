@@ -1,9 +1,10 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { formatBytes } from "@/lib/format";
 import {
-  decryptFile, openPayload, SAFE_INLINE_TYPES, WrongPasswordError,
+  decryptFile, FileFetchError, openPayload, SAFE_INLINE_TYPES, WrongPasswordError,
   type EncryptedFileRef, type EntryPayload,
 } from "@/lib/protected-crypto";
 import type { Protection } from "@/lib/types";
@@ -29,6 +30,16 @@ export function UnlockProvider({ children }: { children: React.ReactNode }) {
 
 export const useUnlock = () => useContext(Ctx);
 
+/** Words for the errors lib/protected-crypto throws (it has none of its own); null for others. */
+export function useCryptoErrorText() {
+  const { m, fmt } = useI18n();
+  return useCallback((err: unknown): string | null => {
+    if (err instanceof WrongPasswordError) return m.protect.wrongPassword;
+    if (err instanceof FileFetchError) return fmt(m.protect.fileFetchFailed, { status: err.status });
+    return null;
+  }, [m, fmt]);
+}
+
 // ---- unlocking ---------------------------------------------------------------------------------
 
 /**
@@ -40,6 +51,7 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
   children: (payload: EntryPayload) => React.ReactNode;
   onUnlocked?: (payload: EntryPayload, password: string) => void;
 }) {
+  const { m } = useI18n();
   const { known, remember } = useUnlock();
   const [payload, setPayload] = useState<EntryPayload | null>(null);
   const [password, setPassword] = useState("");
@@ -57,11 +69,11 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
       remember(pw);
       onUnlocked?.(p, pw);
     } catch (e) {
-      if (!quiet) setError(e instanceof WrongPasswordError ? e.message : "복호화하지 못했습니다.");
+      if (!quiet) setError(e instanceof WrongPasswordError ? m.protect.wrongPassword : m.protect.decryptFailed);
     } finally {
       setBusy(false);
     }
-  }, [protection, remember, onUnlocked]);
+  }, [protection, remember, onUnlocked, m]);
 
   useEffect(() => {
     if (payload || busy) return;
@@ -84,13 +96,13 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
         <input
           type="password"
           autoComplete="off"
-          placeholder="비밀번호"
+          placeholder={m.common.password}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          aria-label="비밀번호"
+          aria-label={m.common.password}
         />
         <button type="submit" disabled={busy || !password}>
-          <Icon icon={busy ? faSpinner : faUnlock} spin={busy} /> 열기
+          <Icon icon={busy ? faSpinner : faUnlock} spin={busy} /> {m.protect.open}
         </button>
       </div>
       {error && <p className="error"><Icon icon={faCircleExclamation} /> {error}</p>}
@@ -110,6 +122,8 @@ export function EncryptedFiles({ files }: { files: EncryptedFileRef[] }) {
 }
 
 function EncryptedFile({ file }: { file: EncryptedFileRef }) {
+  const { m } = useI18n();
+  const cryptoErrorText = useCryptoErrorText();
   const isImage = SAFE_INLINE_TYPES.has(file.type);
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -123,12 +137,12 @@ function EncryptedFile({ file }: { file: EncryptedFileRef }) {
       setUrl(objectUrl);
       return objectUrl;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "파일을 복호화하지 못했습니다.");
+      setError(cryptoErrorText(e) ?? m.protect.fileDecryptFailed);
       return null;
     } finally {
       setBusy(false);
     }
-  }, [file]);
+  }, [file, cryptoErrorText, m]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- previews decrypt as soon as they mount

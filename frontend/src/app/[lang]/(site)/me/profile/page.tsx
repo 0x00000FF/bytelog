@@ -1,12 +1,16 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
+import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Profile } from "@/lib/types";
 import { ProfileForm } from "./ProfileForm";
 
-export const metadata = { title: "프로필", robots: { index: false } };
+export async function generateMetadata() {
+  const { m } = await getI18n();
+  return { title: m.profile.form.title, robots: { index: false } };
+}
 
 async function Load() {
   const { user } = await getAuthState();
@@ -15,10 +19,11 @@ async function Load() {
   return profile && <ProfileForm profile={profile} />;
 }
 
-export default function Page() {
+export default async function Page() {
+  const { m } = await getI18n();
   return (
     <>
-      <h1 className="page-title">프로필</h1>
+      <h1 className="page-title">{m.profile.form.title}</h1>
       <Suspense fallback={<Loading />}>
         <Load />
       </Suspense>

@@ -7,15 +7,19 @@ import { Highlight } from "@/components/Highlight";
 import { VisibilityBadge } from "@/components/VisibilityBadge";
 import { Icon, faChevronLeft, faChevronRight, faMagnifyingGlass, faReply } from "@/components/icons";
 import { apiGet } from "@/lib/api-server";
-import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
+import { getI18n } from "@/i18n/server";
+import { categoryHref, entryHref } from "@/lib/format";
 import type { Page, SearchHit } from "@/lib/types";
 
-export const metadata = { title: "검색", robots: { index: false } };
+export async function generateMetadata() {
+  const { m } = await getI18n();
+  return { title: m.common.search, robots: { index: false } };
+}
 
 const termsOf = (q: string) => q.trim().split(/\s+/).filter(Boolean);
 
 async function Results({ searchParams }: { searchParams: PageProps<"/[lang]/search">["searchParams"] }) {
-  const sp = await searchParams;
+  const [sp, { m, plur, dateTime }] = await Promise.all([searchParams, getI18n()]);
   const q = typeof sp.q === "string" ? sp.q.slice(0, 200) : "";
   const page = typeof sp.page === "string" ? sp.page : "1";
   const terms = termsOf(q);
@@ -28,7 +32,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/[lang]/sear
 
   return (
     <>
-      <p className="muted search-summary">{data?.total ?? 0}건</p>
+      <p className="muted search-summary">{plur(m.pages.search.results, data?.total ?? 0)}</p>
       {data && data.items.length > 0 && (
         <ol className="entry-list">
           {data.items.map((h) => (
@@ -41,7 +45,7 @@ async function Results({ searchParams }: { searchParams: PageProps<"/[lang]/sear
               {h.snippet && <p className="excerpt plain"><Highlight text={h.snippet} terms={terms} /></p>}
               <div className="meta">
                 <AuthorLink author={h.author} />
-                <time dateTime={h.createdAt}>{formatDateTime(h.createdAt)}</time>
+                <time dateTime={h.createdAt}>{dateTime(h.createdAt)}</time>
                 {h.category && <Link href={categoryHref(h.category.slug)} className="category-link">{h.category.name}</Link>}
               </div>
               <TagList tags={h.tags} />
@@ -51,19 +55,20 @@ async function Results({ searchParams }: { searchParams: PageProps<"/[lang]/sear
       )}
       {pages > 1 && data && (
         <nav className="pager">
-          {data.page > 1 ? <Link href={href(data.page - 1)}><Icon icon={faChevronLeft} /> 이전</Link> : <span />}
+          {data.page > 1 ? <Link href={href(data.page - 1)}><Icon icon={faChevronLeft} /> {m.common.previous}</Link> : <span />}
           <span className="muted">{data.page} / {pages}</span>
-          {data.page < pages ? <Link href={href(data.page + 1)}>다음 <Icon icon={faChevronRight} /></Link> : <span />}
+          {data.page < pages ? <Link href={href(data.page + 1)}>{m.common.next} <Icon icon={faChevronRight} /></Link> : <span />}
         </nav>
       )}
     </>
   );
 }
 
-export default function Page({ searchParams }: PageProps<"/[lang]/search">) {
+export default async function Page({ searchParams }: PageProps<"/[lang]/search">) {
+  const { m } = await getI18n();
   return (
     <>
-      <h1 className="page-title"><Icon icon={faMagnifyingGlass} /> 검색</h1>
+      <h1 className="page-title"><Icon icon={faMagnifyingGlass} /> {m.common.search}</h1>
       <Suspense fallback={<Loading />}>
         <Results searchParams={searchParams} />
       </Suspense>

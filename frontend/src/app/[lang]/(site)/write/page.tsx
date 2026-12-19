@@ -1,10 +1,14 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
+import { getI18n } from "@/i18n/server";
 import { getAuthState } from "@/lib/session";
 import { NewPost } from "./NewPost";
 
-export const metadata = { title: "글쓰기", robots: { index: false } };
+export async function generateMetadata() {
+  const { m } = await getI18n();
+  return { title: m.nav.write, robots: { index: false } };
+}
 
 async function Write({ searchParams }: { searchParams: PageProps<"/[lang]/write">["searchParams"] }) {
   const { user } = await getAuthState();
@@ -15,10 +19,11 @@ async function Write({ searchParams }: { searchParams: PageProps<"/[lang]/write"
   return <NewPost draftId={draftId} />;
 }
 
-export default function Page({ searchParams }: PageProps<"/[lang]/write">) {
+export default async function Page({ searchParams }: PageProps<"/[lang]/write">) {
+  const { m } = await getI18n();
   return (
     <>
-      <h1 className="page-title">새 글</h1>
+      <h1 className="page-title">{m.pages.write.heading}</h1>
       <Suspense fallback={<Loading />}>
         <Write searchParams={searchParams} />
       </Suspense>

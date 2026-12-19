@@ -2,12 +2,16 @@ import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { Icon, faClockRotateLeft } from "@/components/icons";
+import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { RevisionSummary, Thread } from "@/lib/types";
 import { History } from "./History";
 
-export const metadata = { title: "기록", robots: { index: false } };
+export async function generateMetadata() {
+  const { m } = await getI18n();
+  return { title: m.pages.history.title, robots: { index: false } };
+}
 
 async function Load({ params }: { params: PageProps<"/[lang]/e/[id]/history">["params"] }) {
   const { id } = await params;
@@ -21,10 +25,11 @@ async function Load({ params }: { params: PageProps<"/[lang]/e/[id]/history">["p
   return <History entryId={id} title={thread.entry.title ?? thread.ancestors[0]?.title ?? ""} revisions={revisions} />;
 }
 
-export default function Page({ params }: PageProps<"/[lang]/e/[id]/history">) {
+export default async function Page({ params }: PageProps<"/[lang]/e/[id]/history">) {
+  const { m } = await getI18n();
   return (
     <>
-      <h1 className="page-title"><Icon icon={faClockRotateLeft} /> 기록</h1>
+      <h1 className="page-title"><Icon icon={faClockRotateLeft} /> {m.pages.history.title}</h1>
       <Suspense fallback={<Loading />}>
         <Load params={params} />
       </Suspense>

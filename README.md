@@ -162,12 +162,28 @@ cd frontend && npm install && npm run dev                        # http://localh
 `ReverseProxy__KnownProxies__0` 등). Next.js의 `API_INTERNAL_URL`은 **빌드 시점**에
 rewrite로 고정된다.
 
+## 다국어 (한국어 · English · 日本語)
+
+- 페이지는 `app/[lang]` 아래에 있지만 주소에는 언어가 없다. `proxy.ts`가 `/e/abc`를
+  `/{lang}/e/abc`로 내부 rewrite한다. 언어는 `bytelog-lang` 쿠키(헤더의 언어 메뉴), 브라우저의
+  `Accept-Language`, 한국어 순으로 고른다. `/en/...`, `/ja/...` 링크는 쿠키를 정하고 접두사를
+  뗀 주소로 보낸다. 정적 셸은 언어마다 따로 만들어진다.
+- 언어팩은 `frontend/src/i18n/messages/{ko,en,ja}/`에 영역별 파일로 있다. 한국어가 기준이고
+  영어와 일본어는 그 타입을 따르므로 키가 빠지거나 남으면 빌드가 실패한다. 자리표시자는
+  `{name}`, 수는 `plural()`/`plur()`(Intl.PluralRules), 날짜와 숫자는 언어별 `Intl`로 쓴다.
+- API는 사람이 읽는 문장 대신 **오류 코드**(`entry.title_too_long|200`처럼 인자는 `|`로)를
+  보낸다. 프론트가 `errors` 팩으로 번역한다.
+- 글, 댓글, 이름 같은 내용은 쓴 그대로 보인다. 일본어 가나는 KoPubWorld에 없어 시스템
+  일본어 글꼴(Hiragino, Yu, Noto)로 대신한다.
+- 주소가 언어마다 따로 있지 않아 검색엔진에는 기본(한국어) 화면만 색인된다.
+
 ## 테스트
 
 ```sh
 cd backend && dotnet test                     # 단위: Argon2id(libargon2 호환), 텍스트 정규화, 검증 규칙
 python tests/smoke/api_smoke.py               # API E2E(빈 DB 필요) — tests/smoke/README.md
 cd tests/e2e && npm install && npm test       # 브라우저 E2E(Chrome headless)
+node tests/e2e/i18n.mjs                       # 영어·일본어 화면, 언어 선택, 오류 번역
 node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/crosscheck.py
                                               # 브라우저 암호화를 pyca/cryptography로 교차 복호화
 ```
@@ -181,7 +197,7 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
   다만 woff2는 원본(OTF)을 변환한 것이라 약관상 "수정본"(제2조④)에 해당한다.
   공개 운영 전에 최신 약관을 공식 배포처에서 확인할 것.
 - 아이콘: Font Awesome Free(SVG, `@fortawesome/react-fontawesome`, brands 포함). 네이버와
-  카카오는 Font Awesome에 없어서 브랜드색 배지로 대신한다.
+  카카오는 Font Awesome에 없어서 각 로그인 버튼 심볼을 SVG로 그렸다.
 
 ## 남은 일 / 알려진 제약
 

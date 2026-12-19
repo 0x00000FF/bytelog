@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Loading } from "@/components/Loading";
 import { Icon, faCircleExclamation, faFloppyDisk, faPlus, faTrash } from "@/components/icons";
-import { ApiError, api } from "@/lib/api-client";
+import { useI18n } from "@/i18n/client";
+import { api } from "@/lib/api-client";
 import type { Category } from "@/lib/types";
 
 interface Row { slug: string; name: string; newSlug: string; position: number; postCount: number }
@@ -12,6 +13,8 @@ interface Row { slug: string; name: string; newSlug: string; position: number; p
 const toRow = (c: Category): Row => ({ slug: c.slug, name: c.name, newSlug: c.slug, position: c.position, postCount: c.postCount });
 
 export function CategoryManager() {
+  const { m, fmt, num, errorText } = useI18n();
+  const t = m.admin.categories;
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [draft, setDraft] = useState({ name: "", slug: "" });
@@ -19,8 +22,8 @@ export function CategoryManager() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api<Category[]>("/api/categories").then((c) => setRows(c.map(toRow)), () => setErrors(["불러오지 못했습니다."]));
-  }, []);
+    api<Category[]>("/api/categories").then((c) => setRows(c.map(toRow)), () => setErrors([m.common.loadFailed]));
+  }, [m]);
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -31,7 +34,7 @@ export function CategoryManager() {
       router.refresh();
       return true;
     } catch (e) {
-      setErrors(e instanceof ApiError ? e.messages : ["요청하지 못했습니다."]);
+      setErrors(errorText(e, m.common.requestFailed));
       return false;
     } finally {
       setBusy(false);
@@ -44,25 +47,25 @@ export function CategoryManager() {
     <div className="category-manager">
       <table className="admin-table">
         <thead>
-          <tr><th>이름</th><th>슬러그</th><th>순서</th><th className="num">글</th><th /></tr>
+          <tr><th>{t.name}</th><th>{t.slug}</th><th>{t.order}</th><th className="num">{t.posts}</th><th /></tr>
         </thead>
         <tbody>
           {rows === null && <tr><td colSpan={5}><Loading /></td></tr>}
           {(rows ?? []).map((r, i) => (
             <tr key={r.slug}>
-              <td><input value={r.name} onChange={(e) => update(i, { name: e.target.value })} aria-label="이름" /></td>
-              <td><input value={r.newSlug} onChange={(e) => update(i, { newSlug: e.target.value })} aria-label="슬러그" /></td>
-              <td><input type="number" value={r.position} onChange={(e) => update(i, { position: Number(e.target.value) })} aria-label="순서" className="position-input" /></td>
-              <td className="num">{r.postCount}</td>
+              <td><input value={r.name} onChange={(e) => update(i, { name: e.target.value })} aria-label={t.name} /></td>
+              <td><input value={r.newSlug} onChange={(e) => update(i, { newSlug: e.target.value })} aria-label={t.slug} /></td>
+              <td><input type="number" value={r.position} onChange={(e) => update(i, { position: Number(e.target.value) })} aria-label={t.order} className="position-input" /></td>
+              <td className="num">{num(r.postCount)}</td>
               <td className="row-actions">
-                <button type="button" className="icon-button save" disabled={busy} aria-label={`${r.name} 저장`}
+                <button type="button" className="icon-button save" disabled={busy} aria-label={fmt(m.admin.saveOf, { name: r.name })}
                   onClick={() => run(() => api(`/api/categories/${encodeURIComponent(r.slug)}`, {
                     method: "PUT", json: { name: r.name, slug: r.newSlug, position: r.position },
                   }))}>
                   <Icon icon={faFloppyDisk} />
                 </button>
-                <button type="button" className="icon-button" disabled={busy} aria-label={`${r.name} 삭제`}
-                  onClick={() => confirm(`'${r.name}' 카테고리를 삭제할까요?`)
+                <button type="button" className="icon-button" disabled={busy} aria-label={fmt(m.admin.deleteOf, { name: r.name })}
+                  onClick={() => confirm(fmt(t.confirmDelete, { name: r.name }))
                     && run(() => api(`/api/categories/${encodeURIComponent(r.slug)}`, { method: "DELETE" }))}>
                   <Icon icon={faTrash} />
                 </button>
@@ -83,13 +86,13 @@ export function CategoryManager() {
           if (ok) setDraft({ name: "", slug: "" });
         }}
       >
-        <input placeholder="새 카테고리 이름" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required />
-        <input placeholder="슬러그 (선택)" value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} />
-        <button type="submit" disabled={busy}><Icon icon={faPlus} /> 추가</button>
+        <input placeholder={t.newName} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} required />
+        <input placeholder={t.slugOptional} value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} />
+        <button type="submit" disabled={busy}><Icon icon={faPlus} /> {m.common.add}</button>
       </form>
 
       {errors.length > 0 && (
-        <ul className="error">{errors.map((m, i) => <li key={i}><Icon icon={faCircleExclamation} /> {m}</li>)}</ul>
+        <ul className="error">{errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}</ul>
       )}
     </div>
   );

@@ -15,6 +15,10 @@ export const common = {
   saveFailed: "저장하지 못했습니다.",
   deleteFailed: "삭제하지 못했습니다.",
   requestFailed: "요청하지 못했습니다.",
+  password: "비밀번호",
+  category: "카테고리",
+  tags: "태그",
+  searchQuery: "검색어",
   visibility: {
     public: "공개",
     unlisted: "링크공개",

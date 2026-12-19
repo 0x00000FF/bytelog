@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { useWidth } from "./useWidth";
 import "./charts.css";
 
@@ -32,6 +33,7 @@ export function LineChart({ title, labels, series }: {
   labels: string[];
   series: LineSeries[];
 }) {
+  const { m, num } = useI18n();
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   const [plotRef, W] = useWidth<HTMLDivElement>();
@@ -57,17 +59,17 @@ export function LineChart({ title, labels, series }: {
           {series.length > 1 && series.map((s) => (
             <span key={s.name}><span className="key" style={{ background: s.color }} />{s.name}</span>
           ))}
-          <button type="button" className="viz-toggle" onClick={() => setTable((t) => !t)}>{table ? "차트" : "표"}</button>
+          <button type="button" className="viz-toggle" onClick={() => setTable((t) => !t)}>{table ? m.charts.chart : m.charts.table}</button>
         </div>
       </div>
 
       {table ? (
         <div className="viz-table-wrap">
           <table className="viz-table">
-            <thead><tr><th>날짜</th>{series.map((s) => <th key={s.name}>{s.name}</th>)}</tr></thead>
+            <thead><tr><th>{m.charts.date}</th>{series.map((s) => <th key={s.name}>{s.name}</th>)}</tr></thead>
             <tbody>
               {labels.map((l, i) => (
-                <tr key={l}><td>{l}</td>{series.map((s) => <td key={s.name}>{s.values[i].toLocaleString("ko-KR")}</td>)}</tr>
+                <tr key={l}><td>{l}</td>{series.map((s) => <td key={s.name}>{num(s.values[i])}</td>)}</tr>
               ))}
             </tbody>
           </table>
@@ -78,7 +80,7 @@ export function LineChart({ title, labels, series }: {
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} stroke="var(--viz-grid)" strokeWidth={1} />
-                <text x={PAD.left - 8} y={y(t)} textAnchor="end" dominantBaseline="middle">{t.toLocaleString("ko-KR")}</text>
+                <text x={PAD.left - 8} y={y(t)} textAnchor="end" dominantBaseline="middle">{num(t)}</text>
               </g>
             ))}
             {labels.map((l, i) => (i % every === 0 || i === n - 1) && (
@@ -105,7 +107,7 @@ export function LineChart({ title, labels, series }: {
             }}>
               <div>{labels[hover]}</div>
               {series.map((s) => (
-                <div key={s.name}><span className="key" style={{ background: s.color }} />{s.name} <b>{s.values[hover].toLocaleString("ko-KR")}</b></div>
+                <div key={s.name}><span className="key" style={{ background: s.color }} />{s.name} <b>{num(s.values[hover])}</b></div>
               ))}
             </div>
           )}

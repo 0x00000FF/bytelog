@@ -1,8 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense, cache } from "react";
 import { BarChart, RankList } from "@/components/charts/BarChart";
 import { LineChart } from "@/components/charts/LineChart";
 import { Loading } from "@/components/Loading";
+import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { entryHref } from "@/lib/format";
 
@@ -15,7 +17,6 @@ interface Stats {
 }
 
 const RANGES = [7, 30, 90];
-const fmtDay = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 type SearchParams = PageProps<"/[lang]/admin">["searchParams"];
 
@@ -28,66 +29,75 @@ const daysOf = async (searchParams: SearchParams) => {
 const getStats = cache(async (days: number) => apiGet<Stats>(`/api/admin/stats?days=${days}`));
 
 async function RangePicker({ searchParams }: { searchParams: SearchParams }) {
-  const days = await daysOf(searchParams);
-  return RANGES.map((d) => <Link key={d} href={`/admin?days=${d}`} className={d === days ? "active" : undefined}>{d}일</Link>);
+  const [days, { m, plur }] = await Promise.all([daysOf(searchParams), getI18n()]);
+  return RANGES.map((d) => <Link key={d} href={`/admin?days=${d}`} className={d === days ? "active" : undefined}>{plur(m.admin.stats.days, d)}</Link>);
 }
 
 async function Tiles({ searchParams }: { searchParams: SearchParams }) {
-  const days = await daysOf(searchParams);
+  const [days, { m, plur, num }] = await Promise.all([daysOf(searchParams), getI18n()]);
   const s = await getStats(days);
   if (!s) return null;
+  const t = m.admin.stats;
   const tiles = [
-    ["오늘 조회", s.todayViews], ["오늘 방문자", s.todayVisitors],
-    [`${days}일 조회`, s.views], [`${days}일 방문자`, s.visitors], ["봇 요청", s.botViews],
+    [t.todayViews, s.todayViews], [t.todayVisitors, s.todayVisitors],
+    [plur(t.rangeViews, days), s.views], [plur(t.rangeVisitors, days), s.visitors], [t.botViews, s.botViews],
   ] as const;
   return tiles.map(([label, value]) => (
-    <div key={label} className="stat-tile"><div className="label">{label}</div><div className="value">{value.toLocaleString("ko-KR")}</div></div>
+    <div key={label} className="stat-tile"><div className="label">{label}</div><div className="value">{num(value)}</div></div>
   ));
 }
 
 async function Daily({ searchParams }: { searchParams: SearchParams }) {
-  const s = await getStats(await daysOf(searchParams));
+  const [s, { m, fmt }] = await Promise.all([getStats(await daysOf(searchParams)), getI18n()]);
+  const t = m.admin.stats;
   return s && (
     <LineChart
-      title="일별 조회와 방문자"
-      labels={s.daily.map((d) => fmtDay(d.day))}
+      title={t.daily}
+      labels={s.daily.map((d) => fmt(t.dayLabel, { m: Number(d.day.slice(5, 7)), d: Number(d.day.slice(8, 10)) }))}
       series={[
-        { name: "조회", color: "var(--series-1)", values: s.daily.map((d) => d.views) },
-        { name: "방문자", color: "var(--series-2)", values: s.daily.map((d) => d.visitors) },
+        { name: t.views, color: "var(--series-1)", values: s.daily.map((d) => d.views) },
+        { name: t.visitors, color: "var(--series-2)", values: s.daily.map((d) => d.visitors) },
       ]}
     />
   );
 }
 
 async function Hourly({ searchParams }: { searchParams: SearchParams }) {
-  const s = await getStats(await daysOf(searchParams));
-  return s && <BarChart title="시간대별 조회" labels={s.hourly.map((h) => `${h.hour}시`)} values={s.hourly.map((h) => h.views)} />;
+  const [s, { m, fmt }] = await Promise.all([getStats(await daysOf(searchParams)), getI18n()]);
+  const t = m.admin.stats;
+  return s && (
+    <BarChart title={t.hourly} valueName={t.views} labels={s.hourly.map((h) => fmt(t.hourLabel, { h: h.hour }))} values={s.hourly.map((h) => h.views)} />
+  );
 }
 
 async function TopEntries({ searchParams }: { searchParams: SearchParams }) {
-  const s = await getStats(await daysOf(searchParams));
+  const [s, { m }] = await Promise.all([getStats(await daysOf(searchParams)), getI18n()]);
   return s && (
-    <RankList title="많이 본 글" rows={s.topEntries.map((e) => ({
+    <RankList title={m.admin.stats.topEntries} rows={s.topEntries.map((e) => ({
       key: e.key ?? e.label, value: e.views, label: e.key ? <Link href={entryHref(e.key)}>{e.label}</Link> : e.label,
     }))} />
   );
 }
 
 async function TopReferrers({ searchParams }: { searchParams: SearchParams }) {
-  const s = await getStats(await daysOf(searchParams));
-  return s && <RankList title="유입 경로" rows={s.topReferrers.map((r) => ({ key: r.label, value: r.views, label: r.label }))} />;
+  const [s, { m }] = await Promise.all([getStats(await daysOf(searchParams)), getI18n()]);
+  return s && <RankList title={m.admin.stats.topReferrers} rows={s.topReferrers.map((r) => ({ key: r.label, value: r.views, label: r.label }))} />;
 }
 
-export const metadata = { title: "통계" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { m } = await getI18n();
+  return { title: m.admin.tabs.stats };
+}
 
-export default function Page({ searchParams }: PageProps<"/[lang]/admin">) {
+export default async function Page({ searchParams }: PageProps<"/[lang]/admin">) {
+  const { m, plur } = await getI18n();
   return (
     <>
       <div className="admin-toolbar">
-        <h1 className="admin-title">통계</h1>
+        <h1 className="admin-title">{m.admin.tabs.stats}</h1>
         <span className="spacer" />
-        <nav className="range-picker" aria-label="기간">
-          <Suspense fallback={RANGES.map((d) => <span key={d}>{d}일</span>)}>
+        <nav className="range-picker" aria-label={m.admin.stats.range}>
+          <Suspense fallback={RANGES.map((d) => <span key={d}>{plur(m.admin.stats.days, d)}</span>)}>
             <RangePicker searchParams={searchParams} />
           </Suspense>
         </nav>

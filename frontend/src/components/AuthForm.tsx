@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { ApiError, api } from "@/lib/api-client";
 import { Icon, faCircleExclamation, faSpinner } from "./icons";
 
@@ -11,6 +12,7 @@ function safeNext(next: string | null) {
 }
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
+  const { m, fmt, errorText } = useI18n();
   const router = useRouter();
   const params = useSearchParams();
   const [username, setUsername] = useState("");
@@ -37,11 +39,9 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
       router.push(safeNext(params.get("next")));
       router.refresh();
     } catch (err) {
-      if (err instanceof ApiError) {
-        setErrors(err.messages);
-        if (err.status === 429 && err.problem.retryAfterSeconds) setRetryAt(Date.now() + err.problem.retryAfterSeconds * 1000);
-      } else {
-        setErrors(["요청하지 못했습니다."]);
+      setErrors(errorText(err, m.common.requestFailed));
+      if (err instanceof ApiError && err.status === 429 && err.problem.retryAfterSeconds) {
+        setRetryAt(Date.now() + err.problem.retryAfterSeconds * 1000);
       }
     } finally {
       setBusy(false);
@@ -50,21 +50,21 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   return (
     <form className="auth-form" onSubmit={submit}>
-      <input autoComplete="username" placeholder="사용자 이름" value={username} onChange={(e) => setUsername(e.target.value)} required />
+      <input autoComplete="username" placeholder={m.auth.username} value={username} onChange={(e) => setUsername(e.target.value)} required />
       <input
         type="password"
         autoComplete={mode === "login" ? "current-password" : "new-password"}
-        placeholder="비밀번호"
+        placeholder={m.common.password}
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         required
       />
       {errors.length > 0 && (
-        <ul className="error">{errors.map((m, i) => <li key={i}><Icon icon={faCircleExclamation} /> {m}</li>)}</ul>
+        <ul className="error">{errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}</ul>
       )}
-      {blockedFor > 0 && <p className="error">{Math.floor(blockedFor / 60)}분 {blockedFor % 60}초 후에 다시 시도할 수 있습니다.</p>}
+      {blockedFor > 0 && <p className="error">{fmt(m.auth.retryIn, { min: Math.floor(blockedFor / 60), sec: blockedFor % 60 })}</p>}
       <button type="submit" disabled={busy || blockedFor > 0}>
-        {busy && <Icon icon={faSpinner} spin />} {mode === "login" ? "로그인" : "가입"}
+        {busy && <Icon icon={faSpinner} spin />} {mode === "login" ? m.auth.login : m.auth.register}
       </button>
     </form>
   );

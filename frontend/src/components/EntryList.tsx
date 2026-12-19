@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
-import { categoryHref, formatDateTime } from "@/lib/format";
+import { useI18n } from "@/i18n/client";
+import { categoryHref } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
@@ -26,7 +29,8 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
   query?: Record<string, string>;
   showAllBadges?: boolean;
 }) {
-  if (page.items.length === 0) return <p className="empty">아직 글이 없습니다.</p>;
+  const { m, dateTime } = useI18n();
+  if (page.items.length === 0) return <p className="empty">{m.entry.noPosts}</p>;
   const pages = Math.max(1, Math.ceil(page.total / page.pageSize));
   const href = (p: number) => `${basePath}?${new URLSearchParams({ ...query, page: String(p) })}`;
 
@@ -46,7 +50,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
                 </Link>
               )}
               <AuthorLink author={e.author} />
-              <time dateTime={e.createdAt}>{formatDateTime(e.createdAt)}</time>
+              <time dateTime={e.createdAt}>{dateTime(e.createdAt)}</time>
               {e.replyCount > 0 && (
                 <span>
                   <Icon icon={faReply} /> {e.replyCount}
@@ -59,9 +63,9 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
       </ol>
       {pages > 1 && (
         <nav className="pager">
-          {page.page > 1 ? <Link href={href(page.page - 1)}><Icon icon={faChevronLeft} /> 이전</Link> : <span />}
+          {page.page > 1 ? <Link href={href(page.page - 1)}><Icon icon={faChevronLeft} /> {m.common.previous}</Link> : <span />}
           <span className="muted">{page.page} / {pages}</span>
-          {page.page < pages ? <Link href={href(page.page + 1)}>다음 <Icon icon={faChevronRight} /></Link> : <span />}
+          {page.page < pages ? <Link href={href(page.page + 1)}>{m.common.next} <Icon icon={faChevronRight} /></Link> : <span />}
         </nav>
       )}
     </>

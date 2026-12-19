@@ -1,17 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { ApiError, api, uploadFile } from "@/lib/api-client";
 import {
   deleteDraft, draftTarget, findDraft, loadDraft, storeDraft, type ComposerState, type DraftSummary,
 } from "@/lib/drafts";
-import { formatBytes, formatDateTime } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import {
   encryptFile, openDraft, sealDraft, sealPayload, WrongPasswordError,
   type EncryptedFileRef, type EntryPayload, type Sealed,
 } from "@/lib/protected-crypto";
+import { RekeyError } from "@/lib/rekey";
 import type { Category, EntryInput, FileInfo, ReferenceInput, ReplyRewriteInput, ThreadKey, Visibility } from "@/lib/types";
 import { ReferenceEditor, toInput, toRow, type ReferenceRow } from "./ReferenceEditor";
+import { useCryptoErrorText } from "./Protected";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
 import { Icon, faCircleExclamation, faFloppyDisk, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
@@ -61,6 +64,8 @@ export function Composer({
   /** Resume this draft (new posts). Reply and edit drafts are found by their target. */
   draftId?: string;
 }) {
+  const { m, fmt, plur, dateTime, errorText } = useI18n();
+  const cryptoErrorText = useCryptoErrorText();
   const allowed: Visibility[] = isRoot ? ["public", "unlisted", "protected", "private"] : ["public", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
     allowed.includes(initial.visibility) ? initial.visibility : allowed[0]);
@@ -152,7 +157,7 @@ export function Composer({
     let live = true;
     if (initialDraftId) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- async load; state changes after the fetch
-      resume(initialDraftId).catch(() => { if (live) setErrors(["임시저장본을 불러오지 못했습니다."]); });
+      resume(initialDraftId).catch(() => { if (live) setErrors([m.composer.draft.loadFailed]); });
     } else if (target !== "new") {
       findDraft(target).then((d) => { if (live && d) setOffer(d); }).catch(() => {});
     }
@@ -167,7 +172,7 @@ export function Composer({
     let encrypted = encryptedFiles;
     if (newFiles.length === 0) return { plain, encrypted };
     for (const f of newFiles) {
-      setBusy(`올리는 중: ${f.name}`);
+      setBusy(fmt(m.composer.uploading, { name: f.name }));
       if (isProtected) {
         const enc = await encryptFile(f);
         const up = await uploadFile(enc.blob, "encrypted.bin", true);
@@ -186,7 +191,7 @@ export function Composer({
   async function saveDraft(manual: boolean) {
     if (saving.current || locked) return;
     if (isProtected && password.length < 8) {
-      if (manual) setErrors(["비밀번호를 입력하세요."]);
+      if (manual) setErrors([m.composer.passwordRequired]);
       return;
     }
     saving.current = true;
@@ -200,7 +205,7 @@ export function Composer({
       setSavedAt(saved.updatedAt);
       savedJson.current = JSON.stringify(snapshot);
     } catch (err) {
-      if (manual) setErrors(err instanceof ApiError ? err.messages : ["임시저장하지 못했습니다."]);
+      if (manual) setErrors(errorText(err, m.composer.draft.saveFailed));
     } finally {
       saving.current = false;
       setBusy(null);
@@ -226,15 +231,15 @@ export function Composer({
     const references = refs.map(toInput).filter((r): r is ReferenceInput => r !== null);
 
     if (isProtected && isRoot) {
-      if (password.length < 8) return setErrors(["비밀번호는 8자 이상이어야 합니다."]);
-      if (password !== password2) return setErrors(["비밀번호 확인이 일치하지 않습니다."]);
+      if (password.length < 8) return setErrors([m.composer.passwordTooShort]);
+      if (password !== password2) return setErrors([m.composer.passwordMismatch]);
     }
 
     try {
       const { plain, encrypted } = await uploadPending();
       let input: EntryInput;
       if (isProtected) {
-        setBusy("저장하는 중…");
+        setBusy(m.composer.saving);
         const payload: EntryPayload = {
           v: 1,
           ...(isRoot ? {} : { title: title.trim() || undefined }),
@@ -253,7 +258,7 @@ export function Composer({
         input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags, fileIds: plain.map((f) => f.id), references };
       }
 
-      setBusy("저장하는 중…");
+      setBusy(m.composer.saving);
       // A post whose protection changes (on, off, or a new password) takes its replies along.
       let replies: ReplyRewriteInput[] | undefined;
       if (mode === "edit" && isRoot && rekey) {
@@ -276,10 +281,18 @@ export function Composer({
       savedJson.current = stateJson;
       onDone(id);
     } catch (err) {
-      setErrors(err instanceof ApiError ? err.messages : [err instanceof Error ? err.message : String(err)]);
+      setErrors(err instanceof ApiError ? errorText(err, m.common.saveFailed) : [describeError(err)]);
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Errors thrown in the browser (encryption, re-encoding replies) in the reader's language. */
+  function describeError(err: unknown): string {
+    if (err instanceof RekeyError) {
+      return err.code === "noPassword" ? m.protect.noReplyPassword : fmt(m.protect.attachmentFetchFailed, { name: err.fileName ?? "" });
+    }
+    return cryptoErrorText(err) ?? (err instanceof Error ? err.message : String(err));
   }
 
   // ---- render -----------------------------------------------------------------------------------
@@ -293,15 +306,15 @@ export function Composer({
           try {
             await openSealed(locked, unlockPassword);
           } catch (err) {
-            setErrors([err instanceof WrongPasswordError ? err.message : "열지 못했습니다."]);
+            setErrors([err instanceof WrongPasswordError ? m.protect.wrongPassword : m.composer.openFailed]);
           }
         }}
       >
         <div className="row">
           <Icon icon={faLock} className="muted" />
-          <input type="password" autoComplete="off" placeholder="비밀번호" aria-label="비밀번호"
+          <input type="password" autoComplete="off" placeholder={m.common.password} aria-label={m.common.password}
             value={unlockPassword} onChange={(e) => setUnlockPassword(e.target.value)} />
-          <button type="submit" disabled={!unlockPassword}>열기</button>
+          <button type="submit" disabled={!unlockPassword}>{m.protect.open}</button>
         </div>
         {errors.length > 0 && <p className="error"><Icon icon={faCircleExclamation} /> {errors[0]}</p>}
       </form>
@@ -312,29 +325,29 @@ export function Composer({
     <form className={`composer${compact ? " compact" : ""}`} onSubmit={submit}>
       {offer && (
         <div className="draft-offer">
-          <span><Icon icon={faFloppyDisk} /> 임시저장 · {formatDateTime(offer.updatedAt)}</span>
+          <span><Icon icon={faFloppyDisk} /> {fmt(m.composer.draft.offer, { date: dateTime(offer.updatedAt) })}</span>
           <span className="draft-offer-actions">
-            <button type="button" className="link-button" onClick={() => resume(offer.id).catch(() => setErrors(["임시저장본을 불러오지 못했습니다."]))}>불러오기</button>
-            <button type="button" className="link-button danger" onClick={() => { void deleteDraft(offer.id).catch(() => {}); setOffer(null); }}>버리기</button>
+            <button type="button" className="link-button" onClick={() => resume(offer.id).catch(() => setErrors([m.composer.draft.loadFailed]))}>{m.composer.draft.load}</button>
+            <button type="button" className="link-button danger" onClick={() => { void deleteDraft(offer.id).catch(() => {}); setOffer(null); }}>{m.composer.draft.discard}</button>
           </span>
         </div>
       )}
 
       {allowed.length > 1 && (
         <fieldset className="visibility-picker">
-          <legend className="sr-only">공개 범위</legend>
+          <legend className="sr-only">{m.composer.visibility}</legend>
           {allowed.map((v) => (
             <label key={v} className={visibility === v ? "selected" : ""}>
               <input type="radio" name="visibility" value={v} checked={visibility === v} onChange={() => setVisibility(v)} />
-              <Icon icon={VISIBILITY[v].icon} /> {VISIBILITY[v].label}
+              <Icon icon={VISIBILITY[v].icon} /> {m.common.visibility[v]}
             </label>
           ))}
         </fieldset>
       )}
 
       {isRoot && categories && categories.length > 0 && (
-        <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="카테고리">
-          <option value="">카테고리 없음</option>
+        <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label={m.common.category}>
+          <option value="">{m.composer.noCategory}</option>
           {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
         </select>
       )}
@@ -342,7 +355,7 @@ export function Composer({
       {(isRoot || !compact) && (
         <input
           className="title-input"
-          placeholder={isRoot ? "제목" : "제목 (선택)"}
+          placeholder={isRoot ? m.composer.title : m.composer.titleOptional}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           required={isRoot}
@@ -352,7 +365,7 @@ export function Composer({
 
       <textarea
         className="body-input plain"
-        placeholder={isRoot ? "본문" : "댓글"}
+        placeholder={isRoot ? m.composer.body : m.composer.comment}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         rows={compact ? 4 : 14}
@@ -367,7 +380,7 @@ export function Composer({
           {(isProtected ? encryptedFiles : plainFiles).map((f) => (
             <li key={f.id} className="file">
               <Icon icon={faPaperclip} /> {f.name} <span className="muted">{formatBytes(f.size)}</span>
-              <button type="button" className="icon-button" aria-label="첨부 제거"
+              <button type="button" className="icon-button" aria-label={m.composer.removeAttachment}
                 onClick={() => isProtected
                   ? setEncryptedFiles(encryptedFiles.filter((x) => x.id !== f.id))
                   : setPlainFiles(plainFiles.filter((x) => x.id !== f.id))}>
@@ -377,18 +390,18 @@ export function Composer({
           ))}
           {newFiles.map((f, i) => (
             <li key={`new-${i}`} className="file">
-              <Icon icon={faPaperclip} /> {f.name} <span className="muted">{formatBytes(f.size)} · 새 파일</span>
-              <button type="button" className="icon-button" aria-label="첨부 제거" onClick={() => setNewFiles(newFiles.filter((_, j) => j !== i))}>
+              <Icon icon={faPaperclip} /> {f.name} <span className="muted">{formatBytes(f.size)} · {m.composer.newFile}</span>
+              <button type="button" className="icon-button" aria-label={m.composer.removeAttachment} onClick={() => setNewFiles(newFiles.filter((_, j) => j !== i))}>
                 <Icon icon={faXmark} />
               </button>
             </li>
           ))}
         </ul>
         {droppedFiles > 0 && (
-          <p className="hint warn">기존 첨부 {droppedFiles}개가 빠집니다.</p>
+          <p className="hint warn">{plur(m.composer.droppedFiles, droppedFiles)}</p>
         )}
         <label className="link-button file-picker">
-          <Icon icon={faPaperclip} /> 파일 첨부
+          <Icon icon={faPaperclip} /> {m.composer.attachFile}
           <input
             type="file"
             multiple
@@ -403,26 +416,26 @@ export function Composer({
       {isProtected && isRoot && (
         <div className="password-box">
           <div className="row">
-            <input type="password" autoComplete="new-password" placeholder="비밀번호" value={password} onChange={(e) => setTypedPassword({ pw: e.target.value, pw2: password2 })} />
-            <input type="password" autoComplete="new-password" placeholder="비밀번호 확인" value={password2} onChange={(e) => setTypedPassword({ pw: password, pw2: e.target.value })} />
+            <input type="password" autoComplete="new-password" placeholder={m.common.password} value={password} onChange={(e) => setTypedPassword({ pw: e.target.value, pw2: password2 })} />
+            <input type="password" autoComplete="new-password" placeholder={m.composer.passwordConfirm} value={password2} onChange={(e) => setTypedPassword({ pw: password, pw2: e.target.value })} />
           </div>
         </div>
       )}
 
       {errors.length > 0 && (
         <ul className="error">
-          {errors.map((m, i) => <li key={i}><Icon icon={faCircleExclamation} /> {m}</li>)}
+          {errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}
         </ul>
       )}
 
       <div className="actions">
-        {savedAt && <span className="muted draft-status">임시저장 {formatDateTime(savedAt)}</span>}
-        {onCancel && <button type="button" className="secondary" onClick={onCancel} disabled={!!busy}>취소</button>}
+        {savedAt && <span className="muted draft-status">{fmt(m.composer.draft.savedAt, { date: dateTime(savedAt) })}</span>}
+        {onCancel && <button type="button" className="secondary" onClick={onCancel} disabled={!!busy}>{m.common.cancel}</button>}
         <button type="button" className="secondary" onClick={() => void saveDraft(true)} disabled={!!busy || !hasContent}>
-          <Icon icon={faFloppyDisk} /> 임시저장
+          <Icon icon={faFloppyDisk} /> {m.composer.draft.save}
         </button>
         <button type="submit" disabled={!!busy}>
-          {busy ? <><Icon icon={faSpinner} spin /> {busy}</> : mode === "create" ? (isRoot ? "발행" : "댓글 달기") : "저장"}
+          {busy ? <><Icon icon={faSpinner} spin /> {busy}</> : mode === "create" ? (isRoot ? m.composer.publish : m.composer.postComment) : m.common.save}
         </button>
       </div>
     </form>

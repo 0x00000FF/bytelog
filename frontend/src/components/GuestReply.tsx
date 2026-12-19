@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ApiError, api } from "@/lib/api-client";
+import { useI18n } from "@/i18n/client";
+import { api } from "@/lib/api-client";
 import { sealPayload } from "@/lib/protected-crypto";
 import type { ThreadKey } from "@/lib/types";
 import { Icon, faCircleExclamation, faSpinner } from "./icons";
@@ -14,6 +15,7 @@ import { Icon, faCircleExclamation, faSpinner } from "./icons";
 export function GuestReply({ parentId, replyKey, onDone }: {
   parentId: string; replyKey: { locked: boolean; key: ThreadKey | null }; onDone?: () => void;
 }) {
+  const { m, errorText } = useI18n();
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -36,7 +38,7 @@ export function GuestReply({ parentId, replyKey, onDone }: {
       onDone?.();
       router.refresh();
     } catch (err) {
-      setErrors(err instanceof ApiError ? err.messages : ["등록하지 못했습니다."]);
+      setErrors(errorText(err, m.auth.guest.failed));
     } finally {
       setBusy(false);
     }
@@ -46,13 +48,13 @@ export function GuestReply({ parentId, replyKey, onDone }: {
   return (
     <form className="composer compact guest-reply" onSubmit={submit}>
       <div className="row">
-        <input placeholder="이름" aria-label="이름" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} required />
-        <input type="email" placeholder="이메일" aria-label="이메일" value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} required />
+        <input placeholder={m.auth.guest.name} aria-label={m.auth.guest.name} value={name} maxLength={20} onChange={(e) => setName(e.target.value)} required />
+        <input type="email" placeholder={m.auth.guest.email} aria-label={m.auth.guest.email} value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} required />
       </div>
-      <textarea className="body-input plain" placeholder="댓글" rows={4} value={body} onChange={(e) => setBody(e.target.value)} required />
-      {errors.length > 0 && <ul className="error">{errors.map((m, i) => <li key={i}><Icon icon={faCircleExclamation} /> {m}</li>)}</ul>}
+      <textarea className="body-input plain" placeholder={m.auth.guest.body} rows={4} value={body} onChange={(e) => setBody(e.target.value)} required />
+      {errors.length > 0 && <ul className="error">{errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}</ul>}
       <div className="actions">
-        <button type="submit" disabled={busy}>{busy && <Icon icon={faSpinner} spin />} 댓글 달기</button>
+        <button type="submit" disabled={busy}>{busy && <Icon icon={faSpinner} spin />} {m.auth.guest.submit}</button>
       </div>
     </form>
   );

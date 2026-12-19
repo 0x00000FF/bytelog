@@ -16,6 +16,10 @@ export const common: Messages["common"] = {
   saveFailed: "保存できませんでした。",
   deleteFailed: "削除できませんでした。",
   requestFailed: "リクエストに失敗しました。",
+  password: "パスワード",
+  category: "カテゴリー",
+  tags: "タグ",
+  searchQuery: "検索キーワード",
   visibility: {
     public: "公開",
     unlisted: "限定公開",

@@ -1,11 +1,17 @@
+import type { Metadata } from "next";
+import { getI18n } from "@/i18n/server";
 import { EntryAdmin } from "../EntryAdmin";
 
-export const metadata = { title: "댓글" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { m } = await getI18n();
+  return { title: m.admin.tabs.comments };
+}
 
-export default function Page() {
+export default async function Page() {
+  const { m } = await getI18n();
   return (
     <>
-      <h1 className="admin-title">댓글</h1>
+      <h1 className="admin-title">{m.admin.tabs.comments}</h1>
       <EntryAdmin kind="comments" />
     </>
   );

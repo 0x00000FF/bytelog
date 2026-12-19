@@ -1,3 +1,21 @@
 import type { Messages } from "../ko";
 
-export const entry: Messages["entry"] = {};
+export const entry: Messages["entry"] = {
+  noPosts: "No posts yet.",
+  deleted: "Deleted",
+  deletedNotice: "This was deleted.",
+  unavailable: "Unavailable",
+  postBy: "Post by {name}",
+  referencedBy: "Referenced by",
+  comments: "Comments",
+  edited: "(edited)",
+  reply: "Reply",
+  history: "History",
+  confirmDeletePost: "Delete this post? Its comments will remain.",
+  confirmDeleteReply: "Delete this comment?",
+  references: "References",
+  sidebar: {
+    categories: "Categories",
+    tags: "Tags",
+  },
+};

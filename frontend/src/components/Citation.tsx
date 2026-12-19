@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useI18n } from "@/i18n/client";
 import { entryHref } from "@/lib/format";
 import { safeHttpUrl } from "@/lib/protected-crypto";
 import type { CitationFields, ReferenceKind } from "@/lib/types";
@@ -34,8 +37,9 @@ function Parts({ parts }: { parts: React.ReactNode[] }) {
  * entry:       a link to the entry
  */
 export function Citation(r: CitationProps) {
+  const { m } = useI18n();
   if (r.kind === "entry") {
-    if (r.unavailable || !r.entryId) return <span className="muted">{r.label ? `${r.label} — ` : ""}{r.deleted ? "삭제된 엔트리" : "볼 수 없는 엔트리"}</span>;
+    if (r.unavailable || !r.entryId) return <span className="muted">{r.label ? `${r.label} — ` : ""}{r.deleted ? m.entry.deleted : m.entry.unavailable}</span>;
     return (
       <Link href={entryHref(r.entryId)}>
         {r.label ?? r.title ?? r.entryId}

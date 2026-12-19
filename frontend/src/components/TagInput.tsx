@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useI18n } from "@/i18n/client";
 import { Icon, faTag, faXmark } from "./icons";
 
 export const MAX_TAGS = 10;
@@ -15,6 +16,7 @@ export function normalizeTag(raw: string): string | null {
 
 /** Tags as removable badges. Typing "," or Enter turns the text into a badge; pasted "a, b, c" becomes three. */
 export function TagInput({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {
+  const { m, fmt } = useI18n();
   const [draft, setDraft] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
 
@@ -38,7 +40,7 @@ export function TagInput({ value, onChange }: { value: string[]; onChange: (tags
         {value.map((t) => (
           <li key={t} className="tag tag-chip">
             <Icon icon={faTag} /> {t}
-            <button type="button" className="chip-remove" aria-label={`${t} 태그 삭제`} onClick={() => onChange(value.filter((x) => x !== t))}>
+            <button type="button" className="chip-remove" aria-label={fmt(m.composer.tag.remove, { tag: t })} onClick={() => onChange(value.filter((x) => x !== t))}>
               <Icon icon={faXmark} />
             </button>
           </li>
@@ -47,8 +49,8 @@ export function TagInput({ value, onChange }: { value: string[]; onChange: (tags
           <li className="tag-input-field">
             <input
               value={draft}
-              placeholder={value.length === 0 ? "태그" : ""}
-              aria-label="태그 추가"
+              placeholder={value.length === 0 ? m.common.tags : ""}
+              aria-label={m.composer.tag.add}
               aria-invalid={invalid !== null}
               onChange={(e) => {
                 const v = e.target.value;
@@ -74,7 +76,7 @@ export function TagInput({ value, onChange }: { value: string[]; onChange: (tags
           </li>
         )}
       </ul>
-      {invalid && <p className="error">&lsquo;{invalid}&rsquo;은(는) 태그로 쓸 수 없습니다.</p>}
+      {invalid && <p className="error">{fmt(m.composer.tag.invalid, { tag: invalid })}</p>}
     </div>
   );
 }

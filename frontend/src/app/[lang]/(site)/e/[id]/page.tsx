@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { ThreadView } from "@/components/ThreadView";
+import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { CommentOptions, Thread } from "@/lib/types";
@@ -11,12 +12,12 @@ const getThread = (id: string) => apiGet<Thread>(`/api/entries/${encodeURICompon
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/e/[id]">): Promise<Metadata> {
   const { id } = await params;
-  const thread = await getThread(id);
-  if (!thread || thread.entry.deleted) return { title: "찾을 수 없음", robots: { index: false } };
+  const [thread, { m }] = await Promise.all([getThread(id), getI18n()]);
+  if (!thread || thread.entry.deleted) return { title: m.pages.entry.notFound, robots: { index: false } };
   const e = thread.entry;
   return {
-    title: e.title ?? thread.ancestors[0]?.title ?? "댓글",
-    description: e.protection ? "비밀번호로 보호된 글" : e.body.slice(0, 160),
+    title: e.title ?? thread.ancestors[0]?.title ?? m.pages.entry.replyTitle,
+    description: e.protection ? m.pages.entry.protectedDescription : e.body.slice(0, 160),
     // Only public entries are meant to be found.
     robots: e.visibility === "public" ? undefined : { index: false, follow: false },
   };

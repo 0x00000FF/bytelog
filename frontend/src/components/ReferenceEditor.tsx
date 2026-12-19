@@ -1,5 +1,6 @@
 "use client";
 
+import { useI18n } from "@/i18n/client";
 import type { ReferenceInput, ReferenceKind } from "@/lib/types";
 import { Icon, faPlus, faXmark } from "./icons";
 
@@ -20,11 +21,7 @@ export interface ReferenceRow {
   locator: string;
 }
 
-const KINDS: { kind: ReferenceKind; label: string }[] = [
-  { kind: "publication", label: "논문·도서" },
-  { kind: "web", label: "웹" },
-  { kind: "entry", label: "글" },
-];
+const KINDS: ReferenceKind[] = ["publication", "web", "entry"];
 
 const emptyRow = (kind: ReferenceKind): ReferenceRow => ({
   kind, entry: "", label: "", authors: "", title: "", date: "", publisher: "", volume: "", issue: "", pageStart: "", pageEnd: "", locator: "",
@@ -87,6 +84,8 @@ export function toInput(r: ReferenceRow): ReferenceInput | null {
 }
 
 export function ReferenceEditor({ rows, onChange }: { rows: ReferenceRow[]; onChange: (rows: ReferenceRow[]) => void }) {
+  const { m } = useI18n();
+  const t = m.composer.ref;
   const set = (i: number, patch: Partial<ReferenceRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const field = (i: number, key: keyof ReferenceRow, placeholder: string, className = "") => (
     <input
@@ -103,50 +102,50 @@ export function ReferenceEditor({ rows, onChange }: { rows: ReferenceRow[]; onCh
       {rows.map((r, i) => (
         <fieldset key={i} className="ref-card">
           <div className="ref-card-head">
-            <div className="segmented" role="radiogroup" aria-label="레퍼런스 종류">
+            <div className="segmented" role="radiogroup" aria-label={t.kind}>
               {KINDS.map((k) => (
-                <button key={k.kind} type="button" role="radio" aria-checked={r.kind === k.kind}
-                  className={r.kind === k.kind ? "selected" : ""} onClick={() => set(i, { kind: k.kind })}>
-                  {k.label}
+                <button key={k} type="button" role="radio" aria-checked={r.kind === k}
+                  className={r.kind === k ? "selected" : ""} onClick={() => set(i, { kind: k })}>
+                  {t.kinds[k]}
                 </button>
               ))}
             </div>
-            <button type="button" className="icon-button" aria-label="레퍼런스 삭제" onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <button type="button" className="icon-button" aria-label={t.remove} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               <Icon icon={faXmark} />
             </button>
           </div>
 
           {r.kind === "publication" && (
             <div className="ref-grid publication">
-              {field(i, "authors", "저자", "span-2")}
-              {field(i, "date", "일자 (YYYY-MM-DD)")}
-              {field(i, "title", "제목", "span-3")}
-              {field(i, "publisher", "출판사·학술지", "span-3")}
-              {field(i, "volume", "권")}
-              {field(i, "issue", "호")}
+              {field(i, "authors", t.authors, "span-2")}
+              {field(i, "date", t.date)}
+              {field(i, "title", t.title, "span-3")}
+              {field(i, "publisher", t.publisher, "span-3")}
+              {field(i, "volume", t.volume)}
+              {field(i, "issue", t.issue)}
               <div className="pages">
-                {field(i, "pageStart", "시작쪽")}<span>–</span>{field(i, "pageEnd", "끝쪽")}
+                {field(i, "pageStart", t.pageStart)}<span>–</span>{field(i, "pageEnd", t.pageEnd)}
               </div>
-              {field(i, "locator", "DOI 또는 URL", "span-3")}
+              {field(i, "locator", t.doiOrUrl, "span-3")}
             </div>
           )}
           {r.kind === "web" && (
             <div className="ref-grid web">
-              {field(i, "authors", "저자")}
-              {field(i, "title", "제목")}
-              {field(i, "locator", "URL")}
+              {field(i, "authors", t.authors)}
+              {field(i, "title", t.title)}
+              {field(i, "locator", t.url)}
             </div>
           )}
           {r.kind === "entry" && (
             <div className="ref-grid web">
-              {field(i, "entry", "글 링크 또는 ID")}
-              {field(i, "label", "설명")}
+              {field(i, "entry", t.entry)}
+              {field(i, "label", t.label)}
             </div>
           )}
         </fieldset>
       ))}
       <button type="button" className="link-button" onClick={() => onChange([...rows, emptyRow("publication")])}>
-        <Icon icon={faPlus} /> 레퍼런스 추가
+        <Icon icon={faPlus} /> {t.add}
       </button>
     </div>
   );

@@ -1,3 +1,48 @@
+import { plural } from "@/i18n/format";
 import type { Messages } from "../ko";
 
-export const pages: Messages["pages"] = {};
+export const pages: Messages["pages"] = {
+  browse: "Browse",
+  notFound: {
+    title: "Not found",
+    home: "Back to home",
+  },
+  search: {
+    results: plural("{n} results", "{n} result"),
+  },
+  write: {
+    heading: "New post",
+  },
+  register: {
+    closed: "Registration is closed.",
+  },
+  login: {
+    externalFailed: "Couldn't log in.",
+  },
+  category: {
+    fallbackTitle: "Category",
+  },
+  entry: {
+    notFound: "Not found",
+    replyTitle: "Comment",
+    protectedDescription: "Password-protected post",
+  },
+  edit: {
+    post: "Edit post",
+    reply: "Edit comment",
+  },
+  history: {
+    title: "History",
+    current: "Current",
+    restore: "Restore this version",
+    restoreConfirm: "Restore revision {n}?",
+    restoreFailed: "Couldn't restore.",
+    fields: {
+      title: "Title",
+      visibility: "Visibility",
+      category: "Category",
+      tags: "Tags",
+      files: "Attachments",
+    },
+  },
+};

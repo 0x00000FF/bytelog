@@ -5,13 +5,15 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { Icon, faCircleExclamation, faPaperclip, faSpinner, faXmark } from "@/components/icons";
-import { ApiError, api, uploadFile } from "@/lib/api-client";
+import { useI18n } from "@/i18n/client";
+import { api, uploadFile } from "@/lib/api-client";
 import type { Profile } from "@/lib/types";
 
 const AVATAR_TYPES = "image/png,image/jpeg,image/gif,image/webp";
 
 export function ProfileForm({ profile }: { profile: Profile }) {
   const router = useRouter();
+  const { m, errorText } = useI18n();
   const [displayName, setDisplayName] = useState(profile.displayName ?? "");
   const [bio, setBio] = useState(profile.bio ?? "");
   const [avatarId, setAvatarId] = useState<string | null>(profile.avatarUrl?.split("/").pop() ?? null);
@@ -46,7 +48,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       setSaved(true);
       router.refresh();
     } catch (err) {
-      setErrors(err instanceof ApiError ? err.messages : ["저장하지 못했습니다."]);
+      setErrors(errorText(err, m.common.saveFailed));
     } finally {
       setBusy(false);
     }
@@ -58,28 +60,28 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         <Avatar name={displayName || profile.username} url={shownUrl} size={96} />
         <div className="avatar-actions">
           <label className="link-button file-picker">
-            <Icon icon={faPaperclip} /> 사진 선택
+            <Icon icon={faPaperclip} /> {m.profile.form.pickPhoto}
             <input type="file" accept={AVATAR_TYPES} onChange={(e) => { setPicked(e.target.files?.[0] ?? null); e.target.value = ""; }} />
           </label>
           {shownUrl && (
             <button type="button" className="link-button danger" onClick={() => { setPicked(null); setPreview(null); setAvatarId(null); }}>
-              <Icon icon={faXmark} /> 사진 삭제
+              <Icon icon={faXmark} /> {m.profile.form.removePhoto}
             </button>
           )}
         </div>
       </div>
       <label className="field">
-        <span>이름</span>
+        <span>{m.profile.form.name}</span>
         <input value={displayName} placeholder={profile.username} maxLength={40} onChange={(e) => setDisplayName(e.target.value)} />
       </label>
       <label className="field">
-        <span>소개</span>
+        <span>{m.profile.form.bio}</span>
         <textarea className="plain" rows={5} maxLength={500} value={bio} onChange={(e) => setBio(e.target.value)} />
       </label>
-      {errors.length > 0 && <ul className="error">{errors.map((m, i) => <li key={i}><Icon icon={faCircleExclamation} /> {m}</li>)}</ul>}
+      {errors.length > 0 && <ul className="error">{errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}</ul>}
       <div className="actions">
-        {saved && <Link href={`/u/${encodeURIComponent(profile.username)}`} className="muted">프로필 보기</Link>}
-        <button type="submit" disabled={busy}>{busy && <Icon icon={faSpinner} spin />} 저장</button>
+        {saved && <Link href={`/u/${encodeURIComponent(profile.username)}`} className="muted">{m.profile.form.view}</Link>}
+        <button type="submit" disabled={busy}>{busy && <Icon icon={faSpinner} spin />} {m.common.save}</button>
       </div>
     </form>
   );

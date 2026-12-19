@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, ApiError } from "@/lib/api-client";
-import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
+import { useI18n } from "@/i18n/client";
+import { api } from "@/lib/api-client";
+import { categoryHref, entryHref } from "@/lib/format";
 import { openPayload } from "@/lib/protected-crypto";
 import type { CommentOptions, Entry, Me, Protection, Thread, ThreadKey } from "@/lib/types";
 import { GuestReply } from "./GuestReply";
@@ -58,6 +59,7 @@ interface ReplyKey {
 }
 
 function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; options: CommentOptions }) {
+  const { m, fmt } = useI18n();
   const { entry, ancestors, replies, referencedBy, replyMustBeProtected } = thread;
   const post = entry.parentId === null ? entry : ancestors[0];
   const threadKey = useThreadKey(replyMustBeProtected ? post?.protection ?? null : null);
@@ -75,7 +77,7 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
         <nav className="ancestors">
           {ancestors.map((a) => (
             <Link key={a.id} href={entryHref(a.id)} className="ancestor">
-              <Icon icon={faReply} flip="horizontal" /> {a.deleted ? "삭제된 엔트리" : a.title ?? `${a.author?.name ?? ""}의 글`}
+              <Icon icon={faReply} flip="horizontal" /> {a.deleted ? m.entry.deleted : a.title ?? fmt(m.entry.postBy, { name: a.author?.name ?? "" })}
             </Link>
           ))}
         </nav>
@@ -85,7 +87,7 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
 
       {referencedBy.length > 0 && (
         <section className="backlinks">
-          <h3><Icon icon={faQuoteLeft} /> 이 엔트리를 참조한 글</h3>
+          <h3><Icon icon={faQuoteLeft} /> {m.entry.referencedBy}</h3>
           <ul>
             {referencedBy.map((b) => (
               <li key={b.id}><Link href={entryHref(b.id)}>{b.title ?? b.id}</Link></li>
@@ -95,7 +97,7 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
       )}
 
       <section className="replies">
-        <h2>댓글 {replies.filter((r) => !r.deleted).length > 0 && <span className="muted">{replies.filter((r) => !r.deleted).length}</span>}</h2>
+        <h2>{m.entry.comments} {replies.filter((r) => !r.deleted).length > 0 && <span className="muted">{replies.filter((r) => !r.deleted).length}</span>}</h2>
         {!entry.deleted && (me
           ? <ReplyBox parent={entry} replyKey={replyKey} startOpen />
           : (
@@ -156,23 +158,24 @@ function ReplyBox({ parent, replyKey, startOpen = false, onClose }: {
 function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
   entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean;
 }) {
+  const { m, dateTime, errorText } = useI18n();
   const router = useRouter();
   const [replying, setReplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isRoot = entry.parentId === null;
 
   if (entry.deleted) {
-    return <article className="entry deleted"><p className="muted">삭제된 엔트리입니다.</p></article>;
+    return <article className="entry deleted"><p className="muted">{m.entry.deletedNotice}</p></article>;
   }
 
   const remove = async () => {
-    if (!confirm(isRoot ? "이 글을 삭제할까요? 댓글은 남습니다." : "이 댓글을 삭제할까요?")) return;
+    if (!confirm(isRoot ? m.entry.confirmDeletePost : m.entry.confirmDeleteReply)) return;
     try {
       await api(`/api/entries/${entry.id}`, { method: "DELETE" });
       if (isPage) router.push(isRoot ? "/" : entryHref(entry.parentId!));
       router.refresh();
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "삭제하지 못했습니다.");
+      setError(errorText(e, m.common.deleteFailed).join(" "));
     }
   };
 
@@ -188,9 +191,9 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
         )}
         {entry.author && <AuthorLink author={entry.author} withAvatar />}
         <Link href={entryHref(entry.id)} className="permalink">
-          <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
+          <time dateTime={entry.createdAt}>{dateTime(entry.createdAt)}</time>
         </Link>
-        {entry.updatedAt !== entry.createdAt && <span className="muted">(수정됨)</span>}
+        {entry.updatedAt !== entry.createdAt && <span className="muted">{m.entry.edited}</span>}
         <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility} />
       </div>
     </header>
@@ -225,17 +228,17 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
       <footer className="entry-actions">
         {(me || guests) && !isPage && replyKey && !replyKey.locked && (
           <button type="button" className="link-button" onClick={() => setReplying((r) => !r)}>
-            <Icon icon={faReply} /> 답글
+            <Icon icon={faReply} /> {m.entry.reply}
           </button>
         )}
         {entry.canEdit && (
           <>
-            <Link href={`/e/${entry.id}/edit`} className="link-button"><Icon icon={faPen} /> 수정</Link>
-            <Link href={`/e/${entry.id}/history`} className="link-button"><Icon icon={faClockRotateLeft} /> 기록</Link>
+            <Link href={`/e/${entry.id}/edit`} className="link-button"><Icon icon={faPen} /> {m.common.edit}</Link>
+            <Link href={`/e/${entry.id}/history`} className="link-button"><Icon icon={faClockRotateLeft} /> {m.entry.history}</Link>
           </>
         )}
         {entry.canDelete && (
-          <button type="button" className="link-button danger" onClick={remove}><Icon icon={faTrash} /> 삭제</button>
+          <button type="button" className="link-button danger" onClick={remove}><Icon icon={faTrash} /> {m.common.delete}</button>
         )}
         {error && <span className="error">{error}</span>}
       </footer>

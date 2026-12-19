@@ -1,3 +1,6 @@
+"use client";
+
+import { useI18n } from "@/i18n/client";
 import { formatBytes } from "@/lib/format";
 import type { FileInfo } from "@/lib/types";
 import { Citation, type CitationProps } from "./Citation";
@@ -30,10 +33,11 @@ export function Files({ files }: { files: FileInfo[] }) {
 }
 
 export function References({ refs }: { refs: CitationProps[] }) {
+  const { m } = useI18n();
   if (refs.length === 0) return null;
   return (
     <section className="refs">
-      <h3><Icon icon={faQuoteLeft} /> 레퍼런스</h3>
+      <h3><Icon icon={faQuoteLeft} /> {m.entry.references}</h3>
       <ol>
         {refs.map((r, i) => <li key={i} className="citation"><Citation {...r} /></li>)}
       </ol>

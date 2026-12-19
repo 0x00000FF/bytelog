@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { getI18n } from "@/i18n/server";
 
-export default function NotFound() {
+export default async function NotFound() {
+  const { m } = await getI18n();
   return (
     <main className="container solo">
-      <h1 className="page-title">찾을 수 없습니다</h1>
-      <p><Link href="/">처음으로</Link></p>
+      <h1 className="page-title">{m.pages.notFound.title}</h1>
+      <p><Link href="/">{m.pages.notFound.home}</Link></p>
     </main>
   );
 }
