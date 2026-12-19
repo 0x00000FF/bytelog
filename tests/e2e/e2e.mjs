@@ -322,7 +322,8 @@ for (const d of (await draftsOf()).filter((d) => d.target.startsWith("reply:")))
   await page.request.delete(`${WEB}/api/drafts/${d.id}`, { headers: { "X-Bytelog-Request": "1" } });
 
 // private post: visible to author, hidden from list
-await page.click('a:has-text("글쓰기")');
+await page.click("header .nav-me");
+await page.click('.profile-menu-list a[href="/write"]');
 await page.waitForSelector(".title-input");
 check("composer starts empty after publishing", (await page.inputValue(".title-input")) === "" && (await page.inputValue(".body-input")) === "");
 check("no explanatory copy in the composer", (await page.locator(".composer .hint").count()) === 0);

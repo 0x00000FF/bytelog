@@ -1,0 +1,28 @@
+/* ---- the signed-in visitor's menu in the header ------------------------------------------------- */
+.profile-menu { position: relative; display: flex; align-items: center; }
+.profile-menu .nav-me { display: inline-flex; align-items: center; gap: 0.45rem; line-height: 1; background: none; border: none; padding: 0.25rem 0.35rem; border-radius: 999px; cursor: pointer; }
+.profile-menu .nav-me:hover, .profile-menu.open .nav-me { color: var(--text); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.profile-menu .nav-me-name { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu-chevron { font-size: 0.7rem; transition: transform 0.15s; }
+.profile-menu.open .profile-menu-chevron { transform: rotate(180deg); }
+.profile-menu-list {
+  position: absolute; right: 0; top: calc(100% + 0.45rem); z-index: 40; min-width: 13rem;
+  display: flex; flex-direction: column; padding: 0.35rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgb(0 0 0 / 0.13);
+  animation: profile-menu-in 0.12s ease-out;
+}
+@keyframes profile-menu-in { from { opacity: 0; transform: translateY(-4px); } }
+.profile-menu-who { display: flex; flex-direction: column; padding: 0.45rem 0.7rem 0.55rem; line-height: 1.35; }
+.profile-menu-who strong { font-size: 0.9rem; }
+.profile-menu-who span { font-size: 0.78rem; color: var(--muted); }
+.profile-menu-list [role="menuitem"] {
+  display: flex; align-items: center; gap: 0.65rem; width: 100%; padding: 0.5rem 0.7rem; border-radius: 8px;
+  font: inherit; font-size: 0.9rem; color: var(--text); background: none; border: none; text-align: left; cursor: pointer;
+}
+.profile-menu-list [role="menuitem"] svg { width: 1em; color: var(--muted); }
+.profile-menu-list [role="menuitem"]:hover, .profile-menu-list [role="menuitem"]:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); text-decoration: none; }
+.profile-menu-list [role="menuitem"]:hover svg, .profile-menu-list [role="menuitem"]:focus-visible svg { color: var(--accent); }
+.profile-menu-sep { height: 1px; margin: 0.3rem 0.4rem; background: var(--line); }
+@media (max-width: 640px) {
+  .profile-menu .nav-me-name { display: none; }
+}

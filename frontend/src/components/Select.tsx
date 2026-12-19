@@ -17,7 +17,7 @@ export interface SelectOption<T extends string> {
  * A dropdown in the site's style (a listbox, not the browser's <select>). Keyboard: arrows,
  * Home/End, Enter or Space to pick, Escape to close, letters to jump.
  */
-export function Select<T extends string>({ value, options, onChange, label, className, prefix, variant = "field" }: {
+export function Select<T extends string>({ value, options, onChange, label, className, prefix, variant = "field", chevron = true }: {
   value: T;
   options: SelectOption<T>[];
   onChange: (value: T) => void;
@@ -28,6 +28,8 @@ export function Select<T extends string>({ value, options, onChange, label, clas
   prefix?: React.ReactNode;
   /** "field" looks like an input; "plain" is borderless (header). */
   variant?: "field" | "plain";
+  /** The down arrow on the button (left out where the prefix icon already says it's a menu). */
+  chevron?: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -94,7 +96,7 @@ export function Select<T extends string>({ value, options, onChange, label, clas
       >
         {prefix}
         <span className="select-value" lang={current?.lang}>{current?.label}</span>
-        <Icon icon={faChevronDown} className="select-chevron" />
+        {chevron && <Icon icon={faChevronDown} className="select-chevron" />}
       </button>
       {open && (
         <ul

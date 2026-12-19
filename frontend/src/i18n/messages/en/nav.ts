@@ -6,6 +6,8 @@ export const nav: Messages["nav"] = {
   start: "Start your blog",
   register: "Sign up",
   login: "Log in",
+  myPosts: "My posts",
+  account: "Account",
   logout: "Log out",
   language: "Language",
 };

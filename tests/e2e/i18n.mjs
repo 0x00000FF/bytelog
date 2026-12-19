@@ -106,7 +106,14 @@ await ep.keyboard.press("End");
 await ep.keyboard.press("Enter");
 await ep.waitForFunction(() => document.documentElement?.lang === "ja", null, { timeout: 15000 });
 await ep.waitForSelector("header .nav .nav-me");
-check("menu: switches to Japanese and remembers it", (await ep.locator("header .nav").innerText()).includes("管理")
+const profileMenuText = async () => {
+  await ep.click("header .nav-me");
+  await ep.waitForSelector(".profile-menu-list");
+  const text = await ep.locator(".profile-menu-list").innerText();
+  await ep.keyboard.press("Escape");
+  return text;
+};
+check("menu: switches to Japanese and remembers it", (await profileMenuText()).includes("管理")
   && (await en.cookies()).some((c) => c.name === "bytelog-lang" && c.value === "ja"));
 await ep.goto(`${WEB}/e/${plainPost.id}`);
 await ep.waitForSelector(".replies h2");
@@ -127,7 +134,7 @@ await ep.click(".language-menu .select-trigger");
 await ep.click('.language-menu [role=option][lang="ko"]');
 await ep.waitForFunction(() => document.documentElement?.lang === "ko", null, { timeout: 15000 });
 await ep.waitForSelector("header .nav .nav-me");
-check("menu: back to Korean", (await ep.locator("header .nav").innerText()).includes("관리"));
+check("menu: back to Korean", (await profileMenuText()).includes("관리"));
 await en.close();
 
 // ---- Japanese from Accept-Language, unsupported languages fall back to Korean ----------------

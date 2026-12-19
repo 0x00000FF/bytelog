@@ -12,6 +12,7 @@ export function LanguageMenu() {
     <Select<Locale>
       className="language-menu"
       variant="plain"
+      chevron={false}
       label={m.nav.language}
       value={locale}
       onChange={chooseLocale}

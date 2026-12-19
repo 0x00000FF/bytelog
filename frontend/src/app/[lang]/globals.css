@@ -134,9 +134,13 @@ button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.9
 
 .site-header { border-bottom: 1px solid var(--line); background: var(--surface); }
 .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 4rem; flex-wrap: wrap; }
-.brand { font-weight: 700; font-size: 1.15rem; color: var(--text); letter-spacing: -0.01em; }
+.header-start { display: flex; align-items: center; gap: 1.75rem; min-width: 0; }
+.brand { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; font-size: 1.15rem; line-height: 1; color: var(--text); letter-spacing: -0.01em; white-space: nowrap; }
+.brand svg { flex: none; }
+.header-start .language-menu .select-trigger { display: inline-flex; align-items: center; height: 2rem; padding-left: 0.5rem; padding-right: 0.5rem; }
 .brand:hover { text-decoration: none; }
-.nav { display: flex; gap: 1.4rem; align-items: center; flex-wrap: wrap; }
+.nav { display: flex; gap: 1.4rem; align-items: center; flex-wrap: nowrap; }
+.nav-link { display: inline-flex; align-items: center; gap: 0.4rem; line-height: 1; white-space: nowrap; }
 .nav-link { color: var(--muted); font-size: 0.92rem; }
 .nav-link:hover { color: var(--text); text-decoration: none; }
 .language-menu .select-trigger { font-size: 0.92rem; }
@@ -144,7 +148,11 @@ button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.9
 .search-box { display: flex; align-items: center; flex: 1; max-width: 24rem; margin-left: auto; position: relative; }
 /* Narrow screens: the search box takes its own full-width row under the brand and menu. */
 @media (max-width: 640px) {
-  .header-inner { row-gap: 0.6rem; padding-top: 0.6rem; padding-bottom: 0.6rem; }
+  .header-inner { row-gap: 0.6rem; column-gap: 0.75rem; padding-top: 0.6rem; padding-bottom: 0.75rem; flex-wrap: wrap; }
+  .header-start { gap: 0.9rem; }
+  .header-start .language-menu .select-value { display: none; }
+  .nav { gap: 0.9rem; margin-left: auto; }
+  .nav-label { display: none; }
   .search-box { order: 3; flex-basis: 100%; max-width: none; margin-left: 0; }
 }
 .search-box input[type="search"] { padding-right: 2.4rem; height: 2.25rem; border-radius: 999px; }

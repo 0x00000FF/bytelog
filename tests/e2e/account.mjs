@@ -300,7 +300,8 @@ try {
   check("2fa: still on after reload", (await tf.locator(".security-status .badge").innerText()) === "켜짐");
 
   // ---- log out, log in with a code ---------------------------------------------------------------
-  await page.click("header .nav button.nav-link"); // the logout button
+  await page.click("header .nav-me");
+  await page.click(".profile-menu-logout");
   await page.waitForURL((u) => !u.pathname.includes("/me"), { timeout: 15000 });
   await uiLogin(page, { expectCode: true });
   check("login: asks for the code", await page.locator('.auth-form input[type="password"]').count() === 0);
@@ -323,7 +324,8 @@ try {
   check("history: the wrong code is listed", (await page.locator(".login-history tbody").innerText()).includes("인증 실패"));
 
   // ---- log in with a recovery code ---------------------------------------------------------------
-  await page.click("header .nav button.nav-link");
+  await page.click("header .nav-me");
+  await page.click(".profile-menu-logout");
   await page.waitForURL((u) => !u.pathname.includes("/me"), { timeout: 15000 });
   await uiLogin(page, { expectCode: true });
   await page.fill('.auth-form input[name="code"]', codes[0]);

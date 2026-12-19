@@ -6,6 +6,8 @@ export const nav: Messages["nav"] = {
   start: "ブログを始める",
   register: "登録",
   login: "ログイン",
+  myPosts: "自分の投稿",
+  account: "アカウント",
   logout: "ログアウト",
   language: "言語",
 };

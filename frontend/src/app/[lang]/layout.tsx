@@ -6,6 +6,7 @@ import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
+import { LanguageMenu } from "@/components/LanguageMenu";
 import { SearchBox, SearchBoxFallback } from "@/components/SearchBox";
 import { VisitTracker } from "@/components/VisitTracker";
 import { Icon, faFeather } from "@/components/icons";
@@ -57,9 +58,12 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
             </Suspense>
             <header className="site-header">
               <div className="container header-inner">
-                <Link href="/" className="brand">
-                  <Icon icon={faFeather} /> {site.name}
-                </Link>
+                <div className="header-start">
+                  <Link href="/" className="brand">
+                    <Icon icon={faFeather} /> {site.name}
+                  </Link>
+                  <LanguageMenu />
+                </div>
                 <Suspense fallback={<SearchBoxFallback />}>
                   <SearchBox />
                 </Suspense>
