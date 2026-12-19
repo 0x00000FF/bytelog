@@ -38,8 +38,12 @@ public sealed class SiteIconStore
     public SiteIconStore(NpgsqlDataSource db, TimeProvider clock, IConfiguration config, IWebHostEnvironment env, ILogger<SiteIconStore> log)
     {
         (_db, _clock, _log) = (db, clock, log);
-        _root = Path.GetFullPath(Path.Combine(env.ContentRootPath, config["SiteIcon:Path"] ?? "storage/site-icon"));
+        _root = RootOf(config, env);
     }
+
+    /// <summary>The folder the icon versions live in (SiteIcon:Path, under the content root when relative).</summary>
+    internal static string RootOf(IConfiguration config, IHostEnvironment env) =>
+        Path.GetFullPath(Path.Combine(env.ContentRootPath, config["SiteIcon:Path"] ?? "storage/site-icon"));
 
     /// <summary>The custom icon's version; null when the built-in one is in use.</summary>
     public async Task<string?> GetVersionAsync()
@@ -155,7 +159,7 @@ public sealed class SiteIconStore
         }
     }
 
-    private static bool IsVersion(string? v) => v is { Length: 16 } && v.All(char.IsAsciiHexDigitLower);
+    internal static bool IsVersion(string? v) => v is { Length: 16 } && v.All(char.IsAsciiHexDigitLower);
 
     private static Loaded ToLoaded(string? version, IReadOnlyDictionary<string, byte[]> files) => new(version,
         files.ToDictionary(f => f.Key, f => new SiteIconFile(f.Value, SiteIconImages.ContentType(f.Key),

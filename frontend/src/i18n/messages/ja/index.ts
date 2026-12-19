@@ -22,5 +22,6 @@ import { editorMath } from "./editor-math";
 import { fileCard } from "./file-card";
 
 import { doc } from "./doc";
+import { storage } from "./storage";
 
-export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc };
+export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage };

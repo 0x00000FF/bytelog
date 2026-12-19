@@ -1895,6 +1895,17 @@ for x in (doc_id, doc_str, prot_doc):
     admin.delete(f"{API}/api/entries/{x}")
 check("doc: a deleted post's thumbnail is gone", anon.get(f"{API}{th['url']}").status_code == 404)
 
+# storage ---------------------------------------------------------------------------------------
+r = admin.get(f"{API}/api/admin/storage")
+st = r.json() if r.ok else {}
+check("storage: admin sees the disk, bytelog's usage and the database", r.status_code == 200
+      and st["disk"]["totalBytes"] > 0 and 0 <= st["disk"]["availableBytes"] <= st["disk"]["totalBytes"] and st["disk"]["mount"]
+      and st["usage"]["uploads"]["count"] > 0 and st["usage"]["uploads"]["bytes"] > 0
+      and st["usage"]["total"] == st["usage"]["uploads"]["bytes"] + st["usage"]["siteIcon"]["bytes"] + st["usage"]["geoIp"]["bytes"]
+      and st["database"]["bytes"] > 0 and st["database"]["name"], r.text[:300])
+check("storage: members and visitors get 403/401", alice.get(f"{API}/api/admin/storage").status_code == 403
+      and anon.get(f"{API}/api/admin/storage").status_code == 401)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

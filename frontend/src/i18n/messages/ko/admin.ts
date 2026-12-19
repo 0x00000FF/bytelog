@@ -7,6 +7,7 @@ export const admin = {
   titles: {
     site: "사이트 설정",
     settings: "로그인·댓글 설정",
+    storage: "저장 공간",
   },
   search: {
     label: "설정 검색",
@@ -32,6 +33,7 @@ export const admin = {
     mail: "메일",
     llm: "번역",
     csp: "보안 정책",
+    storage: "저장 공간",
   },
   saveOf: "{name} 저장",
   deleteOf: "{name} 삭제",

@@ -78,6 +78,9 @@ export const SETTINGS: SettingEntry[] = [
     ["origin", "domain", "embed", "iframe", "youtube", "cdn", "script-src", "img-src", "frame-src", "출처", "도메인", "임베드"]),
   csp("/admin/csp", (m) => m.csp.header, (m) => m.csp.tabs.policy, ["header"]),
   csp("/admin/csp/reports", (m) => m.csp.reports, (m) => m.csp.tabs.reports, ["violation", "report-uri", "위반"]),
+
+  { segment: "storage", label: (m) => m.storage.disk, section: (m) => m.storage.disk, keywords: ["disk", "storage", "space", "용량", "디스크"] },
+  { segment: "storage", label: (m) => m.storage.database, section: (m) => m.storage.database, keywords: ["database", "postgres", "db", "size"] },
 ];
 
 const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";

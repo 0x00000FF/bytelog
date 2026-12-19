@@ -3,7 +3,7 @@
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
 import {
-  Icon, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faLanguage, faListUl, faRightToBracket, faShieldHalved, faTags, faUsers,
+  Icon, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faHardDrive, faLanguage, faListUl, faRightToBracket, faShieldHalved, faTags, faUsers,
 } from "@/components/icons";
 import { TabLinks } from "@/components/TabLinks";
 import { useI18n } from "@/i18n/client";
@@ -26,6 +26,7 @@ export const TABS = [
   { group: "settings", href: "/admin/mail", segment: "mail", tab: "mail", icon: faEnvelope },
   { group: "settings", href: "/admin/llm", segment: "llm", tab: "llm", icon: faLanguage },
   { group: "settings", href: "/admin/csp", segment: "csp", tab: "csp", icon: faShieldHalved },
+  { group: "settings", href: "/admin/storage", segment: "storage", tab: "storage", icon: faHardDrive },
 ] satisfies {
   group: keyof Messages["admin"]["groups"]; href: string; segment: string; tab: keyof Messages["admin"]["tabs"]; icon: unknown;
 }[];

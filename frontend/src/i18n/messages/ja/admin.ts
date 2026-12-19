@@ -7,6 +7,7 @@ export const admin: Messages["admin"] = {
   titles: {
     site: "サイト設定",
     settings: "ログイン・コメント設定",
+    storage: "ストレージ",
   },
   search: {
     label: "設定を検索",
@@ -32,6 +33,7 @@ export const admin: Messages["admin"] = {
     mail: "メール",
     llm: "翻訳",
     csp: "セキュリティポリシー",
+    storage: "ストレージ",
   },
   saveOf: "{name}を保存",
   deleteOf: "{name}を削除",

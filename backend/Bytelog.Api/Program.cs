@@ -187,6 +187,7 @@ var adminApi = Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminGroup(app);
 Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(adminApi);
 Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
 Bytelog.Api.Admin.UserAdminEndpoints.MapUserAdminEndpoints(adminApi);
+Bytelog.Api.Maintenance.StorageEndpoints.MapStorageEndpoints(adminApi); // disk and database usage
 Bytelog.Api.Settings.SiteEndpoints.MapSiteEndpoints(app, adminApi);
 Bytelog.Api.Mail.MailEndpoints.MapMailEndpoints(app, adminApi);
 Bytelog.Api.Translation.TranslationEndpoints.MapTranslationEndpoints(app, adminApi);

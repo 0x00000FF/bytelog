@@ -23,12 +23,18 @@ public sealed class FileStorage
 
     public FileStorage(IOptions<FileStorageOptions> options, IWebHostEnvironment env)
     {
-        _root = System.IO.Path.GetFullPath(System.IO.Path.Combine(env.ContentRootPath, options.Value.Path));
+        _root = RootOf(options.Value, env);
         _maxBytes = options.Value.MaxBytes;
         Directory.CreateDirectory(_root);
     }
 
     public long MaxBytes => _maxBytes;
+
+    /// <summary>The folder uploads live in (Files:Path, under the content root when relative).</summary>
+    internal static string RootOf(FileStorageOptions options, IHostEnvironment env) =>
+        System.IO.Path.GetFullPath(System.IO.Path.Combine(env.ContentRootPath, options.Path));
+
+    internal string Root => _root;
 
     /// <summary>Streams to a temp file while hashing and enforcing the size limit, then moves it into place.</summary>
     public async Task<StoredFile> SaveAsync(Guid id, Stream source, CancellationToken ct)
@@ -79,10 +85,13 @@ public sealed class FileStorage
             : null;
     }
 
-    private string PathFor(Guid id)
+    internal string PathFor(Guid id) => System.IO.Path.Combine(_root, RelativePathFor(id));
+
+    /// <summary>Where a file goes under the root: two levels of fan-out by id.</summary>
+    internal static string RelativePathFor(Guid id)
     {
         var n = id.ToString("N");
-        return System.IO.Path.Combine(_root, n[..2], n[2..4], n);
+        return System.IO.Path.Combine(n[..2], n[2..4], n);
     }
 }
 

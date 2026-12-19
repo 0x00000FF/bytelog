@@ -193,6 +193,21 @@ API와 Next.js는 외부에 직접 노출하지 않는다. 개발 환경(Next re
 - 관리자도 볼 수 없는 비공개 엔트리 내용은 볼 수 없다(메타데이터만 보인다). 자기 글에 달린
   비공개 댓글은 글쓴이로서 본다.
 
+### 저장 공간
+
+관리 → 설정 → 저장 공간(`GET /api/admin/storage`, 관리자 전용)은 업로드 폴더(`Files:Path`)가 있는
+디스크와 그 안에서 bytelog가 쓰는 몫을 보여 준다.
+
+- **디스크**: 마운트 위치와 장치(macOS는 `statfs`, Linux는 `/proc/self/mountinfo`에서 경로를 담은
+  마운트), 전체 용량, 그리고 API를 실행하는 사용자가 실제로 쓸 수 있는 남은 용량
+  (`DriveInfo.AvailableFreeSpace`: 예약 블록과 할당량이 빠진 값). 막대 하나에 bytelog 몫, 다른 용도,
+  남은 공간을 나눠 그린다.
+- **bytelog 사용량**: 업로드 파일(`files.size_bytes` 합계라 폴더를 훑지 않는다), 사이트 아이콘, GeoIP
+  DB. 작은 폴더 둘은 재고 1분 동안 기억한다.
+- **데이터베이스**: `pg_database_size`와 그 안의 캐시(썸네일 `entry_thumbnails`, 링크 미리보기
+  `link_previews`·`link_preview_images`·`video_posters`, 코드 임베드 `code_embeds`). DB는 다른 디스크나
+  서버에 있을 수 있어 디스크 막대에 넣지 않고 따로 보여 준다.
+
 ### ⚠️ 개인정보
 
 회원·비회원 이메일, IP, User-Agent, 접속 기록, 로그인 기록의 위치(GeoIP)와 브라우저

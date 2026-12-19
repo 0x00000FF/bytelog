@@ -7,6 +7,7 @@ export const admin: Messages["admin"] = {
   titles: {
     site: "Site settings",
     settings: "Sign-in & comment settings",
+    storage: "Storage",
   },
   search: {
     label: "Search settings",
@@ -32,6 +33,7 @@ export const admin: Messages["admin"] = {
     mail: "Mail",
     llm: "Translation",
     csp: "Security policy",
+    storage: "Storage",
   },
   saveOf: "Save {name}",
   deleteOf: "Delete {name}",
