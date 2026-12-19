@@ -24,6 +24,7 @@ services:
       BYTELOG_ACME_EMAIL: ${BYTELOG_ACME_EMAIL:-}
       BYTELOG_ACME_SERVER: ${BYTELOG_ACME_SERVER:-}
       BYTELOG_PUBLIC_HTTPS_PORT: ${BYTELOG_HTTPS_PORT:-443}
+      BYTELOG_CLOUDFLARE: ${BYTELOG_CLOUDFLARE:-}
     volumes:
       - edge-data:/data
     networks:

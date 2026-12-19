@@ -4,9 +4,9 @@ FROM goacme/lego:v5 AS lego
 
 FROM haproxy:3.4-alpine
 USER root
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl curl
 COPY --from=lego /lego /usr/local/bin/lego
-COPY haproxy.cfg /usr/local/etc/haproxy/haproxy.cfg
+COPY haproxy.cfg cloudflare-ips.lst /usr/local/etc/haproxy/
 COPY edge.sh /usr/local/bin/edge.sh
 RUN chmod 0755 /usr/local/bin/edge.sh \
  && mkdir -p /data /run/edge \

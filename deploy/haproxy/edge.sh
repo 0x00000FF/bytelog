@@ -4,10 +4,36 @@
 #     HAProxy passes to lego on 127.0.0.1:8402), checks it twice a day, and HAProxy reloads without
 #     dropping connections when it changes. Until the first one arrives, a self-signed one stands in.
 #   - localhost (trying it out): a self-signed P-384 certificate, kept across restarts.
+# Behind Cloudflare (BYTELOG_CLOUDFLARE=on, or only to refuse everyone else) it keeps Cloudflare's
+# address ranges current too: fetched at start and daily, the copy in the image when that fails.
 set -eu
 
 SITE="${BYTELOG_SITE:?BYTELOG_SITE is not set}"
 export BYTELOG_PUBLIC_HTTPS_PORT="${BYTELOG_PUBLIC_HTTPS_PORT:-443}" # where http:// redirects to
+
+# The config tests whether BYTELOG_CLOUDFLARE is defined at all: empty means off.
+case "${BYTELOG_CLOUDFLARE:-}" in
+  "" | off | no | false | 0) unset BYTELOG_CLOUDFLARE ;;
+  on | yes | true | 1) export BYTELOG_CLOUDFLARE=on ;;
+  only) export BYTELOG_CLOUDFLARE=only ;;
+  *) echo "edge: BYTELOG_CLOUDFLARE must be on, only or empty" >&2; exit 1 ;;
+esac
+CF_LIST=/run/edge/cloudflare.lst
+
+# Cloudflare's ranges into $CF_LIST: the published lists when they can be read and look right.
+cloudflare_ranges() {
+  tmp=$CF_LIST.new
+  if { curl -sf --max-time 15 https://www.cloudflare.com/ips-v4 && echo && curl -sf --max-time 15 https://www.cloudflare.com/ips-v6 && echo; } 2>/dev/null \
+       | grep -E '^[0-9a-fA-F:.]+/[0-9]{1,3}$' > "$tmp" && [ "$(wc -l < "$tmp")" -ge 10 ]; then
+    :
+  else
+    grep -v '^#' /usr/local/etc/haproxy/cloudflare-ips.lst > "$tmp"
+    echo "edge: using the Cloudflare ranges in the image" >&2
+  fi
+  if cmp -s "$tmp" "$CF_LIST" 2>/dev/null; then rm -f "$tmp"; return 1; fi
+  mv "$tmp" "$CF_LIST"
+}
+if [ -n "${BYTELOG_CLOUDFLARE:-}" ]; then cloudflare_ranges || true; fi
 PEM=/run/edge/site.pem
 LEGO_DIR=/data/lego
 CERT="$LEGO_DIR/certificates/$SITE.crt"
@@ -44,7 +70,14 @@ esac
 
 haproxy -W -db -f /usr/local/etc/haproxy/haproxy.cfg &
 HAPROXY=$!
-trap 'kill -TERM "$HAPROXY" 2>/dev/null; [ -n "${LOOP:-}" ] && kill "$LOOP" 2>/dev/null' TERM INT
+trap 'kill -TERM "$HAPROXY" 2>/dev/null; [ -n "${LOOP:-}" ] && kill "$LOOP" 2>/dev/null; [ -n "${CF_LOOP:-}" ] && kill "$CF_LOOP" 2>/dev/null' TERM INT
+
+if [ -n "${BYTELOG_CLOUDFLARE:-}" ]; then
+  ( while sleep 86400; do
+      if cloudflare_ranges; then kill -USR2 "$HAPROXY" && echo "edge: Cloudflare's ranges changed; reloaded"; fi
+    done ) &
+  CF_LOOP=$!
+fi
 
 if [ "$ACME" = yes ]; then
   (

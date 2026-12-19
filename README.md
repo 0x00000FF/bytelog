@@ -380,6 +380,19 @@ docker compose -f deploy/compose.yaml logs api | grep -A2 -i "setup token"   # �
   드러내는 헤더를 지우고(Kestrel은 `Server`를 아예 보내지 않는다), 페이지(HTML)에서는 `x-nextjs-*`도
   지운다. RSC 응답의 `x-nextjs-*`는 클라이언트 라우터가 읽으므로 남긴다(지우면 같은 페이지를 끝없이
   다시 받는다). 실제 도메인에는 HSTS(2년)를 붙인다.
+- **Cloudflare 뒤에 둘 때**: `deploy/.env`에 `BYTELOG_CLOUDFLARE=only`(또는 `on`)를 둔다.
+  - 방문자 주소는 Cloudflare 주소 대역에서 온 연결의 `CF-Connecting-IP`에서만 읽는다(로그인 제한·접속 기록이 Cloudflare 주소를
+    방문자로 보지 않게). 다른 곳에서 온 이 헤더는 버린다. `only`는 Cloudflare가 아닌 연결을 TLS 전에 끊어 서버 주소로 직접
+    들어오는 길을 막는다. 대역 목록은 엣지가 시작할 때와 하루마다 cloudflare.com에서 받고, 못 받으면 이미지에 든 사본을 쓴다.
+  - SSL/TLS 모드는 **Full (strict)**. 엣지의 Let's Encrypt 인증서가 그대로 쓰이고, 인증서 확인 요청은 80번으로 오든
+    "Always Use HTTPS"로 443번에 오든 받는다.
+  - Cloudflare→서버 구간도 엣지 조건(TLS 1.3, X25519MLKEM768, AES-256-GCM)을 따른다. Cloudflare는 서버가 지원하면
+    X25519MLKEM768을 고르지만 처음 하루쯤은 확인 전일 수 있으니, 525 오류가 나면 서버 쪽 키 교환을 post-quantum으로 정한다.
+  - 페이지에 스크립트를 끼워 넣는 기능은 끈다: Rocket Loader, Email Address Obfuscation, Zaraz, Web Analytics 자동 삽입.
+    페이지 스크립트는 요청마다 바뀌는 nonce로만 실행되므로(CSP) 끼워 넣은 스크립트는 막히고, Rocket Loader는 페이지를
+    망가뜨린다. HTML을 캐시하는 규칙(Cache Everything 등)도 두지 않는다. 페이지마다 nonce가 다르다.
+  - Cloudflare의 요청 본문 상한(Free·Pro 100 MB)과 응답 대기 100초 때문에 큰 백업 파일의 복원(업로드)은 막힐 수 있다.
+    그때는 잠시 `on`으로 두고 서버 주소로 직접 복원하거나, Cloudflare 프록시를 잠시 끈다.
 - **GeoIP**: `docker compose -f deploy/compose.yaml run --rm geoip`로 DB-IP Lite를 `storage`에 받는다.
 - **자동 번역**: 컨테이너에는 `claude` CLI가 없으므로 LLM API 제공자를 쓴다.
 - 저장소 루트의 `compose.yaml`은 개발용(로컬 API가 쓰는 DB·Redis·Mailpit)이다.
