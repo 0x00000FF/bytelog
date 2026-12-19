@@ -46,7 +46,7 @@ export function GuestReply({ parentId, replyKey, onDone }: {
 
   if (locked) return null;
   return (
-    <form className="composer compact guest-reply" onSubmit={submit}>
+    <form noValidate className="composer compact guest-reply" onSubmit={submit}>
       <div className="row">
         <input placeholder={m.auth.guest.name} aria-label={m.auth.guest.name} value={name} maxLength={20} onChange={(e) => setName(e.target.value)} required />
         <input type="email" placeholder={m.auth.guest.email} aria-label={m.auth.guest.email} value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} required />

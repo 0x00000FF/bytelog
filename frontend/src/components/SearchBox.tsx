@@ -23,7 +23,7 @@ export function SearchBox() {
 export function SearchBoxFallback() {
   const { m } = useI18n();
   return (
-    <form action="/search" className="search-box" role="search">
+    <form noValidate action="/search" className="search-box" role="search">
       <input type="search" name="q" placeholder={m.common.search} aria-label={m.common.searchQuery} maxLength={200} />
       <button type="submit" aria-label={m.common.search}><Icon icon={faMagnifyingGlass} /></button>
     </form>

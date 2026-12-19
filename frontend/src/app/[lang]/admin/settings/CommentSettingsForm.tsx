@@ -109,7 +109,7 @@ function CredentialEditor({ provider, onClose, onSaved }: {
   }
 
   return (
-    <form className="credential-editor" onSubmit={(e) => {
+    <form noValidate className="credential-editor" onSubmit={(e) => {
       e.preventDefault();
       void run(() => api<CommentSettings>(`/api/admin/settings/oauth/${provider.key}`, { method: "PUT", json: { clientId, clientSecret: secret } }));
     }}>

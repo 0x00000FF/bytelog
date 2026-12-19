@@ -225,7 +225,7 @@ function PasswordReset({ busy, onSubmit, onCancel }: { busy: boolean; onSubmit: 
   const [again, setAgain] = useState("");
   const mismatch = again.length > 0 && password !== again;
   return (
-    <form className="credential-editor password-reset" onSubmit={(e) => { e.preventDefault(); if (password === again) onSubmit(password); }}>
+    <form noValidate className="credential-editor password-reset" onSubmit={(e) => { e.preventDefault(); if (password === again) onSubmit(password); }}>
       <label>
         <span>{t.newPassword}</span>
         <input type="password" name="newPassword" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />

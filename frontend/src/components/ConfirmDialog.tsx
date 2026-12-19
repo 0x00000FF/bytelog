@@ -49,7 +49,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         onClick={(e) => { if (e.target === dialog.current) finish(false); }}
       >
         {ask && (
-          <form method="dialog" onSubmit={(e) => { e.preventDefault(); finish(true); }}>
+          <form noValidate method="dialog" onSubmit={(e) => { e.preventDefault(); finish(true); }}>
             <p id="confirm-dialog-message">{ask.message}</p>
             <div className="actions">
               <button ref={cancelButton} type="button" className="secondary" onClick={() => finish(false)}>{m.common.cancel}</button>

@@ -67,7 +67,7 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
 
   return (
     <>
-      <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
+      <form noValidate className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
         <input type="search" placeholder={m.common.search} aria-label={m.common.search} value={q} onChange={(e) => setQ(e.target.value)} />
         <Select
           className="visibility-filter"

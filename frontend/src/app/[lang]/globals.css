@@ -53,13 +53,14 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 /* Desktop view area: at most 1500px wide. */
-.container { max-width: var(--page-max); margin: 0 auto; padding: 0 1.5rem; }
+/* Side margins grow with the window, so content never hugs the edges of a laptop screen. */
+.container { max-width: var(--page-max); margin: 0 auto; padding: 0 clamp(1.25rem, 4.5vw, 4rem); }
 
-.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: 2rem; padding-bottom: 4rem; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: 2.75rem; padding-bottom: 5rem; }
 .content { min-width: 0; }
 .solo { padding-top: 2rem; padding-bottom: 4rem; }
 @media (min-width: 1024px) {
-  .layout { grid-template-columns: minmax(0, 1fr) var(--sidebar); gap: 3.5rem; }
+  .layout { grid-template-columns: minmax(0, 1fr) var(--sidebar); gap: clamp(3rem, 5vw, 5.5rem); }
   .sidebar { position: sticky; top: 1.5rem; align-self: start; }
 }
 @media (max-width: 1023px) {
@@ -125,10 +126,10 @@ button.danger { background: var(--danger); border-color: var(--danger); color: #
 /* ---- header ---------------------------------------------------------------------------------- */
 
 .site-header { border-bottom: 1px solid var(--line); background: var(--surface); }
-.header-inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.5rem; flex-wrap: wrap; }
+.header-inner { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; min-height: 4rem; flex-wrap: wrap; }
 .brand { font-weight: 700; font-size: 1.15rem; color: var(--text); letter-spacing: -0.01em; }
 .brand:hover { text-decoration: none; }
-.nav { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.nav { display: flex; gap: 1.4rem; align-items: center; flex-wrap: wrap; }
 .nav-link { color: var(--muted); font-size: 0.92rem; }
 .nav-link:hover { color: var(--text); text-decoration: none; }
 .language-menu .select-trigger { font-size: 0.92rem; }
@@ -156,7 +157,7 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 0.1em; border-
 /* ---- lists ----------------------------------------------------------------------------------- */
 
 .entry-list { list-style: none; margin: 0; padding: 0; }
-.entry-card { padding: 1.5rem 0; border-bottom: 1px solid var(--line); }
+.entry-card { padding: 1.9rem 0; border-bottom: 1px solid var(--line); }
 .entry-card:first-child { padding-top: 0; }
 .entry-card-title { font-size: 1.35rem; margin: 0 0 0.4rem; line-height: 1.4; }
 .entry-card-title a { color: var(--text); }
@@ -386,7 +387,7 @@ ins { color: var(--added); text-decoration: none; }
 
 /* ---- admin ----------------------------------------------------------------------------------- */
 
-.admin-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 2rem; padding-bottom: 4rem; }
+.admin-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 2.75rem; padding-bottom: 5rem; }
 .admin-title { font-size: 1.35rem; margin: 0 0 1.25rem; }
 .admin-nav { display: flex; gap: 0.15rem; overflow-x: auto; border-bottom: 1px solid var(--line); }
 .admin-nav a { display: flex; align-items: center; gap: 0.6rem; padding: 0.55rem 0.8rem; color: var(--muted); font-size: 0.92rem; white-space: nowrap; border-radius: var(--radius); }
@@ -394,7 +395,7 @@ ins { color: var(--added); text-decoration: none; }
 .admin-nav a:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 5%, transparent); text-decoration: none; }
 .admin-nav a.active { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 @media (min-width: 1024px) {
-  .admin-layout { grid-template-columns: 13rem minmax(0, 1fr); gap: 2.5rem; }
+  .admin-layout { grid-template-columns: 13.5rem minmax(0, 1fr); gap: clamp(2.5rem, 4vw, 4rem); }
   .admin-sidebar { position: sticky; top: 1.5rem; align-self: start; }
   .admin-nav { flex-direction: column; overflow: visible; border-bottom: 0; border-right: 1px solid var(--line); padding-right: 1rem; }
 }

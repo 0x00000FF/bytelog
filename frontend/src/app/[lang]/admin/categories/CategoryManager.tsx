@@ -77,7 +77,7 @@ export function CategoryManager() {
         </tbody>
       </table>
 
-      <form
+      <form noValidate
         className="row new-category"
         onSubmit={async (e) => {
           e.preventDefault();

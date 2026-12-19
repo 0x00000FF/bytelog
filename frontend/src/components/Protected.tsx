@@ -84,7 +84,7 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
   if (payload) return <>{children(payload)}</>;
 
   return (
-    <form
+    <form noValidate
       className="unlock"
       onSubmit={(e) => {
         e.preventDefault();

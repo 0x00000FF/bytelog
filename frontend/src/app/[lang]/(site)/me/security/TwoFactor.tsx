@@ -118,7 +118,7 @@ export function TwoFactor({ initial }: { initial: TwoFactorState }) {
       </div>
 
       {step.kind === "password" && (
-        <form className="security-form security-step" onSubmit={withPassword}>
+        <form noValidate className="security-form security-step" onSubmit={withPassword}>
           <label>
             <span>{m.account.password.current}</span>
             <input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
@@ -134,7 +134,7 @@ export function TwoFactor({ initial }: { initial: TwoFactorState }) {
       )}
 
       {step.kind === "scan" && (
-        <form className="security-form security-step" onSubmit={enable}>
+        <form noValidate className="security-form security-step" onSubmit={enable}>
           <div className="totp-setup">
             {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL from the API */}
             <img className="totp-qr" src={step.setup.qr} alt={t.qrAlt} width={176} height={176} />

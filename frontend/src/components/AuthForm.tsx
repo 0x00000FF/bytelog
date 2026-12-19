@@ -76,7 +76,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
   }
 
   return (
-    <form className="auth-form" onSubmit={submit}>
+    <form noValidate className="auth-form" onSubmit={submit}>
       {step === "password" ? (
         <>
           <input autoComplete="username" placeholder={m.auth.username} value={username} onChange={(e) => setUsername(e.target.value)} required />
