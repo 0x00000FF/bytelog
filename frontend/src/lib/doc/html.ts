@@ -5,6 +5,7 @@ import { cellStyle } from "@/components/doc/DocTable";
 import { borderCss } from "./table-style";
 import type { Messages } from "@/i18n/messages";
 import { evaluateTable, formatValue, isError, readNumber } from "./formula";
+import { definesMacros } from "./tex";
 import {
   blocksOf, captionNumbers, equationNumbers, inlineText, isBreak, isRefMark, refNumbers,
   type Block, type CaptionKind, type Doc, type Inline, type TableBlock,
@@ -130,6 +131,7 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
         const n = equations.get(b.id);
         let html: string;
         try {
+          if (definesMacros(b.tex)) throw new Error("macros");
           html = katex.renderToString(b.tex, { displayMode: true, throwOnError: true, trust: false, strict: "warn", output: "htmlAndMathml", maxSize: 50, maxExpand: 1000 });
         } catch {
           html = `<pre><code>${esc(b.tex)}</code></pre>`;

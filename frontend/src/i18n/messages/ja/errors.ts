@@ -223,6 +223,7 @@ export const errors: Messages["errors"] = {
   "doc.archive_too_large": "圧縮ファイルの一覧は最大 {0} 項目までです。",
   "doc.exif": "写真の情報が正しくありません（{0}）。",
   "doc.too_long": "文字数が多すぎます（{0}）。",
+  "doc.math_macros": "数式でマクロ定義(\\def, \\newcommand, \\let)は使えません。({0})",
   "doc.block_type": "不明なブロックです（{0}）。",
   "doc.thumbnail": "サムネイルは文書内の画像か、ポスター付きの動画にしてください。",
   "doc.file_not_image": "ここには PNG、JPEG、GIF、WebP の画像のみ入れられます（{0}）。",

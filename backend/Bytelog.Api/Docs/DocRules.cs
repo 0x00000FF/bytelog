@@ -274,6 +274,7 @@ public static partial class DocRules
                 if (o["tex"] is not JsonValue tv || !tv.TryGetValue<string>(out var tex)) throw Fail("doc.invalid", path + ".tex");
                 tex = Clean(tex).Trim();
                 if (Length(tex) > MaxTexLength) throw Fail("doc.too_long", path + ".tex");
+                if (DefinesMacros(tex)) throw Fail("doc.math_macros", path + ".tex");
                 b["tex"] = tex;
                 if (Flag(o["numbered"], path + ".numbered")) b["numbered"] = true;
                 break;
@@ -902,6 +903,15 @@ public static partial class DocRules
 
     [GeneratedRegex("^[0-9a-f]{7,64}\\z")]
     private static partial Regex CommitPattern();
+
+    /// <summary>
+    /// TeX that defines macros: a few characters could then expand into an equation that takes the
+    /// page's server minutes to render, for every reader. The page refuses to render them as well.
+    /// </summary>
+    public static bool DefinesMacros(string tex) => MacroDefinition().IsMatch(tex);
+
+    [GeneratedRegex(@"\\(?:def|gdef|edef|xdef|let|futurelet|global|long|newcommand|renewcommand|providecommand)(?![A-Za-z])")]
+    private static partial Regex MacroDefinition();
 
     [GeneratedRegex("^#[0-9A-Fa-f]{6}\\z")]
     private static partial Regex HexColorPattern();

@@ -223,6 +223,7 @@ export const errors: Messages["errors"] = {
   "doc.archive_too_large": "An archive listing can have at most {0} entries.",
   "doc.exif": "Invalid photo details ({0}).",
   "doc.too_long": "Too long ({0}).",
+  "doc.math_macros": "Equations cannot define macros (\\def, \\newcommand, \\let). ({0})",
   "doc.block_type": "Unknown block ({0}).",
   "doc.thumbnail": "The thumbnail must be one of the document's images, or a video with a poster.",
   "doc.file_not_image": "Only PNG, JPEG, GIF or WebP images can go there ({0}).",

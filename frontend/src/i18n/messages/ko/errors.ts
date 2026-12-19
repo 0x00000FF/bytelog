@@ -222,6 +222,7 @@ export const errors = {
   "doc.archive_too_large": "압축 파일 목록은 최대 {0}개 항목까지 넣을 수 있습니다.",
   "doc.exif": "사진 정보가 올바르지 않습니다. ({0})",
   "doc.too_long": "글자 수가 너무 많습니다. ({0})",
+  "doc.math_macros": "수식에서 매크로 정의(\\def, \\newcommand, \\let)는 쓸 수 없습니다. ({0})",
   "doc.block_type": "알 수 없는 블록입니다. ({0})",
   "doc.thumbnail": "썸네일은 문서의 이미지나 포스터가 있는 영상이어야 합니다.",
   "doc.file_not_image": "이미지 자리에는 PNG, JPEG, GIF, WebP 이미지만 넣을 수 있습니다. ({0})",

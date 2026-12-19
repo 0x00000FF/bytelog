@@ -123,6 +123,8 @@ public class DocRulesTests
         { D.One("""{"id":"c","type":"code","language":"c sharp","code":"x"}"""), "doc.code_language|rows[0].blocks[0].language" },
         { D.One("""{"id":"m","type":"math","tex":5}"""), "doc.invalid|rows[0].blocks[0].tex" },
         { D.One($$$"""{"id":"m","type":"math","tex":"{{{new string('x', 5001)}}}"}"""), "doc.too_long|rows[0].blocks[0].tex" },
+        { D.One("""{"id":"m","type":"math","tex":"\\def\\a{xxxx}\\a\\a"}"""), "doc.math_macros|rows[0].blocks[0].tex" },
+        { D.One("""{"id":"m","type":"math","tex":"\\newcommand{\\a}{x}\\a"}"""), "doc.math_macros|rows[0].blocks[0].tex" },
         { D.One("""{"id":"k","type":"link","url":"file:///etc/passwd"}"""), "doc.link|rows[0].blocks[0].url" },
         { D.One($$$"""{"id":"i","type":"image","file":{{{D.File()}}},"alt":"","exif":{"iso":-1}}"""), "doc.exif|rows[0].blocks[0].exif.iso" },
         { D.One($$$"""{"id":"i","type":"image","file":{{{D.File()}}},"alt":"","exif":{"takenAt":"yesterday"}}"""), "doc.exif|rows[0].blocks[0].exif.takenAt" },

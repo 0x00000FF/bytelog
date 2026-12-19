@@ -212,6 +212,10 @@ const finite = (n: number): Value => (Number.isFinite(n) ? n : err("#NUM!"));
  * formula cells (and nothing for the others). Unknown functions give #NAME?, references off the
  * table #REF!, loops #CYCLE!.
  */
+/** Cell reads one table's formulas may add up to, and how deep formulas may lean on each other. */
+const MAX_WORK = 200_000;
+const MAX_DEPTH = 400;
+
 export function evaluateTable(table: TableBlock): Map<string, Value> {
   const rows = table.cells.length;
   const cols = rows ? table.cells[0].length : 0;
@@ -224,6 +228,10 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
   const headerCols = table.headerCols ?? 0;
   // The formula cell being evaluated, for ABOVE / BELOW / LEFT / RIGHT.
   const at: [number, number][] = [];
+  // What one table may cost: a formula may name the same range over and over, and cells may lean
+  // on each other in long chains. Past the budget every further formula is an error, at once.
+  let work = 0;
+  const spent = () => ++work > MAX_WORK;
 
   const valueOf = (r: number, c: number): Value => {
     if (r < 0 || c < 0 || r >= rows || c >= cols) return err("#REF!");
@@ -237,6 +245,12 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
     const key = `${r},${c}`;
     if (state.get(key) === "busy") return err("#CYCLE!");
     if (state.get(key) === "done") return results.get(key) ?? null;
+    if (spent()) {
+      results.set(key, err("#ERROR!"));
+      state.set(key, "done");
+      return err("#ERROR!");
+    }
+    if (at.length >= MAX_DEPTH) return err("#ERROR!");
     state.set(key, "busy");
     if (!parsed.has(key)) parsed.set(key, parseFormula(cell.formula));
     const node = parsed.get(key);
@@ -263,7 +277,12 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
   const rangeValues = (n: Extract<Node, { t: "range" }>): Value[] | { error: FormulaError } => {
     if (n.r2 >= rows || n.c2 >= cols) return { error: "#REF!" };
     const out: Value[] = [];
-    for (let r = n.r1; r <= n.r2; r++) for (let c = n.c1; c <= n.c2; c++) out.push(valueOf(r, c));
+    for (let r = n.r1; r <= n.r2; r++) {
+      for (let c = n.c1; c <= n.c2; c++) {
+        if (spent()) return { error: "#ERROR!" };
+        out.push(valueOf(r, c));
+      }
+    }
     return out;
   };
 
@@ -276,11 +295,11 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
         if (!range) continue;
         const vs = rangeValues(range);
         if (!Array.isArray(vs)) return vs;
-        out.push(...vs);
+        for (const v of vs) out.push(v);
       } else if (a.t === "range") {
         const vs = rangeValues(a);
         if (!Array.isArray(vs)) return vs;
-        out.push(...vs);
+        for (const v of vs) out.push(v);
       } else out.push(evalNode(a));
     }
     return out;
@@ -351,8 +370,8 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
       case "SUM": return aggregate((ns) => finite(ns.reduce((s, x) => s + x, 0)));
       case "PRODUCT": return aggregate((ns) => finite(ns.reduce((s, x) => s * x, 1)));
       case "AVERAGE": case "AVG": return aggregate((ns) => (ns.length ? finite(ns.reduce((s, x) => s + x, 0) / ns.length) : err("#DIV/0!")));
-      case "MIN": return aggregate((ns) => (ns.length ? Math.min(...ns) : 0));
-      case "MAX": return aggregate((ns) => (ns.length ? Math.max(...ns) : 0));
+      case "MIN": return aggregate((ns) => (ns.length ? ns.reduce((m, x) => (x < m ? x : m)) : 0));
+      case "MAX": return aggregate((ns) => (ns.length ? ns.reduce((m, x) => (x > m ? x : m)) : 0));
       case "MEDIAN": return aggregate((ns) => {
         if (!ns.length) return err("#NUM!");
         const s = [...ns].sort((x, y) => x - y), m = s.length >> 1;

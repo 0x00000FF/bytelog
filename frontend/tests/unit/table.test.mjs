@@ -232,3 +232,28 @@ test("a total row sums the columns with numbers", () => {
   assert.equal(evaluateTable(t).get("3,1"), 350);
   assert.ok(isValidGrid(t));
 });
+
+test("a formula that names a range over and over stops at the work budget", () => {
+  const rows = Array.from({ length: 38 }, () => Array.from({ length: 52 }, () => 1));
+  rows[0][0] = { text: [], formula: `=COUNT(${Array(61).fill("A2:AZ38").join(",")})` };
+  for (let c = 1; c < 52; c++) rows[0][c] = { text: [], formula: rows[0][0].formula };
+  const started = Date.now();
+  const results = evaluateTable(grid(rows));
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(results.get("0,0"), 61 * 37 * 52);          // within the budget: still right
+  assert.deepEqual(results.get("0,51"), { error: "#ERROR!" }); // past it: an error, at once
+});
+
+test("formulas leaning on each other in a long chain end in an error, not a crash", () => {
+  const rows = Array.from({ length: 2000 }, (_, r) => [{ text: [], formula: r === 1999 ? "=1" : `=A${r + 2}+1` }]);
+  const results = evaluateTable(grid(rows));
+  assert.deepEqual(results.get("0,0"), { error: "#ERROR!" });
+  assert.equal(results.get("1999,0"), 1);
+  assert.equal(results.get("1700,0"), 300);
+});
+
+test("MIN and MAX take a whole table's worth of numbers", () => {
+  const rows = Array.from({ length: 40 }, (_, r) => Array.from({ length: 50 }, (_, c) => r * 50 + c));
+  rows[0][0] = { text: [], formula: `=MAX(${Array(50).fill("B1:AX40").join(",")})-MIN(B2:AX40)` };
+  assert.equal(evaluateTable(grid(rows)).get("0,0"), 1999 - 51);
+});

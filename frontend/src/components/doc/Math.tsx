@@ -1,5 +1,6 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { MACRO_MESSAGE, definesMacros } from "@/lib/doc/tex";
 import "@/styles/doc.css";
 
 /**
@@ -34,6 +35,8 @@ export function renderTex(tex: string): TexResult {
   let result: TexResult;
   if (!tex.trim()) {
     result = { html: "" };
+  } else if (definesMacros(tex)) {
+    result = { html: "", error: { message: MACRO_MESSAGE } };
   } else {
     try {
       result = { html: katex.renderToString(tex, { ...OPTIONS, throwOnError: true }) };
