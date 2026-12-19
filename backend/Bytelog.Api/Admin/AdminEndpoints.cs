@@ -88,13 +88,13 @@ public static class AdminEndpoints
                  OR u.username ILIKE @pattern::text OR u.display_name ILIKE @pattern::text
                  OR ((e.visibility <> 'private' OR e.author_id = @adminId
                       OR (e.parent_id IS NOT NULL AND (SELECT p.author_id FROM entries p WHERE p.id = e.root_id) = @adminId))
-                     AND (coalesce(e.title, '') || ' ' || e.body) ILIKE @pattern::text))
+                     AND (coalesce(e.title, '') || ' ' || coalesce(e.body_text, e.body)) ILIKE @pattern::text))
             """;
 
         await using var conn = await db.OpenConnectionAsync();
         var rows = (await conn.QueryAsync<AdminEntryRow>($"""
             SELECT e.id AS internal_id, e.public_id AS id, rt.public_id AS root_id, e.parent_id IS NOT NULL AS is_reply,
-                   e.visibility, coalesce(e.title, rt.title) AS title, left(e.body, 200) AS snippet, c.name AS category_name,
+                   e.visibility, coalesce(e.title, rt.title) AS title, left(coalesce(e.body_text, e.body), 200) AS snippet, c.name AS category_name,
                    u.username, u.display_name, u.kind AS author_kind, u.provider, u.email,
                    host(e.client_ip) AS client_ip,
                    (SELECT r.user_agent FROM entry_revisions r WHERE r.entry_id = e.id ORDER BY r.revision LIMIT 1) AS user_agent,

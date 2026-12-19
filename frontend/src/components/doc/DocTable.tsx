@@ -1,18 +1,13 @@
 import { evaluateTable, formatValue, isError, readNumber } from "@/lib/doc/formula";
-import { SHADES, inlineText, type CellBorder, type Shade, type TableBlock, type TableCell } from "@/lib/doc/schema";
+import { inlineText, type CellBorder, type TableBlock, type TableCell } from "@/lib/doc/schema";
+import { borderCss, shadeBg, shadeFg } from "@/lib/doc/table-style";
 import { Inlines } from "./Inlines";
 import { Caption } from "./Caption";
 import type { DocModel } from "./model";
 
-const named = (s: Shade): s is (typeof SHADES)[number] => (SHADES as readonly string[]).includes(s);
+export { shadeBg, shadeFg };
 const isHex = (s: string) => /^#[0-9a-f]{6}$/i.test(s);
-
-/** A shade as CSS: named shades follow the theme (their own light and dark tones); "#rrggbb" as given. */
-export const shadeBg = (s: Shade) => (named(s) ? `var(--shade-${s}-bg)` : isHex(s) ? s : undefined);
-export const shadeFg = (s: Shade) => (named(s) ? `var(--shade-${s}-fg)` : isHex(s) ? s : undefined);
-
-export const borderCss = (b: CellBorder | undefined) =>
-  b ? (b.style === "none" ? "none" : `${b.width}px ${b.style} ${b.color ? shadeFg(b.color) : "var(--line)"}`) : undefined;
+const edge = (b: CellBorder | undefined) => (b ? borderCss(b) : undefined);
 
 /** Black or white, whichever reads better on a fixed background colour. */
 export function contrastText(hex: string): string {
@@ -29,10 +24,10 @@ export function cellStyle(cell: TableCell): React.CSSProperties {
   if (cell.align) style.textAlign = cell.align;
   if (cell.vAlign) style.verticalAlign = cell.vAlign;
   const b = cell.borders;
-  if (b?.top) style.borderTop = borderCss(b.top);
-  if (b?.right) style.borderRight = borderCss(b.right);
-  if (b?.bottom) style.borderBottom = borderCss(b.bottom);
-  if (b?.left) style.borderLeft = borderCss(b.left);
+  if (b?.top) style.borderTop = edge(b.top);
+  if (b?.right) style.borderRight = edge(b.right);
+  if (b?.bottom) style.borderBottom = edge(b.bottom);
+  if (b?.left) style.borderLeft = edge(b.left);
   return style;
 }
 
@@ -47,8 +42,8 @@ export function DocTable({ block, model }: { block: TableBlock; model: DocModel 
   const headerCols = block.headerCols ?? 0;
   const style = block.style ?? {};
   const tableStyle = {
-    ...(style.border ? { "--doc-table-border": borderCss(style.border) } : {}),
-    ...(style.frame ? { "--doc-table-frame": borderCss(style.frame) } : {}),
+    ...(style.border ? { "--doc-table-border": edge(style.border) } : {}),
+    ...(style.frame ? { "--doc-table-frame": edge(style.frame) } : {}),
     ...(style.headerBg ? { "--doc-table-header-bg": shadeBg(style.headerBg) } : {}),
   } as React.CSSProperties;
   const caption = model.captions.get(block.id);

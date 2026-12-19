@@ -10,6 +10,20 @@ import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import { diffLines } from "@/lib/line-diff";
 import type { Revision, RevisionSummary } from "@/lib/types";
+import { parseDoc } from "@/lib/doc/parse";
+import { docText } from "@/lib/doc/schema";
+
+/** What a revision says, as text: a document's text (docText), a plain body as it is. */
+function textOf(rev: Pick<Revision, "body" | "format">): string {
+  if (rev.format !== "doc") return rev.body;
+  const doc = parseDoc(rev.body);
+  return doc ? docText(doc) : rev.body;
+}
+
+/** A protected revision's decrypted body as text. */
+function payloadText(p: { body: string; format?: string }): string {
+  return textOf({ body: p.body, format: p.format === "doc" ? "doc" : "text" });
+}
 import { useConfirm } from "@/components/ConfirmDialog";
 
 export function History({ entryId, title, revisions }: { entryId: string; title: string; revisions: RevisionSummary[] }) {
@@ -76,11 +90,11 @@ export function History({ entryId, title, revisions }: { entryId: string; title:
               {pair.rev.protection ? (
                 <UnlockProvider>
                   <ProtectedContent protection={pair.rev.protection}>
-                    {(p) => <pre className="diff plain">{p.body}</pre>}
+                    {(p) => <pre className="diff plain">{payloadText(p)}</pre>}
                   </ProtectedContent>
                 </UnlockProvider>
               ) : (
-                <BodyDiff before={pair.prev?.protection ? null : pair.prev?.body ?? null} after={pair.rev.body} />
+                <BodyDiff before={pair.prev?.protection || !pair.prev ? null : textOf(pair.prev)} after={textOf(pair.rev)} />
               )}
               {pair.rev.references.length > 0 && (
                 <ol className="history-refs">{pair.rev.references.map((r, i) => <li key={i}><Citation {...r} /></li>)}</ol>

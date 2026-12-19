@@ -83,19 +83,6 @@ public sealed class LinkPreviewRepository(NpgsqlDataSource db)
             """SELECT content_type AS "ContentType", data AS "Data", sha256 AS "Sha256" FROM link_preview_images WHERE id = @id""", new { id });
     }
 
-    /// <summary>
-    /// Which of these link-preview image ids exist (thumbnails of link cards and video posters),
-    /// for checking documents that refer to them.
-    /// </summary>
-    public async Task<IReadOnlySet<Guid>> ExistingImageIdsAsync(IReadOnlyCollection<Guid> ids)
-    {
-        var arr = ids.Distinct().ToArray();
-        if (arr.Length == 0) return new HashSet<Guid>();
-        await using var conn = await db.OpenConnectionAsync();
-        var found = await conn.QueryAsync<Guid>("SELECT id FROM link_preview_images WHERE id = ANY(@arr)", new { arr });
-        return found.ToHashSet();
-    }
-
     public sealed record VideoPoster(Guid Id, int Width, int Height, DateTime FetchedAt);
 
     public async Task<VideoPoster?> GetVideoPosterAsync(string provider, string videoId)

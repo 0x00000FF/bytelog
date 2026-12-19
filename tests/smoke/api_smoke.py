@@ -1685,6 +1685,214 @@ if GIT_STANDIN:
     check("code embed: GitHub's rate limit -> code.rate_limited", r.status_code == 429 and ce_detail(r) == "code.rate_limited", r.text)
     git_standin.shutdown()
 
+# video posters ---------------------------------------------------------------------------------
+# A local stand-in for YouTube's thumbnails and Vimeo's oEmbed runs on BYTELOG_SMOKE_VIDEO_STANDIN (a
+# port; the runner starts the API with LinkPreviews__YouTubeThumbs=http://127.0.0.1:<port>,
+# LinkPreviews__VimeoOEmbed=http://127.0.0.1:<port>/api/oembed.json and
+# LinkPreviews__AllowPrivateHosts=true). Without it only validation and permissions are checked:
+# the real video sites are never called from here.
+import json as _json, threading, zlib, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+VP = f"{API}/api/link-previews/video"
+VIDEO_STANDIN = os.environ.get("BYTELOG_SMOKE_VIDEO_STANDIN")
+def vp_png(w, h, rgb):
+    def chunk(kind, data): return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    rows = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+VP_HQ, VP_MQ, VP_VIMEO = vp_png(480, 360, (10, 20, 30)), vp_png(320, 180, (30, 20, 10)), vp_png(1280, 720, (5, 90, 200))
+vp_hits = []
+class VideoStandIn(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def answer(self, status, ctype, body):
+        self.send_response(status); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        vp_hits.append(self.path)
+        url = urllib.parse.urlparse(self.path)
+        parts = url.path.strip("/").split("/")
+        if parts[0] == "vi" and len(parts) == 3:
+            vid, size = parts[1], parts[2]
+            if vid == "okVideo1234" or (vid == "onlyMedium1" and size == "mqdefault.jpg") or (vid == "hqIsBroken1" and size == "mqdefault.jpg"):
+                return self.answer(200, "image/jpeg", VP_HQ if size == "hqdefault.jpg" else VP_MQ)
+            if vid == "hqIsBroken1": return self.answer(200, "image/jpeg", b"not really a jpeg")
+            return self.answer(404, "image/jpeg", VP_MQ)  # YouTube answers 404 with a grey placeholder
+        if url.path == "/api/oembed.json":
+            target = urllib.parse.parse_qs(url.query).get("url", [""])[0]
+            port = self.server.server_address[1]
+            if target == "https://vimeo.com/76979871":
+                return self.answer(200, "application/json", _json.dumps({"type": "video", "thumbnail_url": f"http://127.0.0.1:{port}/vthumb/76979871.png"}).encode())
+            if target == "https://vimeo.com/666":
+                return self.answer(200, "application/json", _json.dumps({"type": "video", "thumbnail_url": "http://169.254.169.254/latest/meta-data/"}).encode())
+            return self.answer(404, "application/json", b"{}")
+        if url.path == "/vthumb/76979871.png": return self.answer(200, "image/png", VP_VIMEO)
+        self.answer(404, "text/plain", b"no")
+
+def poster(provider, vid, s=admin, refresh=False):
+    return s.post(VP + ("?refresh=true" if refresh else ""), json={"provider": provider, "id": vid})
+def vp_detail(r):
+    try: return r.json().get("detail")
+    except ValueError: return None
+
+check("video poster: anonymous -> 401", requests.post(VP, json={"provider": "youtube", "id": "okVideo1234"}, headers=H).status_code == 401)
+check("video poster: without X-Bytelog-Request -> 403",
+      requests.post(VP, json={"provider": "youtube", "id": "okVideo1234"}, cookies=admin.cookies).status_code == 403)
+r = poster("youtube", "okVideo1234", s=alice)
+check("video poster: members can't while only admins post", r.status_code == 403 and vp_detail(r) in ("entry.owner_only", "email.unverified"), r.text)
+for prov, vid in [("youtube", "short"), ("youtube", "../../etc/x"), ("youtube", "okVideo1234\n"), ("vimeo", "12ab"), ("vimeo", ""),
+                  ("dailymotion", "x7tgad0"), (None, "okVideo1234")]:
+    r = poster(prov, vid)
+    check(f"video poster: {prov}/{vid!r} -> video.invalid", r.status_code == 400 and r.json().get("errors", {}).get("id") == ["video.invalid"], r.text)
+
+if VIDEO_STANDIN:
+    video_standin = ThreadingHTTPServer(("127.0.0.1", int(VIDEO_STANDIN)), VideoStandIn)
+    threading.Thread(target=video_standin.serve_forever, daemon=True).start()
+    r = poster("youtube", "okVideo1234")
+    yt = r.json() if r.status_code == 200 else {}
+    check("video poster: YouTube hqdefault", r.status_code == 200 and (yt.get("width"), yt.get("height")) == (480, 360) and yt.get("id"), r.text)
+    ri = anon.get(f"{API}/api/link-previews/{yt.get('id')}/image")
+    check("video poster: served like link-card thumbnails", ri.status_code == 200 and ri.headers.get("Content-Type") == "image/webp"
+          and ri.headers.get("X-Content-Type-Options") == "nosniff" and "immutable" in ri.headers.get("Cache-Control", ""), dict(ri.headers))
+    vp_hits.clear()
+    r = poster("youtube", "okVideo1234")
+    check("video poster: cached per video", r.status_code == 200 and r.json() == yt and vp_hits == [], (r.text, vp_hits))
+    r = poster("youtube", "okVideo1234", refresh=True)
+    check("video poster: refresh=true reads again, same image (deduplicated)", r.status_code == 200 and r.json() == yt and vp_hits, (r.text, vp_hits))
+    r = poster("youtube", "onlyMedium1")
+    check("video poster: falls back to mqdefault on 404", r.status_code == 200 and (r.json()["width"], r.json()["height"]) == (320, 180), r.text)
+    r = poster("youtube", "hqIsBroken1")
+    check("video poster: falls back to mqdefault when hqdefault doesn't decode", r.status_code == 200 and r.json()["width"] == 320, r.text)
+    r = poster("youtube", "missingVid1")
+    check("video poster: YouTube video missing -> video.not_found", r.status_code == 422 and vp_detail(r) == "video.not_found", r.text)
+    r = poster("vimeo", "76979871")
+    check("video poster: Vimeo via oEmbed, at most 1200 wide", r.status_code == 200 and (r.json()["width"], r.json()["height"]) == (1200, 675), r.text)
+    r = poster("vimeo", "404")
+    check("video poster: Vimeo video missing -> video.not_found", r.status_code == 422 and vp_detail(r) == "video.not_found", r.text)
+    r = poster("vimeo", "666")
+    check("video poster: oEmbed thumbnail on a metadata address -> link.blocked", r.status_code == 422 and vp_detail(r) == "link.blocked", r.text)
+    video_standin.shutdown()
+
+# post documents (format "doc") ------------------------------------------------------------------
+# Block documents: validation and its error codes, the doc's files as the post's files, search and
+# excerpts over the text (never the JSON), thumbnails, revisions, and comments that stay text.
+# Feeds render documents in Next.js (tests/e2e/doc-view.mjs checks those).
+import zlib as _zlib, json as _json
+def png_bytes(w, h, shade=0):
+    raw = b"".join(b"\x00" + bytes(v for x in range(w) for v in ((x * 7 + shade) & 255, (y * 5) & 255, 128)) for y in range(h))
+    def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", _zlib.crc32(t + d) & 0xffffffff)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", _zlib.compress(raw)) + chunk(b"IEND", b"")
+def upload_bytes(s, name, data, encrypted=False):
+    r = s.post(f"{API}/api/files" + ("?encrypted=true" if encrypted else ""), files={"file": (name, data)})
+    assert r.status_code == 201, r.text
+    return r.json()
+def fref(up, data, typ): return {"id": up["id"], "name": up["name"], "type": typ, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+def para(i, *runs): return {"id": i, "type": "paragraph", "text": list(runs)}
+def doc_of(*rows, refs=(), **extra): return {"v": 1, "rows": list(rows), "refs": list(refs), **extra}
+def row(i, *blocks, **extra): return {"id": i, "blocks": list(blocks), **extra}
+def doc_errors(r): return (r.json().get("errors") or {}).get("body") if r.status_code == 400 else r.status_code
+
+d_png = png_bytes(320, 200)
+d_img = upload_bytes(admin, "smoke.png", d_png)
+d_zip = b"PK\x05\x06" + b"\x00" * 18
+d_file = upload_bytes(admin, "empty.zip", d_zip)
+d_doc = doc_of(
+    row("r1", {"id": "h", "type": "heading", "level": 2, "text": [{"t": "문서 스모크 제목"}]}),
+    row("r2", {"id": "img", "type": "image", "file": fref(d_img, d_png, "image/png"), "alt": "스모크 그림", "width": 320, "height": 200,
+               "caption": [{"t": "그림 설명"}]},
+        para("p1", {"t": "옆 문단 "}, {"t": "굵게", "b": True}, {"ref": "x1"}), spans=[2, 1]),
+    row("r3", para("p2", {"t": "둘째 줄 아래 "}, {"t": "검색어고래", "href": "https://example.com/"})),
+    row("r4", {"id": "c", "type": "code", "language": "python", "code": "print('코드도 검색')\r\n"}),
+    row("r5", {"id": "f", "type": "file", "file": fref(d_file, d_zip, "application/zip"),
+               "archive": {"format": "zip", "entries": [], "totalEntries": 0, "totalSize": 0}}),
+    refs=[{"id": "x1", "title": "출처", "url": "https://example.org/a"}])
+r = admin.post(f"{API}/api/entries", json={"title": "문서 글", "format": "doc", "body": d_doc, "tags": ["doc-smoke"], "fileIds": [d_file["id"]]})
+check("doc: created from the document object", r.status_code == 201, r.text)
+doc_id = r.json()["id"]
+de = anon.get(f"{API}/api/entries/{doc_id}").json()["entry"]
+check("doc: format doc, body is canonical JSON text", de["format"] == "doc" and de["body"].startswith('{"v":1,"rows":[\n') and "\r" not in de["body"], de["body"][:80])
+check("doc: unknown fields dropped, code's CRLF folded", _json.loads(de["body"])["rows"][3]["blocks"][0]["code"] == "print('코드도 검색')")
+check("doc: the post's files are the document's", sorted(f["id"] for f in de["files"]) == sorted([d_img["id"], d_file["id"]]), de["files"])
+check("doc: old-style references stay empty", de["references"] == [])
+r = admin.post(f"{API}/api/entries", json={"title": "문자열 문서", "format": "doc", "body": _json.dumps(doc_of(row("a", para("p", {"t": "문자열로"}))))})
+check("doc: also accepted as a JSON string", r.status_code == 201, r.text)
+doc_str = r.json()["id"]
+
+bad_cases = [
+    ("code-only document is empty", doc_of(row("a", {"id": "c", "type": "code", "language": "plaintext", "code": "x"})), ["doc.empty"]),
+    ("wrong version", {"v": 2, "rows": [], "refs": []}, ["doc.version"]),
+    ("javascript: link", doc_of(row("a", para("p", {"t": "x", "href": "javascript:alert(1)"}))), ["doc.link|rows[0].blocks[0].text[0].href"]),
+    ("heading level", doc_of(row("a", {"id": "h", "type": "heading", "level": 1, "text": [{"t": "x"}]}), row("b", para("p", {"t": "y"}))), ["doc.heading_level|rows[0].blocks[0].level"]),
+    ("bad embed id", doc_of(row("a", {"id": "v", "type": "video", "source": {"embed": {"provider": "youtube", "id": "short"}}})), ["doc.embed|rows[0].blocks[0].source.embed"]),
+    ("file key in a plain doc", doc_of(row("a", {"id": "f", "type": "file", "file": {**fref(d_file, d_zip, "application/zip"), "key": "AAAA"}}), row("b", para("p", {"t": "y"}))), ["doc.file_key|rows[0].blocks[0].file"]),
+    ("span past the end", doc_of(row("a", para("p", {"t": "x"}), para("q", {"t": "y"}), spans=[2, 1])), ["doc.invalid|layout"]),
+    ("citation without reference", doc_of(row("a", para("p", {"t": "x"}, {"ref": "nope"}))), ["doc.ref|rows[0].blocks[0].text[1].ref"]),
+    ("thumbnail on a paragraph", doc_of(row("a", para("p", {"t": "x"})), thumbnail="p"), ["doc.thumbnail|thumbnail"]),
+    ("table not rectangular", doc_of(row("a", {"id": "t", "type": "table", "cells": [[{"text": []}, {"text": []}], [{"text": []}]]}), row("b", para("p", {"t": "y"}))), ["doc.table|rows[0].blocks[0].cells[1]"]),
+]
+for name, body, want in bad_cases:
+    got = doc_errors(admin.post(f"{API}/api/entries", json={"title": "x", "format": "doc", "body": body}))
+    check(f"doc rejects: {name}", got == want, got)
+alice_png = png_bytes(16, 16, 9)
+a_up = upload_bytes(alice, "alice.png", alice_png)
+got = doc_errors(admin.post(f"{API}/api/entries", json={"title": "x", "format": "doc",
+    "body": doc_of(row("a", {"id": "i", "type": "image", "file": fref(a_up, alice_png, "image/png"), "alt": ""}))}))
+check("doc rejects: someone else's upload", got == ["doc.file|rows[0].blocks[0].file"], got)
+got = doc_errors(admin.post(f"{API}/api/entries", json={"title": "x", "format": "doc",
+    "body": doc_of(row("a", {"id": "i", "type": "image", "file": {**fref(d_img, d_png, "image/png"), "sha256": "0" * 64}, "alt": ""}))}))
+check("doc rejects: a SHA-256 that isn't the upload's", got == ["doc.file_mismatch|rows[0].blocks[0].file"], got)
+got = doc_errors(admin.post(f"{API}/api/entries", json={"title": "x", "format": "doc",
+    "body": doc_of(row("a", {"id": "i", "type": "image", "file": fref(d_file, d_zip, "image/png"), "alt": ""}))}))
+check("doc rejects: a zip as an image", got == ["doc.file_not_image|rows[0].blocks[0].file"], got)
+r = admin.post(f"{API}/api/entries", json={"parentId": doc_id, "format": "doc", "body": doc_of(row("a", para("p", {"t": "x"})))})
+check("doc rejects: comments are always text", r.status_code == 400 and r.json()["errors"].get("format") == ["doc.root_only"], r.text)
+r = admin.post(f"{API}/api/entries", json={"parentId": doc_id, "body": "평범한 댓글"})
+check("doc: a comment on a document post is text", r.status_code == 201 and anon.get(f"{API}/api/entries/{r.json()['id']}").json()["entry"]["format"] == "text")
+check("doc: text posts stay text", anon.get(f"{API}/api/entries/{pub}").json()["entry"]["format"] == "text")
+
+hits = [h["id"] for h in search("검색어고래")["items"]]
+check("doc search: finds a word in the document", doc_id in hits, hits)
+check("doc search: finds code text", doc_id in [h["id"] for h in search("코드도")["items"]])
+check("doc search: never the JSON around it", doc_id not in [h["id"] for h in search("paragraph")["items"]] and doc_id not in [h["id"] for h in search('"rows"')["items"]])
+snip = next((h for h in search("검색어고래")["items"] if h["id"] == doc_id), {}).get("snippet", "")
+check("doc search: snippet is text", "검색어고래" in snip and "{" not in snip, snip)
+item = next(e for e in anon.get(f"{API}/api/entries", params={"tag": "doc-smoke"}).json()["items"] if e["id"] == doc_id)
+check("doc list: excerpt is the text", item["excerpt"].startswith("문서 스모크 제목") and '"' not in item["excerpt"][:40], item["excerpt"][:80])
+th = item["thumbnail"]
+check("doc list: thumbnail of the first image", th and th["url"].startswith(f"/api/entries/{doc_id}/thumbnail?v=") and th["alt"] == "스모크 그림"
+      and (th["width"], th["height"]) == (320, 200) and th["video"] is False, th)
+r = anon.get(f"{API}{th['url']}")
+check("doc thumbnail: re-encoded image, cached for good", r.status_code == 200 and r.headers["content-type"] in ("image/webp", "image/jpeg")
+      and "immutable" in r.headers.get("cache-control", "") and r.headers.get("x-content-type-options") == "nosniff", r.headers)
+r = anon.get(f"{API}{th['url']}&size=large")
+check("doc thumbnail: large size for link previews", r.status_code == 200)
+check("doc: the entry carries its thumbnail too", anon.get(f"{API}/api/entries/{doc_id}").json()["entry"]["thumbnail"]["url"] == th["url"])
+check("doc: no images, no thumbnail", anon.get(f"{API}/api/entries/{doc_str}").json()["entry"]["thumbnail"] is None)
+
+# Revisions: a delta per edit, the text diffable, an old version restorable.
+d2 = _json.loads(de["body"])
+d2["rows"][2]["blocks"][0]["text"][0]["t"] = "바뀐 둘째 줄 "
+r = admin.put(f"{API}/api/entries/{doc_id}", json={"title": "문서 글", "format": "doc", "body": d2, "tags": ["doc-smoke"]})
+check("doc: edited", r.status_code == 204, r.text)
+revs = admin.get(f"{API}/api/entries/{doc_id}/revisions").json()
+check("doc revisions: two", [x["revision"] for x in revs] == [2, 1], revs)
+r1 = admin.get(f"{API}/api/entries/{doc_id}/revisions/1").json()
+check("doc revisions: the old version comes back whole, as a document", r1["format"] == "doc" and "둘째 줄 아래" in r1["body"] and _json.loads(r1["body"])["v"] == 1)
+check("doc: thumbnail kept across a text edit", anon.get(f"{API}/api/entries/{doc_id}").json()["entry"]["thumbnail"]["url"] == th["url"])
+r = admin.post(f"{API}/api/entries/{doc_id}/revisions/1/restore")
+check("doc revisions: restore", r.status_code == 204 and "둘째 줄 아래" in anon.get(f"{API}/api/entries/{doc_id}").json()["entry"]["body"], r.text)
+
+# A protected document: ciphertext only, its encrypted files listed for serving.
+enc_up = upload_bytes(admin, "encrypted.bin", os.urandom(64), encrypted=True)
+r = admin.post(f"{API}/api/entries", json={"title": "보호 문서", "visibility": "protected", "format": "doc", "protection": dict(enc(), accessToken=PROT_TOKEN), "fileIds": [enc_up["id"]]})
+check("doc: protected document stored as ciphertext", r.status_code == 201, r.text)
+pd = admin.get(f"{API}/api/entries/{r.json()['id']}").json()["entry"]
+check("doc: protected document has format doc, no body, no thumbnail", pd["format"] == "doc" and pd["body"] == "" and pd["thumbnail"] is None)
+prot_doc = r.json()["id"]
+
+for x in (doc_id, doc_str, prot_doc):
+    admin.delete(f"{API}/api/entries/{x}")
+check("doc: a deleted post's thumbnail is gone", anon.get(f"{API}{th['url']}").status_code == 404)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

@@ -9,6 +9,11 @@ namespace Bytelog.Api.LinkPreviews;
 public static class LinkPreviewEndpoints
 {
     public const string RateLimitPolicy = "link-preview";
+    public const string VideoRateLimitPolicy = "video-poster";
+
+    private static RateLimitPartition<string> PerWriter(HttpContext ctx, int permits) => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.User.Id() is { } id ? $"user:{id}" : Http.ClientAddress.Key(ctx),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(10) });
 
     public static IServiceCollection AddLinkPreviews(this IServiceCollection services, IConfiguration config)
     {
@@ -18,9 +23,12 @@ public static class LinkPreviewEndpoints
         services.AddSingleton<LinkPreviewService>();
         services.AddSingleton<VideoPosterService>();
         // Each call may make the server read two documents from the web: per writer, not too often.
-        services.Configure<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>(o => o.AddPolicy(RateLimitPolicy, ctx => RateLimitPartition.GetFixedWindowLimiter(
-            ctx.User.Id() is { } id ? $"user:{id}" : Http.ClientAddress.Key(ctx),
-            _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) })));
+        services.Configure<Microsoft.AspNetCore.RateLimiting.RateLimiterOptions>(o =>
+        {
+            o.AddPolicy(RateLimitPolicy, ctx => PerWriter(ctx, 30));
+            // Video posters: one small image per video, usually from the cache.
+            o.AddPolicy(VideoRateLimitPolicy, ctx => PerWriter(ctx, 60));
+        });
         return services;
     }
 
@@ -29,7 +37,7 @@ public static class LinkPreviewEndpoints
         var g = app.MapGroup("/api/link-previews").WithTags("LinkPreviews");
         g.MapPost("/", Create).RequireAuthorization().RequireRateLimiting(RateLimitPolicy);
         g.MapGet("/{id:guid}/image", Image);
-        g.MapPost("/video", VideoPoster).RequireAuthorization().RequireRateLimiting(RateLimitPolicy);
+        g.MapPost("/video", VideoPoster).RequireAuthorization().RequireRateLimiting(VideoRateLimitPolicy);
     }
 
     public sealed record LinkPreviewRequest(string? Url);

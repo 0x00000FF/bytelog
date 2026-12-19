@@ -60,9 +60,11 @@ public sealed class LinkFetcher : IDisposable
     private const string UserAgent = "Mozilla/5.0 (compatible; LinkPreview/1.0)";
 
     private readonly HttpClient http;
+    private readonly ILogger<LinkFetcher> logger;
 
-    public LinkFetcher(IOptions<LinkPreviewOptions> options, IHostEnvironment env)
+    public LinkFetcher(IOptions<LinkPreviewOptions> options, IHostEnvironment env, ILogger<LinkFetcher> logger)
     {
+        this.logger = logger;
         AllowPrivate = options.Value.AllowPrivateHosts && env.IsDevelopment();
         var allowPrivate = AllowPrivate;
         var handler = new SocketsHttpHandler
@@ -223,9 +225,27 @@ public sealed class LinkFetcher : IDisposable
             {
                 response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             }
+            catch (HttpRequestException ex) when (Unwrap(ex) is null && ex.HttpRequestError is HttpRequestError.ResponseEnded
+                                                      or HttpRequestError.ConnectionError)
+            {
+                // A connection the server dropped as it was reused, or a hiccup: a GET may be tried once more.
+                logger.LogInformation("Retrying {Host} after {Error}", current.Host, ex.HttpRequestError);
+                using var retry = new HttpRequestMessage(HttpMethod.Get, current);
+                retry.Headers.UserAgent.ParseAdd(UserAgent);
+                retry.Headers.Accept.ParseAdd(accept);
+                retry.Headers.AcceptLanguage.ParseAdd("*");
+                try { response = await http.SendAsync(retry, HttpCompletionOption.ResponseHeadersRead, ct); }
+                catch (HttpRequestException again)
+                {
+                    logger.LogInformation("Couldn't read {Host}: {Error}", current.Host, again.HttpRequestError);
+                    throw Unwrap(again) ?? new LinkPreviewException("link.fetch_failed");
+                }
+            }
             catch (HttpRequestException ex)
             {
-                throw Unwrap(ex) ?? new LinkPreviewException("link.fetch_failed");
+                if (Unwrap(ex) is { } refused) throw refused;
+                logger.LogInformation("Couldn't read {Host}: {Error}", current.Host, ex.HttpRequestError);
+                throw new LinkPreviewException("link.fetch_failed");
             }
 
             var status = (int)response.StatusCode;

@@ -164,6 +164,6 @@ public static partial class CodeUrl
             yield return (string.Join('/', refAndPath[..k]), refAndPath[k..]);
     }
 
-    [GeneratedRegex(@"^L(\d{1,9})(?:C\d{1,9})?(?:-L?(\d{1,9})(?:C\d{1,9})?)?$")]
+    [GeneratedRegex(@"^L(\d{1,9})(?:C\d{1,9})?(?:-L?(\d{1,9})(?:C\d{1,9})?)?\z")]
     private static partial Regex LineFragment();
 }

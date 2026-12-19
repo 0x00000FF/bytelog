@@ -1,7 +1,8 @@
 import katex from "katex";
 import { tokens } from "@/components/doc/highlight";
 import { exifItems } from "@/components/doc/exif";
-import { borderCss, cellStyle } from "@/components/doc/DocTable";
+import { cellStyle } from "@/components/doc/DocTable";
+import { borderCss } from "./table-style";
 import type { Messages } from "@/i18n/messages";
 import { evaluateTable, formatValue, isError, readNumber } from "./formula";
 import {
@@ -69,7 +70,7 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
       }
       const span = `${cell.rowSpan && cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : ""}${cell.colSpan && cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : ""}`;
       const scope = th ? ` scope="${r < hr ? "col" : "row"}"` : "";
-      const css = { border: borderCss(b.style?.border) ?? "1px solid #ccc", padding: "4px 8px", ...cellStyle(cell) };
+      const css = { border: b.style?.border ? borderCss(b.style.border) : "1px solid #ccc", padding: "4px 8px", ...cellStyle(cell) };
       return `<${tag}${scope}${span}${style(css)}>${content}</${tag}>`;
     }).join("")}</tr>`;
     return `<figure><table class="doc-table" style="border-collapse:collapse">`
@@ -158,7 +159,8 @@ const FEED_SHADES: Record<string, { bg: string; fg: string }> = {
 };
 const fixed = (css: string) => css
   .replace(/var\(--shade-(\w+)-(bg|fg)\)/g, (all, n: string, k: "bg" | "fg") => FEED_SHADES[n]?.[k] ?? all)
-  .replace(/var\(--line\)/g, "#cccccc");
+  .replace(/var\(--line\)/g, "#cccccc")
+  .replace(/var\(--text\)/g, "#1f1d1a");
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (s: string) => esc(s).replace(/"/g, "&quot;");
