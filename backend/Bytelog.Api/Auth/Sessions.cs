@@ -137,8 +137,10 @@ public sealed class SessionStore(NpgsqlDataSource db, IMemoryCache cache)
     private static string? Truncate(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 }
 
+/// <param name="Provider">For "sns" sign-ins: the provider key.</param>
 public sealed record LoginEventDto(
-    long Id, DateTime At, string? Ip, string? UserAgent, string Method, string Result, string? CountryCode, string? City);
+    long Id, DateTime At, string? Ip, string? UserAgent, string Method, string Result, string? CountryCode, string? City,
+    string? Provider = null);
 
 public sealed record SeenDto(long Count, DateTime? FirstSeen);
 
@@ -154,23 +156,23 @@ public sealed class LoginEvents(NpgsqlDataSource db, Http.GeoIp geo)
     private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
 
     public async Task AddAsync(long? userId, string? username, string method, string result, RequestMeta meta,
-        System.Text.Json.JsonElement? client = null, Guid? sessionId = null)
+        System.Text.Json.JsonElement? client = null, Guid? sessionId = null, string? provider = null)
     {
         var signals = Fingerprint.Sanitize(client);
         var place = geo.Lookup(meta.Ip);
         await using var conn = await db.OpenConnectionAsync();
         await conn.ExecuteAsync("""
             INSERT INTO login_events (user_id, username, method, result, client_ip, user_agent, accept_language, client_hints,
-                                      geo, fingerprint, fingerprint_hash, session_id)
+                                      geo, fingerprint, fingerprint_hash, session_id, provider)
             VALUES (@userId, @username, @method, @result, @ip::inet, @ua, @acceptLanguage, @hints::jsonb,
-                    @geo::jsonb, @fingerprint::jsonb, @hash, @sessionId)
+                    @geo::jsonb, @fingerprint::jsonb, @hash, @sessionId, @provider)
             """, new
             {
                 userId, username = username is { Length: > 64 } ? username[..64] : username, method, result,
                 ip = meta.Ip, ua = Cut(meta.UserAgent, 500), acceptLanguage = Cut(meta.AcceptLanguage, 200),
                 hints = meta.ClientHintsJson,
                 geo = place is null ? null : System.Text.Json.JsonSerializer.Serialize(place, Json),
-                fingerprint = signals?.ToJsonString(), hash = signals is null ? null : Fingerprint.Hash(signals), sessionId,
+                fingerprint = signals?.ToJsonString(), hash = signals is null ? null : Fingerprint.Hash(signals), sessionId, provider,
             });
     }
 
@@ -179,7 +181,7 @@ public sealed class LoginEvents(NpgsqlDataSource db, Http.GeoIp geo)
         await using var conn = await db.OpenConnectionAsync();
         var items = await conn.QueryAsync<LoginEventDto>("""
             SELECT id AS Id, at AS At, host(client_ip) AS Ip, user_agent AS UserAgent, method AS Method, result AS Result,
-                   geo->>'countryCode' AS CountryCode, geo->>'city' AS City
+                   geo->>'countryCode' AS CountryCode, geo->>'city' AS City, provider AS Provider
             FROM login_events WHERE user_id = @userId ORDER BY at DESC, id DESC OFFSET @offset LIMIT @limit
             """, new { userId, offset, limit });
         var total = await conn.ExecuteScalarAsync<long>("SELECT count(*) FROM login_events WHERE user_id = @userId", new { userId });

@@ -4,14 +4,14 @@ import { CommentSettingsForm } from "./CommentSettingsForm";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { m } = await getI18n();
-  return { title: m.admin.tabs.settings };
+  return { title: m.admin.titles.settings };
 }
 
 export default async function Page() {
   const { m } = await getI18n();
   return (
     <>
-      <h1 className="admin-title">{m.admin.tabs.settings}</h1>
+      <h1 className="admin-title">{m.admin.titles.settings}</h1>
       <CommentSettingsForm />
     </>
   );

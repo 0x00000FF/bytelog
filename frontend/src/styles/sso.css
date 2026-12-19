@@ -1,0 +1,29 @@
+/* Linked accounts (SNS / OpenID Connect): account security, admin sign-in settings, admin user page. */
+
+/* ---- account security: linked accounts ---- */
+.identities { display: grid; gap: 0.6rem; }
+.identities-empty { margin: 0; font-size: 0.9rem; }
+.identity-table .identity-provider { white-space: nowrap; font-weight: 500; }
+.identity-table .identity-provider :is(.brand-icon, .brand-mark, svg) { margin-right: 0.15rem; }
+.identity-table .identity-account { overflow-wrap: anywhere; min-width: 10rem; }
+.identity-table .identity-account .muted { font-size: 0.85rem; }
+.identity-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.identity-link { display: inline-flex; align-items: center; gap: 0.4rem; }
+
+/* ---- admin: sign-in & comment settings ---- */
+.provider-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; min-height: 2rem; }
+.provider-row .provider-name { display: inline-flex; align-items: center; gap: 0.45rem; flex: 1; min-width: 9rem; font-weight: 500; }
+.setting-rows > li.unconfigured .provider-name { color: var(--muted); font-weight: 400; }
+.provider-row .provider-switches { display: inline-flex; flex-wrap: wrap; gap: 0.35rem 1rem; font-size: 0.88rem; }
+.provider-row .client-id { min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+.oidc-editor .scopes-input { font-family: var(--mono, ui-monospace, monospace); }
+
+/* ---- admin: a user's linked accounts ---- */
+.user-identities { display: grid; gap: 0.5rem; margin-top: 1.5rem; }
+.user-identities h2 { font-size: 1rem; margin: 0; }
+.user-identities ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.user-identities li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; padding: 0.55rem 0.9rem; }
+.user-identities li + li { border-top: 1px solid var(--line); }
+.user-identities .identity-provider { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 500; min-width: 8rem; }
+.user-identities .identity-account { flex: 1; min-width: 10rem; overflow-wrap: anywhere; }
+.user-identities .identity-dates { display: block; font-size: 0.82rem; }

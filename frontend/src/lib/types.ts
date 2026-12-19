@@ -95,6 +95,20 @@ export interface Entry {
   createdAt: string;
   updatedAt: string;
   revision: number;
+  /** Posts: the language written in (null for older posts and replies). */
+  lang: "ko" | "en" | "ja" | null;
+  /** Posts: languages the author asked to translate into. */
+  translateTo: ("ko" | "en" | "ja")[] | null;
+  /** Posts: translations; readers get finished ones, the author also pending/failed ones. */
+  translations: EntryTranslation[] | null;
+}
+
+export interface EntryTranslation {
+  lang: "ko" | "en" | "ja";
+  title: string | null;
+  body: string;
+  status: "pending" | "done" | "failed";
+  error: string | null;
 }
 
 /** The key replies in a protected post's thread are encrypted with: the post's password, salt and iterations. */
@@ -121,6 +135,10 @@ export interface EntrySummary {
   replyCount: number;
   createdAt: string;
   updatedAt: string;
+  /** The language the post was written in. */
+  lang?: "ko" | "en" | "ja" | null;
+  /** Title and excerpt are a translation into the requested language. */
+  translated?: boolean;
 }
 
 export interface CategoryRef {
@@ -146,6 +164,7 @@ export interface Revision extends RevisionSummary {
   protection: Protection | null;
 }
 
+/** `GET /api/categories`: the whole tree, each category right before its children. */
 export interface Category extends CategoryRef {
   position: number;
   postCount: number;
@@ -192,6 +211,8 @@ export interface Me {
   isAdmin: boolean;
   name?: string | null;
   avatarUrl?: string | null;
+  /** The site requires a confirmed email address and this account has none yet. */
+  mustVerifyEmail?: boolean;
 }
 
 export interface AuthState {

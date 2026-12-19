@@ -4,9 +4,15 @@ using Npgsql;
 
 namespace Bytelog.Api.Settings;
 
-/// <summary>Who may comment. Providers are keys from <see cref="Auth.ExternalProviders"/>.</summary>
-public sealed record CommentSettings(string[] Providers, bool AllowGuests, bool AllowMembers)
+/// <summary>
+/// Who may comment, and how people may sign in. <paramref name="Providers"/> (for comments) and
+/// <paramref name="SignIn"/> (to sign in to any account an identity is linked to) are keys from
+/// <see cref="Auth.ExternalProviders"/>.
+/// </summary>
+public sealed record CommentSettings(string[] Providers, bool AllowGuests, bool AllowMembers, string[]? SignIn = null)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public string[] SignInProviders => SignIn ?? [];
+
     public static readonly CommentSettings Default = new([], AllowGuests: false, AllowMembers: true);
 }
 

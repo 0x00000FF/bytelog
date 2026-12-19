@@ -1,8 +1,10 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import { Icon, faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "./icons";
+import { Icon, faBuildingLock, faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "./icons";
 
 const BRAND: Record<string, IconDefinition> = {
   google: faGoogle, github: faGithub, facebook: faFacebook, linkedin: faLinkedin, x: faXTwitter,
+  // The generic OpenID Connect provider: a company or school sign-in, no brand of its own.
+  oidc: faBuildingLock,
 };
 
 /** Font Awesome has no Naver or Kakao marks; these follow their sign-in button symbols. */

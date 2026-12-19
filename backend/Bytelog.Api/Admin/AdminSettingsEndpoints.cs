@@ -7,9 +7,14 @@ namespace Bytelog.Api.Admin;
 
 /// <param name="Configured">The OAuth app's credentials are stored; only then can it be enabled.</param>
 /// <param name="ClientId">Shown back to the admin. The secret never leaves the server.</param>
-public sealed record ProviderSettingDto(string Key, string Name, bool Configured, bool Enabled, string? ClientId);
-public sealed record CommentSettingsDto(bool AllowMembers, bool AllowGuests, IReadOnlyList<ProviderSettingDto> Providers);
-public sealed record CommentSettingsInput(bool AllowMembers, bool AllowGuests, string[]? Providers);
+/// <param name="Enabled">Offered for comments.</param>
+/// <param name="SignIn">Offered for signing in to accounts (and linking an identity to one).</param>
+public sealed record ProviderSettingDto(string Key, string Name, bool Configured, bool Enabled, string? ClientId, bool SignIn);
+/// <param name="Oidc">The generic OpenID Connect provider's settings (null until stored).</param>
+public sealed record CommentSettingsDto(bool AllowMembers, bool AllowGuests, IReadOnlyList<ProviderSettingDto> Providers, OidcSettingsDto? Oidc);
+public sealed record OidcSettingsDto(string DisplayName, string Issuer, string Scopes);
+/// <param name="SignIn">null keeps the current choice.</param>
+public sealed record CommentSettingsInput(bool AllowMembers, bool AllowGuests, string[]? Providers, string[]? SignIn = null);
 /// <param name="ClientSecret">Empty keeps the stored secret.</param>
 public sealed record OAuthCredentialInput(string? ClientId, string? ClientSecret);
 
@@ -26,6 +31,24 @@ public static class AdminSettingsEndpoints
         admin.MapPut("/settings/comments", Put);
         admin.MapPut("/settings/oauth/{key}", PutCredential);
         admin.MapDelete("/settings/oauth/{key}", DeleteCredential);
+        admin.MapPut("/settings/oidc", PutOidc);
+        admin.MapDelete("/settings/oidc", DeleteOidc);
+    }
+
+    private static async Task<Results<Ok<CommentSettingsDto>, ValidationProblem>> PutOidc(
+        OidcSettingsInput input, ClaimsPrincipal user, SiteSettingsService settings, OAuthCredentialStore credentials, IHostEnvironment env)
+    {
+        // A loopback issuer over plain http only in development (a local stand-in provider).
+        var (errors, v) = OidcRules.Validate(input, credentials.IsConfigured(ExternalProviders.Oidc), env.IsDevelopment());
+        if (v is null) return TypedResults.ValidationProblem(errors);
+        await credentials.SetAsync(ExternalProviders.Oidc, v.ClientId, v.ClientSecret, user.Id(), (v.Issuer, v.DisplayName, v.Scopes));
+        return TypedResults.Ok(ToDto(await settings.GetCommentsAsync(), credentials));
+    }
+
+    private static async Task<Ok<CommentSettingsDto>> DeleteOidc(SiteSettingsService settings, OAuthCredentialStore credentials)
+    {
+        await credentials.RemoveAsync(ExternalProviders.Oidc);
+        return TypedResults.Ok(ToDto(await settings.GetCommentsAsync(), credentials));
     }
 
     private static async Task<Ok<CommentSettingsDto>> Get(SiteSettingsService settings, OAuthCredentialStore credentials) =>
@@ -35,10 +58,12 @@ public static class AdminSettingsEndpoints
         CommentSettingsInput input, SiteSettingsService settings, OAuthCredentialStore credentials)
     {
         var keys = (input.Providers ?? []).Distinct().ToArray();
-        var unknown = keys.Where(k => ExternalProviders.Find(k) is null).ToArray();
-        if (unknown.Length > 0)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["providers"] = ["sns.unknown_provider"] });
-        var value = new CommentSettings(keys, input.AllowGuests, input.AllowMembers);
+        var signIn = input.SignIn?.Distinct().ToArray() ?? (await settings.GetCommentsAsync()).SignInProviders;
+        var errors = new Dictionary<string, string[]>();
+        if (keys.Any(k => ExternalProviders.Find(k) is null)) errors["providers"] = ["sns.unknown_provider"];
+        if (signIn.Any(k => ExternalProviders.Find(k) is null)) errors["signIn"] = ["sns.unknown_provider"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        var value = new CommentSettings(keys, input.AllowGuests, input.AllowMembers, signIn);
         await settings.SetCommentsAsync(value);
         return TypedResults.Ok(ToDto(value, credentials));
     }
@@ -46,7 +71,7 @@ public static class AdminSettingsEndpoints
     private static async Task<Results<Ok<CommentSettingsDto>, NotFound, ValidationProblem>> PutCredential(
         string key, OAuthCredentialInput input, ClaimsPrincipal user, SiteSettingsService settings, OAuthCredentialStore credentials)
     {
-        if (ExternalProviders.Find(key) is null) return TypedResults.NotFound();
+        if (ExternalProviders.Find(key) is null || key == ExternalProviders.Oidc) return TypedResults.NotFound();
         var clientId = input.ClientId?.Trim() ?? "";
         var secret = string.IsNullOrWhiteSpace(input.ClientSecret) ? null : input.ClientSecret.Trim();
         var errors = new Dictionary<string, string[]>();
@@ -65,7 +90,7 @@ public static class AdminSettingsEndpoints
     private static async Task<Results<Ok<CommentSettingsDto>, NotFound>> DeleteCredential(
         string key, SiteSettingsService settings, OAuthCredentialStore credentials)
     {
-        if (ExternalProviders.Find(key) is null) return TypedResults.NotFound();
+        if (ExternalProviders.Find(key) is null || key == ExternalProviders.Oidc) return TypedResults.NotFound();
         await credentials.RemoveAsync(key);
         return TypedResults.Ok(ToDto(await settings.GetCommentsAsync(), credentials));
     }
@@ -73,5 +98,9 @@ public static class AdminSettingsEndpoints
     private static CommentSettingsDto ToDto(CommentSettings s, OAuthCredentialStore credentials) => new(
         s.AllowMembers, s.AllowGuests,
         ExternalProviders.All.Select(p => new ProviderSettingDto(
-            p.Key, p.Name, credentials.IsConfigured(p.Key), s.Providers.Contains(p.Key), credentials.Get(p.Key)?.ClientId)).ToList());
+            p.Key, ExternalProviders.NameOf(p, credentials), credentials.IsConfigured(p.Key), s.Providers.Contains(p.Key),
+            credentials.Get(p.Key)?.ClientId, s.SignInProviders.Contains(p.Key))).ToList(),
+        credentials.Get(ExternalProviders.Oidc) is { Authority: { } issuer } c
+            ? new OidcSettingsDto(c.DisplayName ?? "", issuer, c.Scopes ?? OidcRules.DefaultScopes)
+            : null);
 }

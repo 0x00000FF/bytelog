@@ -6,7 +6,8 @@ using Npgsql;
 
 namespace Bytelog.Api.Auth;
 
-public sealed record OAuthCredential(string ClientId, string ClientSecret);
+/// <param name="Authority">OpenID Connect only: the issuer URL; with <paramref name="DisplayName"/> and space-separated <paramref name="Scopes"/>.</param>
+public sealed record OAuthCredential(string ClientId, string ClientSecret, string? Authority = null, string? DisplayName = null, string? Scopes = null);
 
 /// <summary>Drops a provider's cached handler options so the next request rebuilds them.</summary>
 public sealed record ProviderOptionsReset(string Key, Action<IServiceProvider> Reset);
@@ -49,13 +50,15 @@ public sealed class OAuthCredentialStore(
     }
 
     /// <param name="clientSecret">null keeps the stored secret.</param>
-    public async Task SetAsync(string key, string clientId, string? clientSecret, long? editorId)
+    /// <param name="oidc">For the OpenID Connect provider: issuer, display name and scopes.</param>
+    public async Task SetAsync(string key, string clientId, string? clientSecret, long? editorId,
+        (string Authority, string DisplayName, string Scopes)? oidc = null)
     {
         await _write.WaitAsync();
         try
         {
             var secret = clientSecret ?? Get(key)?.ClientSecret ?? throw new ArgumentException("A client secret is required.");
-            var value = new OAuthCredential(clientId, secret);
+            var value = new OAuthCredential(clientId, secret, oidc?.Authority, oidc?.DisplayName, oidc?.Scopes);
             var sealedValue = box.Seal(JsonSerializer.SerializeToUtf8Bytes(value, Json), Aad(key));
             await using var conn = await db.OpenConnectionAsync();
             await conn.ExecuteAsync("""

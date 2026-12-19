@@ -70,35 +70,37 @@ public sealed class UserRepository(NpgsqlDataSource db)
     }
 
     /// <summary>
-    /// The account for an SNS identity, created on first sign-in. The provider's name and picture seed
-    /// the profile; afterwards only the picture URL follows the provider (the name is the user's).
+    /// A new account for an SNS identity nobody has linked yet (a commenter's first sign-in). The
+    /// provider's name and picture seed the profile; afterwards only the picture follows the provider.
+    /// When the same identity is created at the same moment elsewhere, that account is returned.
     /// </summary>
-    public async Task<UserRow> FindOrCreateExternalAsync(string provider, string providerKey, string? name, string? email, string? avatarUrl)
+    public async Task<UserRow> CreateExternalAsync(string provider, string providerKey, string? name, string? email, string? avatarUrl)
     {
-        await using var conn = await db.OpenConnectionAsync();
-        var existing = await conn.QuerySingleOrDefaultAsync<UserRow>($"""
-            UPDATE users SET external_avatar_url = @avatarUrl, email = coalesce(@email, email)
-            WHERE kind = 'external' AND provider = @provider AND provider_key = @providerKey
-            RETURNING {Columns}
-            """, new { provider, providerKey, avatarUrl, email });
-        if (existing is not null) return existing;
-
         for (var attempt = 0; ; attempt++)
         {
-            var username = $"{provider}_{RandomSuffix()}";
+            await using var conn = await db.OpenConnectionAsync();
+            await using var tx = await conn.BeginTransactionAsync();
             try
             {
-                return await conn.QuerySingleAsync<UserRow>($"""
-                    INSERT INTO users (username, kind, provider, provider_key, display_name, email, external_avatar_url)
-                    VALUES (@username, 'external', @provider, @providerKey, @name, @email, @avatarUrl)
-                    ON CONFLICT (provider, provider_key) WHERE kind = 'external'
-                    DO UPDATE SET external_avatar_url = excluded.external_avatar_url
+                var user = await conn.QuerySingleAsync<UserRow>($"""
+                    INSERT INTO users (username, kind, provider, display_name, email, external_avatar_url)
+                    VALUES (@username, 'external', @provider, @name, @email, @avatarUrl)
                     RETURNING {Columns}
-                    """, new { username, provider, providerKey, name, email, avatarUrl });
+                    """, new { username = $"{provider}_{RandomSuffix()}", provider, name, email, avatarUrl }, tx);
+                await conn.ExecuteAsync("""
+                    INSERT INTO user_identities (user_id, provider, provider_key, email, display_name, last_used_at)
+                    VALUES (@id, @provider, @providerKey, @email, @name, now())
+                    """, new { id = user.Id, provider, providerKey, email, name }, tx);
+                await tx.CommitAsync();
+                return user;
             }
             catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation && attempt < 3)
             {
-                // username collision: try another suffix
+                await tx.RollbackAsync();
+                // Either the username suffix collided (try another) or the identity was just linked.
+                var owner = await conn.ExecuteScalarAsync<long?>(
+                    "SELECT user_id FROM user_identities WHERE provider = @provider AND provider_key = @providerKey", new { provider, providerKey });
+                if (owner is { } id && await FindByIdAsync(id) is { } existing) return existing;
             }
         }
     }

@@ -13,7 +13,8 @@ public sealed record UserAdminDto(
     bool Suspended, bool TwoFactor, DateTime CreatedAt, DateTime? LastLoginAt, long Posts, long Comments, bool You, long Passkeys,
     bool EmailVerified, string? PendingEmail);
 
-public sealed record UserAdminDetailDto(UserAdminDto User, IReadOnlyList<SessionDto> Sessions, IReadOnlyList<LoginEventDto> Logins);
+public sealed record UserAdminDetailDto(
+    UserAdminDto User, IReadOnlyList<SessionDto> Sessions, IReadOnlyList<LoginEventDto> Logins, IReadOnlyList<IdentityDto> Identities);
 public sealed record UserPageDto(IReadOnlyList<UserAdminDto> Items, int Page, int PageSize, long Total);
 public sealed record RoleInput(bool Admin);
 public sealed record SuspendInput(bool Suspended);
@@ -34,6 +35,17 @@ public static class UserAdminEndpoints
         admin.MapDelete("/users/{username}/2fa", ResetTwoFactor);
         admin.MapDelete("/users/{username}/passkeys", DeletePasskeys);
         admin.MapPost("/users/{username}/email/verify", MarkEmailVerified);
+        admin.MapDelete("/users/{username}/identities/{id:long}", UnlinkIdentity);
+    }
+
+    /// <summary>Removes a linked identity. Unlike the user's own request, it may leave no way to sign in.</summary>
+    private static async Task<IResult> UnlinkIdentity(string username, long id, NpgsqlDataSource db, IdentityRepository identities)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        return await identities.UnlinkAsync(r.Id, id, enforceWayIn: false) == IdentityRepository.UnlinkResult.Unlinked
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound();
     }
 
     private sealed class Row
@@ -106,12 +118,13 @@ public static class UserAdminEndpoints
         await conn.QuerySingleOrDefaultAsync<Row>($"{Select} WHERE lower(u.username) = lower(@username)", new { username });
 
     private static async Task<Results<Ok<UserAdminDetailDto>, NotFound>> Detail(
-        string username, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions, LoginEvents events)
+        string username, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions, LoginEvents events, IdentityRepository identities)
     {
         await using var conn = await db.OpenConnectionAsync();
         if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
         var (logins, _) = await events.ListAsync(r.Id, 0, 30);
-        return TypedResults.Ok(new UserAdminDetailDto(ToDto(r, me.Id()), await sessions.ListAsync(r.Id, null), logins));
+        return TypedResults.Ok(new UserAdminDetailDto(ToDto(r, me.Id()), await sessions.ListAsync(r.Id, null), logins,
+            await identities.ListAsync(r.Id)));
     }
 
     private static async Task<IResult> LoginDetail(string username, long id, NpgsqlDataSource db, LoginEvents events)

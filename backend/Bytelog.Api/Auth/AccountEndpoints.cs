@@ -13,6 +13,7 @@ public sealed record PasskeyRenameInput(string? Name);
 public sealed record PasswordChangeInput(string? CurrentPassword, string? NewPassword);
 public sealed record PasswordInput(string? Password);
 public sealed record RecoveryCodesDto(string[] RecoveryCodes);
+public sealed record LinkStartDto(string Url);
 public sealed record LoginPageDto(IReadOnlyList<LoginEventDto> Items, int Page, int PageSize, long Total);
 
 /// <summary>The signed-in user's own security: password, two-step verification, sessions, sign-in history.</summary>
@@ -38,7 +39,46 @@ public static class AccountEndpoints
         g.MapPost("/passkeys", AddPasskey);
         g.MapPatch("/passkeys/{id:long}", RenamePasskey);
         g.MapDelete("/passkeys/{id:long}", DeletePasskey);
+        g.MapGet("/identities", (ClaimsPrincipal p, IdentityRepository identities) => identities.ListAsync(p.Id()!.Value));
+        g.MapPost("/identities/{provider}/link", StartLink);
+        g.MapDelete("/identities/{id:long}", Unlink);
     }
+
+    /// <summary>
+    /// Starts linking an identity: password accounts confirm the password first. Answers the URL to
+    /// send the browser to; it leaves for the provider from there.
+    /// </summary>
+    private static async Task<IResult> StartLink(
+        string provider, PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher,
+        IdentityRepository identities, LinkTickets tickets, OAuthCredentialStore credentials, Settings.SiteSettingsService settings)
+    {
+        var user = await users.FindByIdAsync(principal.Id()!.Value);
+        if (user is null) return TypedResults.NotFound();
+        if (!(await ExternalAuthEndpoints.SignInEnabledAsync(credentials, settings)).Any(p => p.Key == provider))
+            return TypedResults.Problem("sso.unavailable", statusCode: StatusCodes.Status409Conflict);
+        if (user.Kind == "local")
+        {
+            var pw = input.Password ?? "";
+            if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash!) == PasswordVerification.Failed)
+                return Invalid("password", "auth.wrong_password");
+        }
+        else if (user.Kind != "external")
+        {
+            return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
+        }
+        if (await identities.HasProviderAsync(user.Id, provider))
+            return TypedResults.Problem("sso.provider_linked", statusCode: StatusCodes.Status409Conflict);
+        var ticket = tickets.Issue(new SsoLink(provider, user.Id, SessionStore.CurrentId(principal)!.Value));
+        return TypedResults.Ok(new LinkStartDto($"/api/auth/external/{provider}/link?ticket={ticket}"));
+    }
+
+    private static async Task<IResult> Unlink(long id, ClaimsPrincipal principal, IdentityRepository identities) =>
+        await identities.UnlinkAsync(principal.Id()!.Value, id, enforceWayIn: true) switch
+        {
+            IdentityRepository.UnlinkResult.Unlinked => TypedResults.NoContent(),
+            IdentityRepository.UnlinkResult.LastMethod => TypedResults.Problem("sso.last_method", statusCode: StatusCodes.Status409Conflict),
+            _ => TypedResults.NotFound(),
+        };
 
     private static async Task<Results<Ok<SecurityDto>, NotFound>> Security(
         ClaimsPrincipal principal, UserRepository users, TwoFactorService twoFactor, PasskeyService passkeys)
@@ -97,8 +137,15 @@ public static class AccountEndpoints
         return await passkeys.RenameAsync(principal.Id()!.Value, id, name) ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
-    private static async Task<IResult> DeletePasskey(long id, ClaimsPrincipal principal, PasskeyService passkeys) =>
-        await passkeys.DeleteAsync(principal.Id()!.Value, id) ? TypedResults.NoContent() : TypedResults.NotFound();
+    /// <summary>Deletes a passkey, unless it is the account's last way to sign in.</summary>
+    private static async Task<IResult> DeletePasskey(long id, ClaimsPrincipal principal, PasskeyService passkeys, IdentityRepository identities)
+    {
+        var userId = principal.Id()!.Value;
+        var (hasPassword, count, linked) = await identities.WaysInAsync(userId);
+        if (!IdentityRules.CanRemove(hasPassword, count - 1, linked) && (await passkeys.ListAsync(userId)).Any(p => p.Id == id))
+            return TypedResults.Problem("sso.last_method", statusCode: StatusCodes.Status409Conflict);
+        return await passkeys.DeleteAsync(userId, id) ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
 
     private static async Task<IResult> ChangePassword(
         PasswordChangeInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, SessionStore sessions)

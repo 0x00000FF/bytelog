@@ -669,18 +669,193 @@ admin.put(f"{API}/api/admin/settings/site", json=cfg)
 # automatic translation: LLM settings, posts' languages, translation rows ----------------------
 # The LLM stays switched off here: no real API call is made, so translations wait as "pending".
 LLM = f"{API}/api/admin/settings/llm"
+PROVIDERS = ["anthropic", "openai", "gemini", "deepseek", "glm", "openai_compatible", "agent"]
 r = admin.get(LLM).json()
-check("LLM settings start off, with the default model",
-      r == {"enabled": False, "provider": "anthropic", "model": "claude-opus-5-5", "apiKeySet": False, "configured": False}, r)
-check("LLM settings are for admins", alice.get(LLM).status_code == 403 and anon.get(LLM).status_code == 401)
-r = admin.put(LLM, json={"enabled": True, "model": "gpt-4o"})
-check("an unknown model is refused", r.status_code == 400 and r.json()["errors"]["model"] == ["llm.model"], r.text)
+AGENTS = {a["id"]: a for a in r.get("agents", [])}
+check("LLM settings start off: Anthropic with the default model, no keys",
+      {k: v for k, v in r.items() if k != "agents"} == {
+          "enabled": False, "provider": "anthropic", "model": "claude-opus-5-5", "baseUrl": None, "region": "global",
+          "providers": {p: {"apiKeySet": False, "model": "claude-opus-5-5" if p == "anthropic" else None} for p in PROVIDERS},
+          "agent": None, "configured": False}, r)
+check("the configured server agents are listed with whether each is installed",
+      AGENTS.get("claude-code", {}).get("kind") == "claude" and AGENTS.get("codex", {}).get("kind") == "codex"
+      and all(isinstance(a["available"], bool) and set(a) == {"id", "kind", "available"} for a in AGENTS.values()), r.get("agents"))
+check("LLM settings are for admins", alice.get(LLM).status_code == 403 and anon.get(LLM).status_code == 401
+      and alice.post(f"{LLM}/models", json={"provider": "openai"}).status_code == 403)
+def llm_error(body, field):
+    r = admin.put(LLM, json=body)
+    return r.status_code == 400 and r.json()["errors"].get(field)
+check("an unknown provider is refused", llm_error({"enabled": False, "provider": "mistral", "model": "x"}, "provider") == ["llm.provider"])
+check("a model id with spaces is refused", llm_error({"enabled": False, "provider": "openai", "model": "gpt 5"}, "model") == ["llm.model"])
+check("a model id over 200 characters is refused", llm_error({"enabled": False, "provider": "openai", "model": "m" * 201}, "model") == ["llm.model"])
+check("other providers need a model", llm_error({"enabled": False, "provider": "deepseek", "model": ""}, "model") == ["llm.model"])
+for bad in ["ftp://example.com/v1", "localhost:11434", "https://user:pw@example.com/v1", "https://example.com/v1?k=1", ""]:
+    check(f"a bad base URL is refused: {bad!r}",
+          llm_error({"enabled": False, "provider": "openai_compatible", "model": "m", "baseUrl": bad}, "baseUrl") == ["llm.base_url"])
+check("an unknown GLM region is refused", llm_error({"enabled": False, "provider": "glm", "model": "glm-4.6", "region": "eu"}, "region") == ["llm.region"])
+check("a key with spaces is refused", llm_error({"enabled": False, "provider": "openai", "model": "gpt-5", "apiKey": "sk two"}, "apiKey") == ["llm.api_key"])
 check("the test call needs a key", admin.post(f"{LLM}/test").json().get("detail") == "llm.not_configured")
-r = admin.put(LLM, json={"enabled": False, "model": "claude-sonnet-5-5", "apiKey": "sk-ant-smoke-secret"})
-check("admin saves the key; it is never echoed", r.status_code == 200 and r.json()["apiKeySet"] is True
-      and r.json()["model"] == "claude-sonnet-5-5" and r.json()["configured"] is False and "sk-ant-smoke-secret" not in r.text, r.text)
+
+# Each provider's key is kept on its own: switching providers loses none, and none is ever echoed.
+SECRETS = {p: f"{p}-smoke-secret-{int(time.time())}" for p in PROVIDERS if p not in ("openai_compatible", "agent")}
+MODELS = {"anthropic": "claude-sonnet-5-5", "openai": "gpt-5", "gemini": "gemini-2.5-pro", "deepseek": "deepseek-chat", "glm": "glm-4.6"}
+for p, secret in SECRETS.items():
+    body = {"enabled": False, "provider": p, "model": MODELS[p], "apiKey": secret}
+    if p == "glm": body["region"] = "china"
+    r = admin.put(LLM, json=body)
+    j = r.json() if r.ok else {}
+    check(f"{p}: settings saved, the key never echoed", r.status_code == 200 and j["provider"] == p and j["model"] == MODELS[p]
+          and j["providers"][p]["apiKeySet"] is True and secret not in r.text, r.text)
+r = admin.get(LLM)
+j = r.json()
+check("switching providers keeps every provider's key",
+      all(j["providers"][p]["apiKeySet"] for p in SECRETS) and j["providers"]["openai_compatible"]["apiKeySet"] is False, j)
+check("each provider remembers its model", all(j["providers"][p]["model"] == MODELS[p] for p in SECRETS), j)
+check("GLM's region saved", j["region"] == "china", j)
+check("no key in the settings", not any(secret in r.text for secret in SECRETS.values()))
+r = admin.put(LLM, json={"enabled": False, "provider": "anthropic", "model": ""})
+check("Anthropic without a model gets the default; leaving the key out keeps it",
+      r.json()["model"] == "claude-opus-5-5" and r.json()["providers"]["anthropic"]["apiKeySet"] is True, r.text)
 r = admin.put(LLM, json={"enabled": False, "model": "claude-opus-5-5"})
-check("leaving the key out keeps it", r.json()["apiKeySet"] is True and "sk-ant-smoke-secret" not in admin.get(LLM).text, r.text)
+check("a body without a provider keeps the stored one", r.status_code == 200 and r.json()["provider"] == "anthropic", r.text)
+
+# Model lists
+M = f"{LLM}/models"
+check("models: the provider is required", admin.post(M, json={}).json().get("errors", {}).get("provider") == ["llm.provider"])
+r = admin.put(LLM, json={"enabled": False, "provider": "gemini", "model": "gemini-2.5-pro", "apiKey": ""})
+check("an empty key removes only that provider's", r.json()["providers"]["gemini"]["apiKeySet"] is False
+      and r.json()["providers"]["openai"]["apiKeySet"] is True, r.text)
+r = admin.post(M, json={"provider": "gemini"})
+check("models: a provider without a key", r.status_code == 409 and r.json().get("detail") == "llm.not_configured", r.text)
+# A made-up key sent to a real provider: refused (or unreachable from here), never repeated back.
+r = admin.post(M, json={"provider": "deepseek"})
+check("models with a bad stored key -> llm.auth or llm.models_unavailable, no key in the answer",
+      r.status_code == 502 and r.json().get("detail") in ("llm.auth", "llm.models_unavailable") and SECRETS["deepseek"] not in r.text, r.text)
+r = admin.post(M, json={"provider": "openai", "apiKey": "sk-made-up-for-smoke"})
+check("models with a bad given key -> llm.auth or llm.models_unavailable, no key in the answer",
+      r.status_code == 502 and r.json().get("detail") in ("llm.auth", "llm.models_unavailable") and "sk-made-up" not in r.text, r.text)
+
+# A local stand-in for an OpenAI-compatible server: no json_schema (so the API falls back to json_object),
+# a model list for the right key, and an error that quotes the key back for a wrong one.
+import json as _json, threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+STANDIN_KEY = "local-standin-key"
+seen = []
+class StandIn(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def answer(self, status, body):
+        data = _json.dumps(body).encode()
+        self.send_response(status); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        seen.append(("GET", self.path, self.headers.get("Authorization"), None))
+        if not self.path.endswith("/models"): return self.answer(404, {"error": "no"})
+        if self.headers.get("Authorization") != f"Bearer {STANDIN_KEY}":
+            return self.answer(401, {"error": {"message": f"bad key: {self.headers.get('Authorization')}"}})
+        self.answer(200, {"object": "list", "data": [{"id": "stand-in-model"}, {"id": "stand-in-small"}]})
+    def do_POST(self):
+        body = _json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        fmt = (body.get("response_format") or {}).get("type")
+        seen.append(("POST", self.path, self.headers.get("Authorization"), fmt))
+        if fmt == "json_schema": return self.answer(400, {"error": {"message": "json_schema is not supported"}})
+        user = body["messages"][-1]["content"]
+        title = None if '"title":null' in user else "Translated title"
+        self.answer(200, {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant",
+                    "content": _json.dumps({"title": title, "body": "Translated body"})}}]})
+standin = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
+threading.Thread(target=standin.serve_forever, daemon=True).start()
+SURL = f"http://127.0.0.1:{standin.server_address[1]}/v1"
+
+r = admin.post(M, json={"provider": "openai_compatible", "baseUrl": SURL, "apiKey": "wrong-standin-key"})
+check("models: a self-hosted server that refuses the key -> llm.auth, without its words",
+      r.status_code == 502 and r.json().get("detail") == "llm.auth" and "wrong-standin-key" not in r.text and "bad key" not in r.text, r.text)
+r = admin.put(LLM, json={"enabled": False, "provider": "openai_compatible", "model": "stand-in-model", "baseUrl": SURL + "/", "apiKey": STANDIN_KEY})
+j = r.json()
+check("openai_compatible saved with its address (no trailing slash) and key",
+      r.status_code == 200 and j["baseUrl"] == SURL and j["providers"]["openai_compatible"]["apiKeySet"] is True and STANDIN_KEY not in r.text, r.text)
+r = admin.post(M, json={"provider": "openai_compatible", "baseUrl": SURL})
+check("models with the stored key", r.status_code == 200 and r.json() == {"models": [{"id": "stand-in-model", "name": None}, {"id": "stand-in-small", "name": None}]}, r.text)
+seen.clear()
+r = admin.post(M, json={"provider": "openai_compatible", "baseUrl": SURL + "/elsewhere"})
+check("a stored self-hosted key is not sent to another address",
+      r.json().get("detail") == "llm.auth" and seen and all(a is None for (_, _, a, _) in seen), (r.text, seen))
+seen.clear()
+r = admin.post(f"{LLM}/test")
+check("test with a self-hosted server: json_schema refused, json_object works", r.status_code == 204
+      and [f for (m, _, _, f) in seen if m == "POST"] == ["json_schema", "json_object"]
+      and all(a == f"Bearer {STANDIN_KEY}" for (_, _, a, _) in seen), (r.status_code, r.text, seen))
+seen.clear()
+check("the working format is remembered", admin.post(f"{LLM}/test").status_code == 204
+      and [f for (m, _, _, f) in seen if m == "POST"] == ["json_object"], seen)
+
+r = admin.put(LLM, json={"enabled": True, "provider": "openai_compatible", "model": "stand-in-model", "baseUrl": SURL})
+check("switched on with a self-hosted server", r.json()["configured"] is True, r.text)
+r = create(admin, title="자동 번역될 글", body="본문", lang="ko", translateTo=["en"])
+auto_post = r.json()["id"]
+for _ in range(40):
+    tr = admin.get(f"{API}/api/entries/{auto_post}").json()["entry"]["translations"]
+    if tr and tr[0]["status"] != "pending": break
+    time.sleep(0.5)
+check("the worker translates with the chosen provider",
+      tr and tr[0]["status"] == "done" and tr[0]["title"] == "Translated title" and tr[0]["body"] == "Translated body", tr)
+check("readers get the finished translation", [t["lang"] for t in anon.get(f"{API}/api/entries/{auto_post}").json()["entry"]["translations"]] == ["en"])
+admin.delete(f"{API}/api/entries/{auto_post}")
+r = admin.put(LLM, json={"enabled": False, "provider": "openai_compatible", "model": "stand-in-model", "baseUrl": SURL + "/moved"})
+check("a new address drops the self-hosted key; the others stay",
+      r.json()["providers"]["openai_compatible"]["apiKeySet"] is False and r.json()["providers"]["openai"]["apiKeySet"] is True, r.text)
+standin.shutdown()
+
+# Server agents: only ids from the server's configuration; never switched on here with a real CLI.
+check("an agent that isn't configured is refused",
+      llm_error({"enabled": False, "provider": "agent", "agent": "/bin/sh"}, "agent") == ["llm.agent"]
+      and llm_error({"enabled": False, "provider": "agent", "agent": "nope"}, "agent") == ["llm.agent"])
+check("an agent takes no API key", llm_error({"enabled": False, "provider": "agent", "agent": "claude-code", "apiKey": "x"}, "apiKey") == ["llm.api_key"])
+check("an agent's model id is still checked", llm_error({"enabled": False, "provider": "agent", "agent": "claude-code", "model": "a b"}, "model") == ["llm.model"])
+r = admin.put(LLM, json={"enabled": False, "provider": "agent", "agent": "claude-code", "model": ""})
+j = r.json()
+check("an agent is saved by id, its model optional", r.status_code == 200 and j["provider"] == "agent" and j["agent"] == "claude-code"
+      and j["model"] == "" and j["configured"] is False and j["providers"]["openai"]["apiKeySet"] is True, r.text)
+r = admin.post(M, json={"provider": "agent"})
+check("agents have no model list", r.status_code == 502 and r.json().get("detail") == "llm.models_unavailable", r.text)
+if "smoke-missing" in AGENTS:
+    admin.put(LLM, json={"enabled": False, "provider": "agent", "agent": "smoke-missing"})
+    r = admin.post(f"{LLM}/test")
+    check("an agent that isn't installed: test -> 409 llm.agent_unavailable",
+          AGENTS["smoke-missing"]["available"] is False and r.status_code == 409 and r.json().get("detail") == "llm.agent_unavailable", r.text)
+if AGENTS.get("smoke-fake", {}).get("available"):
+    # A fake Claude Code (a script given in the server's configuration for this run) that answers with a canned translation.
+    r = admin.put(LLM, json={"enabled": False, "provider": "agent", "agent": "smoke-fake", "model": "fake-model"})
+    check("test with a (fake) server agent", r.ok and admin.post(f"{LLM}/test").status_code == 204, r.text)
+    # Alice writes a post while she is an admin, then stops being one: an agent won't translate it.
+    check("alice made admin", admin.put(f"{API}/api/admin/users/alice/role", json={"admin": True}).status_code in (200, 204))
+    r = create(alice, title="앨리스의 글", body="본문", lang="ko", translateTo=["en"])
+    check("alice posts while an admin", r.status_code == 201, r.text)
+    alice_post = r.json().get("id")
+    check("alice is a user again", admin.put(f"{API}/api/admin/users/alice/role", json={"admin": False}).status_code in (200, 204))
+    own_post = create(admin, title="관리자의 글", body="본문", lang="ko", translateTo=["en"]).json()["id"]
+    r = admin.put(LLM, json={"enabled": True, "provider": "agent", "agent": "smoke-fake", "model": "fake-model"})
+    check("switched on with a server agent", r.json()["configured"] is True, r.text)
+    def settled(pid):
+        for _ in range(60):
+            tr = admin.get(f"{API}/api/entries/{pid}").json()["entry"]["translations"]
+            if tr and tr[0]["status"] != "pending": return tr
+            time.sleep(0.5)
+        return tr
+    tr = settled(own_post)
+    check("a server agent translates an admin's post", tr and tr[0]["status"] == "done" and tr[0]["title"] == "Agent title", tr)
+    tr = settled(alice_post)
+    check("a server agent won't translate a post by a non-admin", tr and tr[0]["status"] == "failed" and tr[0]["error"] == "translate.untrusted", tr)
+    admin.put(LLM, json={"enabled": False, "provider": "agent", "agent": "smoke-fake"})
+    admin.delete(f"{API}/api/entries/{own_post}")
+    admin.delete(f"{API}/api/entries/{alice_post}")
+else:
+    print("SKIP fake server agent checks (no smoke-fake agent configured)")
+
+for p in [p for p in PROVIDERS if p != "agent"]:
+    body = {"enabled": False, "provider": p, "model": MODELS.get(p, "stand-in-model"), "apiKey": ""}
+    if p == "openai_compatible": body["baseUrl"] = SURL
+    admin.put(LLM, json=body)
+admin.put(LLM, json={"enabled": False, "provider": "anthropic", "model": "claude-opus-5-5"})
 
 r = create(admin, title="번역할 글", body="첫 문단\n\n둘째 문단", lang="ko", translateTo=["en", "ja", "ko", "en"])
 check("create a post with its language and translation targets", r.status_code == 201, r.text)
@@ -733,8 +908,194 @@ check("still pending after a retry while the LLM is off",
       [t["status"] for t in admin.get(f"{API}/api/entries/{tr_post}").json()["entry"]["translations"]] == ["pending"])
 check("deleting the post drops its translations", admin.delete(f"{API}/api/entries/{tr_post}").status_code == 204
       and admin.post(RETRY).status_code == 404)
-r = admin.put(LLM, json={"enabled": False, "model": "claude-opus-5-5", "apiKey": ""})
-check("an empty key removes it", r.json()["apiKeySet"] is False, r.text)
+r = admin.get(LLM).json()
+check("LLM settings back to off with no keys", r["enabled"] is False and r["provider"] == "anthropic"
+      and not any(v["apiKeySet"] for v in r["providers"].values()), r)
+
+# SSO: identities linked to accounts, sign-in options, the generic OpenID Connect provider ------
+# A stand-in OpenID Connect provider (tests/sso/standin_oidc.py) runs here, so link and sign-in
+# make the full round trip: challenge → provider's form → callback → done.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sso"))
+import standin_oidc, urllib.parse
+OIDC_PORT = int(os.environ.get("BYTELOG_OIDC_PORT", "5093"))
+OIDC_SECRET = "oidc-smoke-secret-value"
+oidc_server = standin_oidc.start(OIDC_PORT, "bytelog-smoke", OIDC_SECRET)
+OIDC_ISSUER = oidc_server.provider.issuer
+SETTINGS = f"{API}/api/admin/settings/comments"
+
+def sso_user(name, ip):
+    s = requests.Session(); s.headers.update({**H, "X-Forwarded-For": ip})
+    r = s.post(f"{API}/api/auth/register", json={"username": name, "password": f"{name}-password-1"})
+    assert r.ok, (name, r.status_code, r.text)
+    return s
+
+def absolute(loc): return loc if loc.startswith("http") else f"{API}{loc}"
+
+def hop_target(r):
+    """Where the API sent the browser: a redirect, or the same-site hop page's meta refresh."""
+    if r.status_code in (301, 302, 303, 307): return r.headers["Location"]
+    m = re.search(r'url=([^"]+)"', r.text)
+    return urllib.parse.unquote(m.group(1).replace("&amp;", "&")) if m else None
+
+def oidc_round_trip(s, start, sub, name=None, email=None, deny=False):
+    """Follows a provider round trip like a browser would; returns the API's last answer."""
+    r = s.get(absolute(start), allow_redirects=False)
+    if r.status_code != 302 or not r.headers["Location"].startswith(OIDC_ISSUER): return r
+    page = s.get(r.headers["Location"])
+    form = dict(re.findall(r'name="(\w+)" value="([^"]*)"', page.text))
+    form = {k: v.replace("&amp;", "&") for k, v in form.items()}
+    form.update(sub=sub, name=name or "", email=email or "", decision="deny" if deny else "allow")
+    r = s.post(f"{OIDC_ISSUER}/authorize", data=form, allow_redirects=False)
+    r = s.get(r.headers["Location"], allow_redirects=False)            # our callback
+    while r.status_code == 302 and r.headers["Location"].startswith("/api/"):
+        r = s.get(absolute(r.headers["Location"]), allow_redirects=False)
+    return r
+
+def oidc_sign_in(sub, ip, **kw):
+    s = requests.Session(); s.headers.update({**H, "X-Forwarded-For": ip})
+    return s, oidc_round_trip(s, "/api/auth/external/oidc?returnUrl=/e/x", sub, **kw)
+
+check("sign-in options: none by default", anon.get(f"{API}/api/auth/sign-in-options").json() == [])
+check("only admins choose sign-in providers", alice.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": ["github"], "signIn": ["github"]}).status_code == 403)
+r = admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": ["github"], "signIn": ["github", "google"]})
+gh_setting = next(p for p in r.json()["providers"] if p["key"] == "github")
+check("sign-in switch stored per provider", r.status_code == 200 and gh_setting["signIn"] and gh_setting["enabled"], r.text)
+check("sign-in options: configured + allowed only", anon.get(f"{API}/api/auth/sign-in-options").json() == [{"key": "github", "name": "GitHub"}])
+check("comment options unchanged by the sign-in switch", [p["key"] for p in anon.get(f"{API}/api/auth/comment-options").json()["providers"]] == ["github"])
+r = admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": ["github"]})
+check("leaving out signIn keeps it", next(p for p in r.json()["providers"] if p["key"] == "github")["signIn"] is True, r.text)
+r = admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": [], "signIn": ["myspace"]})
+check("unknown sign-in provider -> 400", r.status_code == 400 and r.json()["errors"]["signIn"] == ["sns.unknown_provider"], r.text)
+admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": [], "signIn": ["github"]})
+r = requests.get(f"{API}/api/auth/external/github", allow_redirects=False, headers=H)
+check("a provider allowed only for sign-in still starts", r.status_code == 302 and "github.com" in r.headers.get("Location", ""), r.status_code)
+
+# OpenID Connect settings
+OIDC = f"{API}/api/admin/settings/oidc"
+good = {"displayName": "Smoke SSO", "issuer": OIDC_ISSUER, "clientId": "bytelog-smoke", "clientSecret": OIDC_SECRET, "scopes": ""}
+check("only admins set up OpenID Connect", alice.put(OIDC, json=good).status_code == 403)
+r = admin.put(OIDC, json={"displayName": "", "issuer": "http://id.example.com", "clientId": "a b", "clientSecret": "", "scopes": "profile email"})
+errs = r.json().get("errors", {})
+check("OIDC settings: each field its own code", r.status_code == 400 and errs == {
+    "displayName": ["oidc.display_name|40"], "issuer": ["oidc.issuer"], "clientId": ["sns.client_id"],
+    "clientSecret": ["sns.client_secret_required"], "scopes": ["oidc.scopes"]}, r.text)
+for bad in ["not a url", "https://u:p@id.example.com", "https://id.example.com/?q=1", "ftp://id.example.com"]:
+    r = admin.put(OIDC, json={**good, "issuer": bad})
+    check(f"OIDC issuer {bad!r} refused", r.status_code == 400 and r.json()["errors"]["issuer"] == ["oidc.issuer"], r.text)
+check("the generic OAuth endpoint does not take oidc", admin.put(f"{API}/api/admin/settings/oauth/oidc", json={"clientId": "x", "clientSecret": "y"}).status_code == 404)
+r = admin.put(OIDC, json=good)
+oidc_setting = next((p for p in r.json().get("providers", []) if p["key"] == "oidc"), {})
+check("OIDC stored; the secret is never echoed", r.status_code == 200 and OIDC_SECRET not in r.text
+      and r.json()["oidc"] == {"displayName": "Smoke SSO", "issuer": OIDC_ISSUER, "scopes": "openid profile email"}
+      and oidc_setting.get("configured") and oidc_setting.get("name") == "Smoke SSO" and oidc_setting.get("clientId") == "bytelog-smoke", r.text)
+check("settings never carry the secret", OIDC_SECRET not in admin.get(SETTINGS).text)
+r = admin.put(OIDC, json={**good, "clientSecret": "", "scopes": "openid  email profile"})
+check("an empty secret keeps the stored one; scopes normalized", r.status_code == 200 and r.json()["oidc"]["scopes"] == "openid email profile", r.text)
+check("configured but not allowed: not offered", "oidc" not in [p["key"] for p in anon.get(f"{API}/api/auth/sign-in-options").json()])
+check("not allowed anywhere: no challenge", requests.get(f"{API}/api/auth/external/oidc", allow_redirects=False).status_code == 404)
+admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": [], "signIn": ["github", "oidc"]})
+check("sign-in options carry the OIDC display name",
+      anon.get(f"{API}/api/auth/sign-in-options").json() == [{"key": "github", "name": "GitHub"}, {"key": "oidc", "name": "Smoke SSO"}])
+r = requests.get(f"{API}/api/auth/external/oidc", allow_redirects=False, headers=H)
+loc = r.headers.get("Location", "")
+q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(loc).query))
+check("OIDC challenge: code flow + PKCE, answer in the query, our callback", r.status_code == 302 and loc.startswith(f"{OIDC_ISSUER}/authorize")
+      and q.get("response_type") == "code" and q.get("response_mode", "query") == "query" and q.get("code_challenge_method") == "S256"
+      and q.get("redirect_uri", "").endswith("/api/auth/signin-oidc") and q.get("scope") == "openid email profile", loc)
+
+# Linking
+ssoa = sso_user("sso_alice", "198.51.100.140")
+check("identities: none yet", ssoa.get(f"{API}/api/me/identities").json() == [])
+check("identities need sign-in", requests.get(f"{API}/api/me/identities").status_code == 401)
+r = ssoa.post(f"{API}/api/me/identities/oidc/link", json={"password": "wrong-password"})
+check("linking asks a password account for its password", r.status_code == 400 and r.json()["errors"]["password"] == ["auth.wrong_password"], r.text)
+r = ssoa.post(f"{API}/api/me/identities/google/link", json={"password": "sso_alice-password-1"})
+check("a provider not allowed for sign-in can't be linked", r.status_code == 409 and r.json()["detail"] == "sso.unavailable", r.text)
+r = ssoa.post(f"{API}/api/me/identities/oidc/link", json={"password": "sso_alice-password-1"})
+link_url = r.json().get("url", "")
+check("link answers where to send the browser", r.status_code == 200 and link_url.startswith("/api/auth/external/oidc/link?ticket="), r.text)
+check("the link URL needs the session", requests.get(absolute(link_url), allow_redirects=False).status_code == 401)
+r = admin.get(absolute(link_url), allow_redirects=False)
+check("someone else's browser can't use the link URL", hop_target(r) == "/me/security?sso_error=sso.expired", (r.status_code, r.text[:200]))
+r = ssoa.get(absolute(link_url.replace("ticket=", "ticket=x")), allow_redirects=False)
+check("an altered ticket starts nothing", hop_target(r) == "/me/security?sso_error=sso.expired", r.text[:200])
+r = oidc_round_trip(ssoa, link_url, "alice-sub", deny=True)
+check("cancelled at the provider -> back on the security page", hop_target(r) == "/me/security?sso_error=sso.failed", (r.status_code, r.text[:200]))
+link_url = ssoa.post(f"{API}/api/me/identities/oidc/link", json={"password": "sso_alice-password-1"}).json()["url"]
+r = oidc_round_trip(ssoa, link_url, "alice-sub", name="Alice O.", email="alice@sso.example")
+check("linked: back on the security page", hop_target(r) == "/me/security?sso=linked", (r.status_code, r.text[:200]))
+ids = ssoa.get(f"{API}/api/me/identities").json()
+check("identity listed with what the provider said", len(ids) == 1 and ids[0]["provider"] == "oidc" and ids[0]["email"] == "alice@sso.example"
+      and ids[0]["displayName"] == "Alice O." and ids[0]["linkedAt"] and ids[0]["lastUsedAt"] is None, ids)
+r = ssoa.post(f"{API}/api/me/identities/oidc/link", json={"password": "sso_alice-password-1"})
+check("one identity per provider", r.status_code == 409 and r.json()["detail"] == "sso.provider_linked", r.text)
+check("the account stays a password account", ssoa.get(f"{API}/api/me/security").json()["kind"] == "local")
+
+# Signing in with it
+s, r = oidc_sign_in("alice-sub", "198.51.100.141")
+me = s.get(f"{API}/api/auth/me")
+check("OIDC sign-in lands on the linked password account", hop_target(r) == "/e/x" and me.status_code == 200 and me.json()["username"] == "sso_alice", (r.status_code, r.text[:200], me.text))
+ids = ssoa.get(f"{API}/api/me/identities").json()
+check("last used recorded", ids[0]["lastUsedAt"] is not None, ids)
+ev = ssoa.get(f"{API}/api/me/logins").json()["items"][0]
+check("sign-in history: sns via oidc", ev["method"] == "sns" and ev["result"] == "success" and ev["provider"] == "oidc", ev)
+ssob = sso_user("sso_bob", "198.51.100.142")
+r = oidc_round_trip(ssob, ssob.post(f"{API}/api/me/identities/oidc/link", json={"password": "sso_bob-password-1"}).json()["url"], "alice-sub")
+check("an identity linked elsewhere -> sso.taken, never moved", hop_target(r) == "/me/security?sso_error=sso.taken"
+      and ssob.get(f"{API}/api/me/identities").json() == [] and len(ssoa.get(f"{API}/api/me/identities").json()) == 1, r.text[:200])
+_, r = oidc_sign_in("nobody-sub", "198.51.100.143", email="sso_alice@example.com")
+check("unknown identity, provider not for comments -> not_linked (no email matching)", hop_target(r) == "/login?error=not_linked", (r.status_code, r.text[:200]))
+
+# Two-step verification and suspension still apply
+ssod = sso_user("sso_dave", "198.51.100.144")
+secret = ssod.post(f"{API}/api/me/2fa/setup", json={"password": "sso_dave-password-1"}).json()["secret"]
+check("2fa on for the OIDC test account", ssod.post(f"{API}/api/me/2fa/enable", json={"code": totp(secret)}).status_code == 200)
+r = oidc_round_trip(ssod, ssod.post(f"{API}/api/me/identities/oidc/link", json={"password": "sso_dave-password-1"}).json()["url"], "dave-sub")
+check("dave linked", hop_target(r) == "/me/security?sso=linked", r.text[:200])
+s, r = oidc_sign_in("dave-sub", "198.51.100.145")
+check("OIDC sign-in with 2fa on goes to the second step, not signed in",
+      hop_target(r) == "/login?step=2fa&next=%2Fe%2Fx" and s.get(f"{API}/api/auth/me").status_code == 401, (r.status_code, r.text[:200]))
+time.sleep(max(0, 30 - time.time() % 30) + 0.5)   # a fresh time step: the code used above can't be reused
+r = s.post(f"{API}/api/auth/login/2fa", json={"code": totp(secret)})
+check("then the code signs in that account", r.status_code == 200 and r.json()["username"] == "sso_dave", r.text)
+dave_name = "sso_dave"
+admin.put(f"{API}/api/admin/users/{dave_name}/suspended", json={"suspended": True})
+_, r = oidc_sign_in("dave-sub", "198.51.100.146")
+check("suspended account -> /login?error=suspended", hop_target(r) == "/login?error=suspended", (r.status_code, r.text[:200]))
+admin.put(f"{API}/api/admin/users/{dave_name}/suspended", json={"suspended": False})
+
+# Commenter accounts from a provider allowed for comments, and the last way in
+admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": ["oidc"], "signIn": ["github"]})
+s, r = oidc_sign_in("erin-sub", "198.51.100.147", name="Erin", email="erin@sso.example")
+me = s.get(f"{API}/api/auth/me").json()
+sec = s.get(f"{API}/api/me/security").json()
+check("unknown identity, provider for comments -> a new commenter account", hop_target(r) == "/e/x" and me["username"].startswith("oidc_")
+      and sec["kind"] == "external" and sec["provider"] == "oidc" and not sec["hasPassword"], (r.text[:200], me, sec))
+erin_ids = s.get(f"{API}/api/me/identities").json()
+r = s.delete(f"{API}/api/me/identities/{erin_ids[0]['id']}")
+check("unlinking the last way in -> 409 sso.last_method", r.status_code == 409 and r.json()["detail"] == "sso.last_method", r.text)
+check("can't unlink someone else's identity", ssob.delete(f"{API}/api/me/identities/{erin_ids[0]['id']}").status_code == 404)
+_, r = oidc_sign_in("alice-sub", "198.51.100.148")
+check("comments-only provider doesn't sign in member accounts", hop_target(r) == "/login?error=not_linked", r.text[:200])
+s2, r = oidc_sign_in("erin-sub", "198.51.100.149")
+check("…but still signs in the commenter account it made", s2.get(f"{API}/api/auth/me").json().get("username") == me["username"], r.text[:200])
+d = admin.get(f"{API}/api/admin/users/{me['username']}").json()
+check("admin sees linked identities", [i["provider"] for i in d["identities"]] == ["oidc"] and d["identities"][0]["email"] == "erin@sso.example", d.get("identities"))
+check("admin can't unlink an unknown identity", admin.delete(f"{API}/api/admin/users/{me['username']}/identities/999999").status_code == 404)
+check("only admins unlink for others", alice.delete(f"{API}/api/admin/users/{me['username']}/identities/{erin_ids[0]['id']}").status_code == 403)
+check("admin unlinks even the last way in", admin.delete(f"{API}/api/admin/users/{me['username']}/identities/{erin_ids[0]['id']}").status_code == 204
+      and admin.get(f"{API}/api/admin/users/{me['username']}").json()["identities"] == [])
+alice_id = ssoa.get(f"{API}/api/me/identities").json()[0]["id"]
+check("a password account unlinks its identity", ssoa.delete(f"{API}/api/me/identities/{alice_id}").status_code == 204
+      and ssoa.get(f"{API}/api/me/identities").json() == [])
+
+# Clean up: no OIDC provider, no sign-in providers
+r = admin.delete(OIDC)
+check("OIDC settings removed", r.status_code == 200 and r.json()["oidc"] is None
+      and not next(p for p in r.json()["providers"] if p["key"] == "oidc")["configured"], r.text)
+admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": ["github"], "signIn": []})
+check("not offered once removed", anon.get(f"{API}/api/auth/sign-in-options").json() == [])
+oidc_server.shutdown()
 
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}

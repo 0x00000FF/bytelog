@@ -39,6 +39,8 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<Bytelog.Api.Settings.SiteSettingsService>();
 builder.Services.AddSingleton(sp => Bytelog.Api.Security.SecretBox.FromConfiguration(config, builder.Environment));
 builder.Services.AddSingleton<OAuthCredentialStore>();
+builder.Services.AddSingleton<IdentityRepository>();
+builder.Services.AddSingleton<LinkTickets>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<LoginEvents>();
@@ -58,6 +60,13 @@ builder.Services.AddSingleton<Bytelog.Api.Translation.TranslationQueue>();
 builder.Services.AddSingleton<Bytelog.Api.Translation.TranslationRepository>();
 builder.Services.AddSingleton<Bytelog.Api.Translation.LlmSettingsStore>();
 builder.Services.AddSingleton<Bytelog.Api.Translation.ClaudeTranslator>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.OpenAiChatTranslator>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.GeminiTranslator>();
+builder.Services.Configure<Bytelog.Api.Translation.TranslationOptions>(config.GetSection(Bytelog.Api.Translation.TranslationOptions.Section));
+builder.Services.AddSingleton<Bytelog.Api.Translation.AgentCatalog>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.AgentTranslator>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.LlmTranslator>();
+Bytelog.Api.Translation.LlmHttp.Configure(builder.Services);
 builder.Services.AddHostedService<Bytelog.Api.Translation.TranslationWorker>();
 builder.Services.AddSingleton<FileStorage>();
 
@@ -118,6 +127,8 @@ builder.Services.AddRateLimiter(o =>
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy("llm", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
+    o.AddPolicy("llm-models", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
 });

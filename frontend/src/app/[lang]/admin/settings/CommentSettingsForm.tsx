@@ -8,13 +8,19 @@ import { useI18n } from "@/i18n/client";
 import type { Messages } from "@/i18n/messages";
 import { api } from "@/lib/api-client";
 import { useConfirm } from "@/components/ConfirmDialog";
+import "@/styles/sso.css";
 
-interface Provider { key: string; name: string; configured: boolean; enabled: boolean; clientId: string | null }
+/** `enabled`: offered for comments; `signIn`: offered for signing in to (and linking with) accounts. */
+interface Provider { key: string; name: string; configured: boolean; enabled: boolean; clientId: string | null; signIn: boolean }
+
+/** The generic OpenID Connect provider (null until set up). The secret never comes back. */
+interface OidcSettings { displayName: string; issuer: string; scopes: string }
 
 export interface CommentSettings {
   allowMembers: boolean;
   allowGuests: boolean;
   providers: Provider[];
+  oidc: OidcSettings | null;
 }
 
 /** The SNS name in the page's language; the server's name for providers the pack doesn't know. */
@@ -39,7 +45,12 @@ export function CommentSettingsForm() {
     try {
       setS(await api<CommentSettings>("/api/admin/settings/comments", {
         method: "PUT",
-        json: { allowMembers: next.allowMembers, allowGuests: next.allowGuests, providers: next.providers.filter((p) => p.enabled).map((p) => p.key) },
+        json: {
+          allowMembers: next.allowMembers,
+          allowGuests: next.allowGuests,
+          providers: next.providers.filter((p) => p.enabled).map((p) => p.key),
+          signIn: next.providers.filter((p) => p.signIn).map((p) => p.key),
+        },
       }));
     } catch (e) {
       setS(previous);
@@ -63,25 +74,38 @@ export function CommentSettingsForm() {
         <h2>{t.sns}</h2>
         {s ? (
           <ul className="setting-rows">
-            {s.providers.map((p) => (
-              <li key={p.key} className={p.configured ? undefined : "unconfigured"}>
-                <div className="setting-row">
-                  <label className="check">
-                    <input type="checkbox" checked={p.enabled && p.configured} disabled={!p.configured}
-                      onChange={(e) => saveToggles({ ...s, providers: s.providers.map((x) => (x.key === p.key ? { ...x, enabled: e.target.checked } : x)) })} />
-                    <ProviderIcon provider={p.key} /> {providerName(m, p)}
-                  </label>
-                  {p.clientId && <code className="client-id" title={p.clientId}>{p.clientId}</code>}
-                  <button type="button" className="secondary small" aria-expanded={editing === p.key}
-                    onClick={() => setEditing(editing === p.key ? null : p.key)}>
-                    <Icon icon={faKey} /> {p.configured ? t.changeKey : t.setKey}
-                  </button>
-                </div>
-                {editing === p.key && (
-                  <CredentialEditor provider={p} onClose={() => setEditing(null)} onSaved={(next) => { setS(next); setEditing(null); }} />
-                )}
-              </li>
-            ))}
+            {s.providers.map((p) => {
+              const toggle = (field: "enabled" | "signIn", on: boolean) =>
+                saveToggles({ ...s, providers: s.providers.map((x) => (x.key === p.key ? { ...x, [field]: on } : x)) });
+              const saved = (next: CommentSettings) => { setS(next); setEditing(null); };
+              return (
+                <li key={p.key} data-provider={p.key} className={p.configured ? undefined : "unconfigured"}>
+                  <div className="provider-row">
+                    <span className="provider-name">
+                      <ProviderIcon provider={p.key} /> {providerName(m, p)}
+                      {p.clientId && <code className="client-id" title={p.clientId}>{p.clientId}</code>}
+                    </span>
+                    <span className="provider-switches">
+                      <label className="check">
+                        <input type="checkbox" name="signIn" checked={p.signIn && p.configured} disabled={!p.configured}
+                          onChange={(e) => toggle("signIn", e.target.checked)} /> {t.signIn}
+                      </label>
+                      <label className="check">
+                        <input type="checkbox" name="comments" checked={p.enabled && p.configured} disabled={!p.configured}
+                          onChange={(e) => toggle("enabled", e.target.checked)} /> {t.comments}
+                      </label>
+                    </span>
+                    <button type="button" className="secondary small" aria-expanded={editing === p.key}
+                      onClick={() => setEditing(editing === p.key ? null : p.key)}>
+                      <Icon icon={faKey} /> {p.configured ? t.changeKey : t.setKey}
+                    </button>
+                  </div>
+                  {editing === p.key && (p.key === "oidc"
+                    ? <OidcEditor provider={p} settings={s.oidc} onClose={() => setEditing(null)} onSaved={saved} />
+                    : <CredentialEditor provider={p} onClose={() => setEditing(null)} onSaved={saved} />)}
+                </li>
+              );
+            })}
           </ul>
         ) : !error && <Loading />}
       </section>
@@ -96,11 +120,9 @@ function CredentialEditor({ provider, onClose, onSaved }: {
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const { m, fmt, errorText } = useI18n();
   const confirm = useConfirm();
   const t = m.admin.settings;
-  const callback = `${window.location.origin}/api/auth/signin-${provider.key}`;
 
   async function run(fn: () => Promise<CommentSettings>) {
     setBusy(true);
@@ -122,16 +144,7 @@ function CredentialEditor({ provider, onClose, onSaved }: {
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} required={!provider.configured}
           placeholder={provider.configured ? "••••••••" : undefined} autoComplete="new-password" spellCheck={false} />
       </label>
-      <label>
-        <span>{t.callbackUrl}</span>
-        <span className="copy-field">
-          <input value={callback} readOnly onFocus={(e) => e.target.select()} />
-          <button type="button" className="icon-button" aria-label={m.common.copy}
-            onClick={() => navigator.clipboard.writeText(callback).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
-            <Icon icon={copied ? faCheck : faCopy} />
-          </button>
-        </span>
-      </label>
+      <CallbackField provider={provider.key} />
       {error && <p className="error"><Icon icon={faCircleExclamation} /> {error}</p>}
       <div className="actions">
         <button type="submit" disabled={busy}><Icon icon={busy ? faSpinner : faFloppyDisk} spin={busy} /> {m.common.save}</button>
@@ -139,6 +152,93 @@ function CredentialEditor({ provider, onClose, onSaved }: {
           <button type="button" className="secondary" disabled={busy}
             onClick={async () => (await confirm({ message: fmt(t.confirmDeleteKey, { name: providerName(m, provider) }), confirmLabel: m.common.delete, danger: true }))
               && run(() => api<CommentSettings>(`/api/admin/settings/oauth/${provider.key}`, { method: "DELETE" }))}>
+            <Icon icon={faTrash} /> {m.common.delete}
+          </button>
+        )}
+        <button type="button" className="link-button" onClick={onClose}><Icon icon={faXmark} /> {m.common.close}</button>
+      </div>
+    </form>
+  );
+}
+
+/** The callback URL to register at the provider, with a copy button. */
+function CallbackField({ provider }: { provider: string }) {
+  const { m } = useI18n();
+  const [copied, setCopied] = useState(false);
+  const callback = `${window.location.origin}/api/auth/signin-${provider}`;
+  return (
+    <label>
+      <span>{m.admin.settings.callbackUrl}</span>
+      <span className="copy-field">
+        <input name="callbackUrl" value={callback} readOnly onFocus={(e) => e.target.select()} />
+        <button type="button" className="icon-button" aria-label={m.common.copy}
+          onClick={() => navigator.clipboard.writeText(callback).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}>
+          <Icon icon={copied ? faCheck : faCopy} />
+        </button>
+      </span>
+    </label>
+  );
+}
+
+/** The generic OpenID Connect provider: its name on the sign-in buttons, issuer, client and scopes. */
+function OidcEditor({ provider, settings, onClose, onSaved }: {
+  provider: Provider; settings: OidcSettings | null; onClose: () => void; onSaved: (s: CommentSettings) => void;
+}) {
+  const { m, fmt, errorText } = useI18n();
+  const confirm = useConfirm();
+  const t = m.admin.settings;
+  const [displayName, setDisplayName] = useState(settings?.displayName ?? "");
+  const [issuer, setIssuer] = useState(settings?.issuer ?? "");
+  const [clientId, setClientId] = useState(provider.clientId ?? "");
+  const [secret, setSecret] = useState("");
+  const [scopes, setScopes] = useState(settings?.scopes ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(fn: () => Promise<CommentSettings>) {
+    setBusy(true);
+    setError(null);
+    try { onSaved(await fn()); } catch (e) { setError(errorText(e, m.common.saveFailed).join(" ")); } finally { setBusy(false); }
+  }
+
+  return (
+    <form noValidate className="credential-editor oidc-editor" onSubmit={(e) => {
+      e.preventDefault();
+      void run(() => api<CommentSettings>("/api/admin/settings/oidc", {
+        method: "PUT", json: { displayName, issuer, clientId, clientSecret: secret, scopes },
+      }));
+    }}>
+      <label>
+        <span>{t.displayName}</span>
+        <input name="displayName" value={displayName} onChange={(e) => setDisplayName(e.target.value)} maxLength={40} autoComplete="off" />
+      </label>
+      <label>
+        <span>{t.issuer}</span>
+        <input name="issuer" type="url" value={issuer} onChange={(e) => setIssuer(e.target.value)} placeholder="https://"
+          autoComplete="off" spellCheck={false} />
+      </label>
+      <label>
+        <span>{t.clientId}</span>
+        <input name="clientId" value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" spellCheck={false} />
+      </label>
+      <label>
+        <span>{t.clientSecret}</span>
+        <input name="clientSecret" type="password" value={secret} onChange={(e) => setSecret(e.target.value)}
+          placeholder={provider.configured ? "••••••••" : undefined} autoComplete="new-password" spellCheck={false} />
+      </label>
+      <label>
+        <span>{t.scopes}</span>
+        <input name="scopes" className="scopes-input" value={scopes} onChange={(e) => setScopes(e.target.value)}
+          placeholder="openid profile email" autoComplete="off" spellCheck={false} />
+      </label>
+      <CallbackField provider="oidc" />
+      {error && <p className="error"><Icon icon={faCircleExclamation} /> {error}</p>}
+      <div className="actions">
+        <button type="submit" disabled={busy}><Icon icon={busy ? faSpinner : faFloppyDisk} spin={busy} /> {m.common.save}</button>
+        {provider.configured && (
+          <button type="button" className="secondary" disabled={busy}
+            onClick={async () => (await confirm({ message: fmt(t.confirmDeleteKey, { name: providerName(m, provider) }), confirmLabel: m.common.delete, danger: true }))
+              && run(() => api<CommentSettings>("/api/admin/settings/oidc", { method: "DELETE" }))}>
             <Icon icon={faTrash} /> {m.common.delete}
           </button>
         )}
