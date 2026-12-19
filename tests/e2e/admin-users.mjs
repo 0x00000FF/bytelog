@@ -106,7 +106,7 @@ try {
   await p.goto(`${WEB}/admin/users`);
   check("ko: users heading", (await p.locator("h1.admin-title").innerText()) === "사용자");
   check("ko: sidebar has users and site tabs",
-    (await p.locator(".admin-nav").innerText()).includes("사용자") && (await p.locator(".admin-nav").innerText()).includes("사이트"));
+    (await p.locator(".admin-nav:visible").innerText()).includes("사용자") && (await p.locator(".admin-nav:visible").innerText()).includes("사이트"));
   await p.waitForSelector(".user-table tbody tr .user-cell");
   check("ko: count shown", /\d+명/.test(await p.locator(".admin-toolbar .muted").innerText()));
   check("ko: owner listed as admin and you",
@@ -174,7 +174,7 @@ try {
   await p.waitForURL(`**/admin/users/${tmpName}`);
   await waitIdle(p);
   check("ko: back on the overview", (await activeUserTab(p)).join("|") === "개요" && (await labels()).includes("비밀번호 재설정"));
-  check("ko: sidebar keeps users highlighted", (await p.locator(".admin-nav a.active").innerText()).includes("사용자"));
+  check("ko: sidebar keeps users highlighted", (await p.locator(".admin-nav:visible a.active").innerText()).includes("사용자"));
 
   // role
   await actionButton(p, "관리자 지정").click();
@@ -300,14 +300,16 @@ try {
   watch(e);
   const hangul = () => e.evaluate(() => {
     const skip = ".admin-table td, .user-head h1, .user-meta, script, style, title";
+    // The site's name is the owner's text, whatever the language (shown in the header's brand).
+    const site = document.querySelector(".brand")?.textContent?.trim();
     const found = [];
     const w = document.createTreeWalker(document.querySelector("main") ?? document.body, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const el = n.parentElement;
-      if (el && !el.closest(skip) && el.checkVisibility() && /[가-힣]/.test(n.textContent)) found.push(n.textContent.trim());
+      if (el && !el.closest(skip) && el.checkVisibility() && /[가-힣]/.test(n.textContent) && n.textContent.trim() !== site) found.push(n.textContent.trim());
     }
     for (const el of document.querySelectorAll("main [placeholder], main [aria-label], main [title]"))
-      for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && /[가-힣]/.test(v)) found.push(v); }
+      for (const a of ["placeholder", "aria-label", "title"]) { const v = el.getAttribute(a); if (v && /[가-힣]/.test(v) && v.trim() !== site) found.push(v); }
     return found;
   });
   await e.goto(`${WEB}/admin/users`);
