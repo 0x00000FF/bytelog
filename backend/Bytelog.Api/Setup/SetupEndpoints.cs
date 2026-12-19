@@ -71,7 +71,10 @@ public static class SetupEndpoints
         {
             var cs = InstallProbe.ConfiguredConnectionString(config);
             return Results.Ok(new SetupStatusDto(cs is not null, cs is null ? null : SetupDatabase.Describe(cs)));
-        }).AddEndpointFilter(Guard(needsToken: false));
+        }).AddEndpointFilter(Guard(needsToken: false))
+            // The web server asks this on every page request, all from its own address: counting it would
+            // soon turn the wizard (and the site's pages before installation) away. It reads and changes nothing.
+            .DisableRateLimiting();
         g.MapGet("/license", () => Results.Text(License.Value, "text/plain; charset=utf-8")).AddEndpointFilter(Guard(needsToken: false));
         g.MapPost("/check", () => Results.NoContent()).AddEndpointFilter(Guard(needsToken: true));
         g.MapPost("/database", CheckDatabase).AddEndpointFilter(Guard(needsToken: true));

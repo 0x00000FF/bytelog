@@ -154,7 +154,7 @@ builder.Services.AddRateLimiter(o =>
 
 // Client addresses (login throttle, rate limits) come from X-Forwarded-For, but only when the
 // connection is from a trusted reverse proxy. Loopback is trusted by default; list the edge
-// proxy (e.g. Caddy) under ReverseProxy:KnownProxies / KnownNetworks. That proxy must replace or
+// proxy (e.g. HAProxy, deploy/haproxy) under ReverseProxy:KnownProxies / KnownNetworks. That proxy must replace or
 // append to X-Forwarded-For itself, or clients could pick their own address.
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -172,7 +172,11 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 
 var maxUpload = config.GetValue<long?>($"{FileStorageOptions.Section}:MaxBytes") ?? new FileStorageOptions().MaxBytes;
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = maxUpload);
-builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload + 64 * 1024);
+builder.WebHost.ConfigureKestrel(k =>
+{
+    k.Limits.MaxRequestBodySize = maxUpload + 64 * 1024;
+    k.AddServerHeader = false; // no "Server: Kestrel"
+});
 
 builder.Services.AddProblemDetails();
 builder.Services.AddCsp(); // Content-Security-Policy settings and violation reports

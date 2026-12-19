@@ -8,6 +8,8 @@ import type { NextConfig } from "next";
 const API_INTERNAL_URL = process.env.API_INTERNAL_URL ?? "http://localhost:5080";
 
 const nextConfig: NextConfig = {
+  // The Docker image (frontend/Dockerfile) runs the self-contained server Next.js traces for it.
+  output: process.env.BYTELOG_STANDALONE ? "standalone" : undefined,
   cacheComponents: true,
   partialPrefetching: true,
   poweredByHeader: false,

@@ -3,9 +3,9 @@
 ASP.NET Core Web API + Next.js(React)로 만든 블로그 엔진.
 
 ```
-브라우저 ──► Caddy(edge, TLS) ─┬─ /api/* ──► ASP.NET Core API ──► PostgreSQL
-                              │                    └─────────► Redis (로그인 제한)
-                              └─ /*     ──► Next.js (SSR) ──► API (방문자 쿠키 전달)
+브라우저 ──► HAProxy(edge, TLS) ─┬─ /api/* ──► ASP.NET Core API ──► PostgreSQL
+                                │                    └─────────► Redis (로그인 제한)
+                                └─ /*     ──► Next.js (SSR) ──► API (방문자 쿠키 전달)
 ```
 
 - **Next.js**: 페이지 렌더링(SSR, SEO). 서버 컴포넌트가 방문자 쿠키를 API에 전달해서
@@ -175,7 +175,7 @@ access  = HMAC-SHA256(key, "bytelog:access:v1")  ← 서버에는 SHA-256(access
 - 클라이언트가 보낸 `X-Forwarded-For`가 그대로 전달되어 제한을 우회할 수 있다.
 - 헤더가 없으면 모든 사용자가 같은 IP로 보여서, 한 명이 전체를 잠글 수 있다.
 
-그래서 운영에서는 `deploy/Caddyfile`처럼 **엣지 프록시가 `/api/*`를 API로 직접** 보낸다.
+그래서 운영에서는 `deploy/haproxy/haproxy.cfg`처럼 **엣지 프록시가 `/api/*`를 API로 직접** 보낸다.
 API는 `ReverseProxy:KnownProxies`/`KnownNetworks`에 등록된 프록시의 헤더만 믿는다.
 API와 Next.js는 외부에 직접 노출하지 않는다. 개발 환경(Next rewrite)은 위조가 가능하다는
 점을 감안하고 쓴다.
@@ -307,6 +307,41 @@ rewrite로 고정된다. `SITE_URL`(예: `https://blog.example.com`)도 빌드 �
 낸다. 평문 글에 이미지가 첨부되어 있으면 첫 이미지로 큰 카드(`summary_large_image`)를 쓴다.
 보호된 글은 제목과 "비밀번호로 보호된 글"만 내보낸다. 링크공개 글도 미리보기는 나오지만
 `noindex`다.
+
+## Docker로 운영
+
+`deploy/compose.yaml`이 한 서버에 전부 띄운다. 밖으로 열리는 포트는 엣지의 80·443뿐이다.
+
+```sh
+cp deploy/.env.example deploy/.env          # BYTELOG_SITE(도메인)와 POSTGRES_PASSWORD를 채운다
+docker compose -f deploy/compose.yaml up -d --build
+docker compose -f deploy/compose.yaml logs api | grep -A2 -i "setup token"   # 설치 토큰
+```
+
+그다음 `https://<도메인>/`에서 설치 마법사를 끝낸다. DB는 compose가 연결 문자열로 넘기므로 마법사가 묻지 않는다.
+
+| 서비스 | 이미지 | 하는 일 |
+|---|---|---|
+| `edge` | `deploy/haproxy` (HAProxy 3.4 + OpenSSL 3.5, lego) | TLS 종단, `/api/*`는 API로, 나머지는 Next로 |
+| `web` | `frontend/Dockerfile` (Node 22, Next standalone) | 페이지 |
+| `api` | `backend/Dockerfile` (ASP.NET 9, 비루트 사용자) | API. `storage` 볼륨을 `/app/storage`에 |
+| `postgres` · `redis` | `postgres:17` · `redis:7-alpine` | 데이터, 로그인 제한·캐시(AOF로 저장) |
+
+- **TLS**: TLS 1.3만, 키 교환은 하이브리드 양자내성 **X25519MLKEM768만**, 암호는 **TLS_AES_256_GCM_SHA384만**,
+  인증서는 **P-384 ECDSA**다. 이 셋을 모두 하지 못하는 클라이언트는 연결되지 않는다(최신 Chrome·Edge·
+  Firefox·Safari는 된다. OpenSSL 3.5 미만에 묶인 curl·Node 등은 안 된다). Go의 TLS(Caddy)는 TLS 1.3 암호를
+  고를 수 없어서 HAProxy를 쓴다.
+- **인증서**: 엣지 안의 lego가 Let's Encrypt에서 HTTP-01(80번)로 받고 하루 두 번 확인해 30일 남으면
+  갱신한다. 바뀌면 HAProxy가 연결을 끊지 않고 다시 읽는다. 첫 인증서가 오기 전에는 자체 서명 인증서로
+  뜬다. `BYTELOG_SITE=localhost`면 자체 서명 P-384 인증서로 시험해 볼 수 있다.
+- **헤더**: 클라이언트가 보낸 `X-Forwarded-*`·`Forwarded`는 버리고 엣지가 다시 단다. API는 엣지의 고정
+  주소(`BYTELOG_PROXY_IP`)만 믿는다. 응답에서 `Server`, `X-Powered-By`, `X-AspNet*`, `Via` 등 소프트웨어를
+  드러내는 헤더를 지우고(Kestrel은 `Server`를 아예 보내지 않는다), 페이지(HTML)에서는 `x-nextjs-*`도
+  지운다. RSC 응답의 `x-nextjs-*`는 클라이언트 라우터가 읽으므로 남긴다(지우면 같은 페이지를 끝없이
+  다시 받는다). 실제 도메인에는 HSTS(2년)를 붙인다.
+- **GeoIP**: `docker compose -f deploy/compose.yaml run --rm geoip`로 DB-IP Lite를 `storage`에 받는다.
+- **자동 번역**: 컨테이너에는 `claude`/`codex` CLI가 없으므로 LLM API 제공자를 쓴다.
+- 저장소 루트의 `compose.yaml`은 개발용(로컬 API가 쓰는 DB·Redis·Mailpit)이다.
 
 ## 설치
 

@@ -1,0 +1,118 @@
+# bytelog on one host: the edge (HAProxy with TLS 1.3, X25519MLKEM768 and AES-256-GCM only, and a
+# P-384 certificate from Let's Encrypt; the only published ports), the Next.js site, the ASP.NET
+# API, PostgreSQL 17 and Redis 7. From the repository root:
+#
+#   cp deploy/.env.example deploy/.env      # then set BYTELOG_SITE and POSTGRES_PASSWORD
+#   docker compose -f deploy/compose.yaml up -d --build
+#   docker compose -f deploy/compose.yaml logs api | grep -i token   # the setup wizard's install token
+#
+# then open https://<BYTELOG_SITE>/ and finish the setup wizard. The database is already named
+# here, so the wizard does not ask for it. (The repository's own compose.yaml is for development:
+# a database and Redis for a locally run API.)
+name: bytelog-server
+
+services:
+  edge:
+    build: ./haproxy
+    restart: unless-stopped
+    depends_on: [web, api]
+    ports:
+      - "${BYTELOG_HTTP_PORT:-80}:80"
+      - "${BYTELOG_HTTPS_PORT:-443}:443"
+    environment:
+      BYTELOG_SITE: ${BYTELOG_SITE:?set BYTELOG_SITE in deploy/.env}
+      BYTELOG_ACME_EMAIL: ${BYTELOG_ACME_EMAIL:-}
+      BYTELOG_ACME_SERVER: ${BYTELOG_ACME_SERVER:-}
+      BYTELOG_PUBLIC_HTTPS_PORT: ${BYTELOG_HTTPS_PORT:-443}
+    volumes:
+      - edge-data:/data
+    networks:
+      bytelog:
+        # A fixed address: the API trusts X-Forwarded-For from this proxy only.
+        ipv4_address: ${BYTELOG_PROXY_IP:-172.30.66.10}
+
+  web:
+    build:
+      context: ..
+      dockerfile: frontend/Dockerfile
+      args:
+        API_INTERNAL_URL: http://api:8080
+        SITE_URL: https://${BYTELOG_SITE}
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      API_INTERNAL_URL: http://api:8080
+      SITE_URL: https://${BYTELOG_SITE}
+    networks: [bytelog]
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Bytelog: Host=postgres;Port=5432;Database=bytelog;Username=bytelog;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      ConnectionStrings__Redis: redis:6379
+      ReverseProxy__KnownProxies__0: ${BYTELOG_PROXY_IP:-172.30.66.10}
+      Visits__TimeZone: ${BYTELOG_TIMEZONE:-Asia/Seoul}
+    volumes:
+      - storage:/app/storage
+    networks: [bytelog]
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bytelog
+      POSTGRES_USER: bytelog
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bytelog -d bytelog"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [bytelog]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    networks: [bytelog]
+
+  # Optional: the DB-IP Lite GeoIP databases (CC BY 4.0) for visit locations. Run it now and then:
+  #   docker compose -f deploy/compose.yaml run --rm geoip
+  geoip:
+    profiles: [tools]
+    image: alpine:3.21
+    volumes:
+      - storage:/storage
+      - ../scripts/fetch-geoip.sh:/fetch-geoip.sh:ro
+    entrypoint:
+      - sh
+      - -c
+      - apk add --no-cache curl coreutils >/dev/null && sh /fetch-geoip.sh /storage/geoip && chown -R 1654:1654 /storage/geoip
+    network_mode: bridge
+
+networks:
+  bytelog:
+    ipam:
+      config:
+        - subnet: ${BYTELOG_SUBNET:-172.30.66.0/24}
+
+volumes:
+  storage:
+  pgdata:
+  redis-data:
+  edge-data:

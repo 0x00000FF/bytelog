@@ -1,0 +1,20 @@
+# Build contexts are the repository root (the API embeds ../../LICENSE). Keep secrets, local data
+# and build output out of every image.
+.git
+.github
+.env
+.env.*
+**/node_modules
+**/bin
+**/obj
+**/.next
+**/*.tsbuildinfo
+frontend/next-env.d.ts
+frontend/tests
+backend/Bytelog.Api.Tests
+backend/Bytelog.Api/storage
+backend/Bytelog.Api/appsettings.Development.json
+tests
+deploy
+scripts
+**/.DS_Store

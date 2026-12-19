@@ -20,6 +20,7 @@ public static class SetupHost
     public static async Task<bool> RunUntilInstalledAsync(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+        builder.WebHost.ConfigureKestrel(k => k.AddServerHeader = false); // no "Server: Kestrel"
         var config = builder.Configuration;
         Maintenance.Uninstaller.Closing = false;
         Maintenance.Uninstaller.BackToSetup = false;
