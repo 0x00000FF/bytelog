@@ -18,7 +18,7 @@ public static class CspPolicy
     /// <summary>For API responses and files Next.js serves without the proxy (feeds, icons).</summary>
     public const string Strict = "default-src 'none'; frame-ancestors 'none'";
 
-    /// <param name="sources">Extra sources per directive (built-in ones first, then the admin's).</param>
+    /// <param name="sources">The admin's sources per directive; nothing is added on its own.</param>
     /// <param name="dev">Next.js development server: React needs eval, hot reload a WebSocket.</param>
     /// <param name="https">The site is served over https: upgrade stray http subresources, report through the Reporting API too.</param>
     /// <param name="reportOnly">Leave out what a report-only policy ignores (frame-ancestors, upgrade-insecure-requests).</param>
@@ -73,8 +73,4 @@ public static class CspPolicy
         if (https) headers.Add(new("Reporting-Endpoints", $"{ReportGroup}=\"{ReportPath}\""));
         return headers;
     }
-
-    /// <summary>Built-in and admin sources together, per directive.</summary>
-    public static Dictionary<string, string[]> Merge(IReadOnlyDictionary<string, string[]> builtIn, IReadOnlyDictionary<string, string[]> admin) =>
-        CspRules.Directives.ToDictionary(d => d, d => (builtIn.GetValueOrDefault(d) ?? []).Concat(admin.GetValueOrDefault(d) ?? []).Distinct().ToArray());
 }

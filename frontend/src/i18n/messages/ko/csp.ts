@@ -12,7 +12,6 @@ export const csp = {
     "media-src": "오디오·동영상",
     "frame-src": "임베드",
   },
-  builtIn: "기본 제공",
   newSource: "추가할 출처",
   removeOf: "{name} 제거",
   header: "헤더",

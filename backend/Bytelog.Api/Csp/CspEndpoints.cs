@@ -7,11 +7,10 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Bytelog.Api.Csp;
 
 /// <param name="Sources">The admin's origins per directive.</param>
-/// <param name="BuiltIn">Sources that are always there (profile-picture hosts of configured SNS providers).</param>
 /// <param name="Policy">The main header's value as the site sends it, <see cref="CspPolicy.NoncePlaceholder"/> for the nonce.</param>
 /// <param name="Headers">Every CSP-related response header of a page.</param>
 public sealed record CspSettingsDto(
-    string Mode, Dictionary<string, string[]> Sources, IReadOnlyDictionary<string, string[]> BuiltIn, string Policy, IReadOnlyList<CspHeader> Headers);
+    string Mode, Dictionary<string, string[]> Sources, string Policy, IReadOnlyList<CspHeader> Headers);
 
 public sealed record CspSettingsInput(string? Mode, Dictionary<string, string[]?>? Sources);
 
@@ -50,7 +49,7 @@ public static class CspEndpoints
     private static async Task<Ok<PublicCspDto>> Public(bool? dev, bool? https, CspSettingsStore store, HttpContext ctx)
     {
         var s = await store.GetAsync();
-        var sources = CspPolicy.Merge(store.BuiltIn(), s.Sources);
+        var sources = s.Sources;
         var headers = CspPolicy.Headers(s.Mode, sources, CspPolicy.NoncePlaceholder, dev == true, https == true);
         ctx.Response.Headers.CacheControl = "public, max-age=10";
         return TypedResults.Ok(new PublicCspDto(s.Mode, CspPolicy.Build(sources, CspPolicy.NoncePlaceholder, dev == true, https == true), headers));
@@ -58,12 +57,11 @@ public static class CspEndpoints
 
     private static async Task<CspSettingsDto> Dto(CspSettings s, CspSettingsStore store, SiteSettingsService site, HttpContext ctx, IHostEnvironment env)
     {
-        var builtIn = store.BuiltIn();
-        var sources = CspPolicy.Merge(builtIn, s.Sources);
+        var sources = s.Sources;
         var siteUrl = (await site.GetSiteAsync()).SiteUrl;
         var https = siteUrl is not null ? siteUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) : ctx.Request.IsHttps;
         var headers = CspPolicy.Headers(s.Mode, sources, CspPolicy.NoncePlaceholder, env.IsDevelopment(), https);
-        return new(s.Mode, s.Sources, builtIn, headers[0].Value, headers);
+        return new(s.Mode, s.Sources, headers[0].Value, headers);
     }
 
     private static async Task<Ok<CspSettingsDto>> Get(
@@ -93,7 +91,7 @@ public static class CspEndpoints
 
         var current = await store.GetAsync();
         var list = current.Sources.GetValueOrDefault(directive) ?? [];
-        if (!list.Contains(value) && !store.BuiltIn()[directive].Contains(value))
+        if (!list.Contains(value))
         {
             if (list.Length >= CspRules.MaxPerDirective)
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { [directive] = [$"csp.too_many|{CspRules.MaxPerDirective}"] });

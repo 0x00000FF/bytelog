@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Loading } from "@/components/Loading";
 import {
-  Icon, faArrowsRotate, faCheck, faCircleExclamation, faFloppyDisk, faLock, faPlus, faSpinner, faTrash, faXmark,
+  Icon, faArrowsRotate, faCheck, faCircleExclamation, faFloppyDisk, faPlus, faSpinner, faTrash, faXmark,
 } from "@/components/icons";
 import { useI18n } from "@/i18n/client";
 import { ApiError, api } from "@/lib/api-client";
@@ -20,7 +20,6 @@ type Sources = Record<Directive, string[]>;
 interface CspSettings {
   mode: Mode;
   sources: Partial<Sources>;
-  builtIn: Partial<Sources>;
   policy: string;
   headers: { name: string; value: string }[];
 }
@@ -87,7 +86,6 @@ export function CspAdmin() {
 
   const stored = full(s?.sources);
   const dirty = !!s && (mode !== s.mode || DIRECTIVES.some((d) => !same(sources[d], stored[d])));
-  const builtIn = full(s?.builtIn);
 
   const touch = (d?: Directive) => {
     setSaved(false);
@@ -187,7 +185,7 @@ export function CspAdmin() {
   }
 
   const pending = !s && !loadError && <Loading />;
-  const allowedNow = (d: Directive, v: string) => builtIn[d].includes(v) || stored[d].includes(v);
+  const allowedNow = (d: Directive, v: string) => stored[d].includes(v);
 
   return (
     <div className="csp-admin">
@@ -218,13 +216,8 @@ export function CspAdmin() {
                     <code>{d}</code>
                     <span>{t.directives[d]}</span>
                   </div>
-                  {(builtIn[d].length > 0 || sources[d].length > 0) && (
+                  {sources[d].length > 0 && (
                     <ul className="csp-chips">
-                      {builtIn[d].map((v) => (
-                        <li key={`b:${v}`} className="csp-chip builtin" title={t.builtIn}>
-                          <Icon icon={faLock} /> <span>{v}</span>
-                        </li>
-                      ))}
                       {sources[d].map((v) => (
                         <li key={v} className="csp-chip">
                           <span>{v}</span>

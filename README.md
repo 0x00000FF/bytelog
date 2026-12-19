@@ -266,7 +266,7 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
   데이터 캐시(`"use cache"`)는 그대로 쓴다.
 - 관리자 → 설정 → 보안 정책에서 지시어별 허용 출처(img·media·frame·connect·font·style·script)를
   관리하고, 차단/보고만 모드를 바꾼다. 출처는 서버에서 검증한다(https, 따옴표·세미콜론·키워드 거부).
-  설정된 SNS 공급자의 프로필 사진 호스트는 자동으로 들어간다.
+  관리자가 넣지 않은 출처는 하나도 들어가지 않는다(SNS 프로필 사진 호스트도 필요하면 직접 추가).
 - 위반 보고는 `/api/csp-report`(report-uri, Reporting API)로 모아 지시어·차단된 출처별로 묶어 보여 주고,
   한 번에 허용 목록에 넣을 수 있다. 보고에는 출처(origin)만 남기고 전체 URL은 저장하지 않는다.
   `report-to`/`Reporting-Endpoints`는 https에서만 보낸다(브라우저가 http에서는 무시한다).

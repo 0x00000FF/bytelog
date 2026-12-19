@@ -13,7 +13,6 @@ export const csp: Messages["csp"] = {
     "media-src": "Audio & video",
     "frame-src": "Embeds",
   },
-  builtIn: "Built-in",
   newSource: "Source to add",
   removeOf: "Remove {name}",
   header: "Headers",

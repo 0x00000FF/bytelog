@@ -200,21 +200,21 @@ public class CspPolicyTests
     }
 
     [Fact]
-    public void Built_in_and_admin_sources_are_merged_per_directive()
+    public void Only_the_admins_sources_are_added_per_directive()
     {
-        var builtIn = new Dictionary<string, string[]> { ["img-src"] = ["https://*.pstatic.net"] };
         var admin = new Dictionary<string, string[]>
         {
-            ["img-src"] = ["https://images.example.com", "https://*.pstatic.net"],
+            ["img-src"] = ["https://images.example.com"],
             ["frame-src"] = ["https://www.youtube-nocookie.com", "https://player.vimeo.com"],
             ["script-src"] = ["https://platform.twitter.com"],
         };
-        var merged = CspPolicy.Merge(builtIn, admin);
-        Assert.Equal(["https://*.pstatic.net", "https://images.example.com"], merged["img-src"]);
-        var d = Directives(CspPolicy.Build(merged, "n", dev: false, https: true));
-        Assert.Equal("img-src 'self' data: blob: https://*.pstatic.net https://images.example.com", d["img-src"]);
+        var d = Directives(CspPolicy.Build(admin, "n", dev: false, https: true));
+        Assert.Equal("img-src 'self' data: blob: https://images.example.com", d["img-src"]);
         Assert.Equal("frame-src https://www.youtube-nocookie.com https://player.vimeo.com", d["frame-src"]);
         Assert.Equal("script-src 'self' 'nonce-n' 'strict-dynamic' https://platform.twitter.com", d["script-src"]);
+        // Nothing appears that the admin didn't add (no provider hosts slipped in).
+        var none = Directives(CspPolicy.Build(new Dictionary<string, string[]>(), "n", dev: false, https: true));
+        Assert.Equal("img-src 'self' data: blob:", none["img-src"]);
     }
 
     [Fact]

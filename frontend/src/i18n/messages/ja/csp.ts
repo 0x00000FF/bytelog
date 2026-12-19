@@ -13,7 +13,6 @@ export const csp: Messages["csp"] = {
     "media-src": "音声・動画",
     "frame-src": "埋め込み",
   },
-  builtIn: "組み込み",
   newSource: "追加するオリジン",
   removeOf: "{name}を削除",
   header: "ヘッダー",

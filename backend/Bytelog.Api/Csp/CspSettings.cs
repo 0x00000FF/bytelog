@@ -13,7 +13,7 @@ public sealed record CspSettings(string Mode, Dictionary<string, string[]> Sourc
 }
 
 /// <summary>The policy's admin part in site_settings (key "csp"), cached for a few seconds.</summary>
-public sealed class CspSettingsStore(NpgsqlDataSource db, TimeProvider clock, OAuthCredentialStore credentials)
+public sealed class CspSettingsStore(NpgsqlDataSource db, TimeProvider clock)
 {
     private const string Key = "csp";
     private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(10);
@@ -21,18 +21,6 @@ public sealed class CspSettingsStore(NpgsqlDataSource db, TimeProvider clock, OA
 
     private CspSettings? _cached;
     private DateTimeOffset _loadedAt;
-
-    /// <summary>
-    /// Where each SNS provider's profile pictures come from, as its sign-in handler maps them into
-    /// the avatar/picture claim that becomes the account's picture (ExternalAuthEndpoints). Only
-    /// these two map one: Naver's profile_image (phinf.pstatic.net, ssl.pstatic.net) and
-    /// LinkedIn's OpenID userinfo picture (media.licdn.com). The other handlers map no picture.
-    /// </summary>
-    public static readonly IReadOnlyDictionary<string, string[]> AvatarHosts = new Dictionary<string, string[]>
-    {
-        ["naver"] = ["https://*.pstatic.net"],
-        ["linkedin"] = ["https://media.licdn.com"],
-    };
 
     public async Task<CspSettings> GetAsync()
     {
@@ -52,13 +40,6 @@ public sealed class CspSettingsStore(NpgsqlDataSource db, TimeProvider clock, OA
             ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()
             """, new { Key, json = JsonSerializer.Serialize(value, Json) });
         (_cached, _loadedAt) = (value, clock.GetUtcNow());
-    }
-
-    /// <summary>Sources nobody edits: profile-picture hosts of the configured SNS providers.</summary>
-    public IReadOnlyDictionary<string, string[]> BuiltIn()
-    {
-        var img = AvatarHosts.Where(p => credentials.IsConfigured(p.Key)).SelectMany(p => p.Value).Distinct().ToArray();
-        return CspRules.Directives.ToDictionary(d => d, d => d == "img-src" ? img : []);
     }
 
     /// <summary>Whatever is stored goes through the same rules again before it reaches a header.</summary>
