@@ -186,6 +186,16 @@ await shot(page, "setup-5-done");
 check("done: installed, the site's name shown", (await page.locator(".setup-done").innerText()).includes("설치한 블로그"));
 check("the setup token is spent: the site runs in its place", (await fetch(`${API}/api/setup/status`)).status === 404
   && (await fetch(`${API}/api/setup/check`, { method: "POST", headers: { ...H, "X-Bytelog-Setup-Token": token } })).status === 404);
+// "To the site" loads the page anew: the header drawn around the wizard (no site yet, nobody signed
+// in) is gone, and the new name shows at once (the stand-in cached before installing is dropped).
+await page.click(".setup-done-links a:has-text('사이트')");
+await page.waitForURL((u) => u.pathname === "/");
+await page.waitForLoadState("networkidle");
+check("done → the site: the new site's name in the header, at once", (await page.locator("header .brand").innerText()).includes("설치한 블로그"));
+check("done → the site: signed in as the new admin", (await page.locator("header .profile-menu").count()) > 0);
+await page.click("header a.brand");
+await page.waitForLoadState("networkidle");
+check("and still signed in on the next page", (await page.locator("header .profile-menu").count()) > 0);
 
 res = await page.goto(`${WEB}/setup`);
 const missing = await (await newPage()).goto(`${WEB}/no-such-page-${Date.now()}`);
@@ -289,6 +299,8 @@ await shot(mig, "migrate-2-done");
 check("migration: restored, with its admins named", (await mig.locator(".setup-done").innerText()).includes("설치한 블로그")
   && (await mig.locator(".setup-done").innerText()).includes("owner"));
 await mig.click(".setup-done-links a:has-text('로그인')");
+await mig.waitForURL((u) => u.pathname === "/login");
+await mig.waitForLoadState("networkidle"); // a whole page load: let it hydrate before typing
 await mig.waitForSelector('input[name="username"]');
 await mig.fill('input[name="username"]', ADMIN.username);
 await mig.fill('input[name="password"]', ADMIN.password);

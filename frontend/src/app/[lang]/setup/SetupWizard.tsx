@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Select } from "@/components/Select";
@@ -148,6 +147,7 @@ export function SetupWizard({ status: initial, license }: { status: SetupStatus;
           setStep("done");
           await siteUp();
           await api("/api/auth/login", { method: "POST", json: { username: admin.username, password: admin.password } }).catch(() => {});
+          await fetch("/site-installed.json", { method: "POST" }).catch(() => null); // the new site's name on the next page
           setResult({ siteName: r.siteName, ready: true });
           break;
         }
@@ -158,6 +158,7 @@ export function SetupWizard({ status: initial, license }: { status: SetupStatus;
           setResult({ siteName: r.siteName, admins: r.admins, ready: false });
           setStep("done");
           await siteUp();
+          await fetch("/site-installed.json", { method: "POST" }).catch(() => null); // the new site's name on the next page
           setResult({ siteName: r.siteName, admins: r.admins, ready: true });
           break;
         }
@@ -228,7 +229,7 @@ export function SetupWizard({ status: initial, license }: { status: SetupStatus;
         ))}
       </ol>
 
-      <form noValidate className="auth-form" onSubmit={next}>
+      <form method="post" noValidate className="auth-form" onSubmit={next}>
         {step === "start" && (
           <>
             <Field label={t.token} icon={faKey}>
@@ -371,15 +372,21 @@ export function SetupWizard({ status: initial, license }: { status: SetupStatus;
             {result.admins && <span className="muted">{fmt(t.done.admins, { names: result.admins.join(", ") })}</span>}
             {result.ready && (
               <div className="setup-done-links">
+                {/* Whole page loads, not the router's: the header around the wizard was drawn before the
+                    site existed (no name, nobody signed in), and a client-side move keeps it. */}
                 {mode === "fresh" ? (
                   <>
-                    <Link className="button secondary" href="/" prefetch={false}>{t.done.site}</Link>
-                    <Link className="button" href="/admin" prefetch={false}>{t.done.admin}</Link>
+                    {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a whole page load, on purpose */}
+                    <a className="button secondary" href="/">{t.done.site}</a>
+                    {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a whole page load, on purpose */}
+                    <a className="button" href="/admin">{t.done.admin}</a>
                   </>
                 ) : (
                   <>
-                    <Link className="button secondary" href="/" prefetch={false}>{t.done.site}</Link>
-                    <Link className="button" href="/login?next=%2Fadmin" prefetch={false}>{t.done.login}</Link>
+                    {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a whole page load, on purpose */}
+                    <a className="button secondary" href="/">{t.done.site}</a>
+                    {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a whole page load, on purpose */}
+                    <a className="button" href="/login?next=%2Fadmin">{t.done.login}</a>
                   </>
                 )}
               </div>
