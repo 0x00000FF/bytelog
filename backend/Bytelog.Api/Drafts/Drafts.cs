@@ -44,6 +44,13 @@ public sealed class DraftRepository(NpgsqlDataSource db)
             new { id, userId });
     }
 
+    public async Task<bool> ExistsAsync(long userId, string target)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.ExecuteScalarAsync<bool>(
+            "SELECT EXISTS (SELECT 1 FROM drafts WHERE user_id = @userId AND target = @target)", new { userId, target });
+    }
+
     public async Task<int> CountAsync(long userId)
     {
         await using var conn = await db.OpenConnectionAsync();
@@ -89,8 +96,8 @@ public static partial class DraftEndpoints
         var g = app.MapGroup("/api/drafts").WithTags("Drafts").RequireAuthorization();
         g.MapGet("/", List);
         g.MapGet("/{id:guid}", Get);
-        g.MapPost("/", Create);
-        g.MapPut("/{id:guid}", Update);
+        g.MapPost("/", Create).RequireRateLimiting("draft");
+        g.MapPut("/{id:guid}", Update).RequireRateLimiting("draft");
         g.MapDelete("/{id:guid}", Delete);
     }
 
@@ -113,7 +120,9 @@ public static partial class DraftEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["target"] = ["draft.target_invalid"] });
         if (!TryData(input, out var data, out var problem)) return problem!;
         var userId = user.Id()!.Value;
-        if (input.Target == "new" && await repo.CountAsync(userId) >= MaxDraftsPerUser)
+        // Every draft counts, whatever it is for: a reply or edit draft replaces the one for its target,
+        // but targets are only names here, and a new name is a new draft.
+        if (await repo.CountAsync(userId) >= MaxDraftsPerUser && (input.Target == "new" || !await repo.ExistsAsync(userId, input.Target!)))
             return TypedResults.Problem($"draft.too_many|{MaxDraftsPerUser}", statusCode: StatusCodes.Status409Conflict);
 
         var title = Title(input.Title);

@@ -27,9 +27,9 @@ public static class EntryEndpoints
         g.MapGet("/", List);
         g.MapGet("/mine", ListMine).RequireAuthorization();
         g.MapGet("/{id}", Get);
-        g.MapPost("/", Create).RequireAuthorization();
+        g.MapPost("/", Create).RequireAuthorization().RequireRateLimiting("write");
         g.MapPost("/guest", CreateAsGuest).RequireRateLimiting("guest");
-        g.MapPut("/{id}", Update).RequireAuthorization();
+        g.MapPut("/{id}", Update).RequireAuthorization().RequireRateLimiting("write");
         g.MapPut("/{id}/access", SetAccess).RequireAuthorization();
         g.MapDelete("/{id}", Delete).RequireAuthorization();
 

@@ -9,6 +9,11 @@ public sealed class FileStorageOptions
     /// <summary>Directory for file bytes; relative paths are under the content root.</summary>
     public string Path { get; set; } = "storage/files";
     public long MaxBytes { get; set; } = 20 * 1024 * 1024;
+    /// <summary>
+    /// How much a member may have uploaded that no post or comment shows (and that is not a profile
+    /// picture) before further uploads are refused. Admins have no limit.
+    /// </summary>
+    public long MaxPendingBytes { get; set; } = 1024L * 1024 * 1024;
 }
 
 public sealed record StoredFile(long Size, byte[] Sha256, byte[] Head);
@@ -25,10 +30,13 @@ public sealed class FileStorage
     {
         _root = RootOf(options.Value, env);
         _maxBytes = options.Value.MaxBytes;
+        MaxPendingBytes = options.Value.MaxPendingBytes;
         Directory.CreateDirectory(_root);
     }
 
     public long MaxBytes => _maxBytes;
+
+    public long MaxPendingBytes { get; }
 
     /// <summary>The folder uploads live in (Files:Path, under the content root when relative).</summary>
     internal static string RootOf(FileStorageOptions options, IHostEnvironment env) =>

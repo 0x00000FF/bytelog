@@ -49,6 +49,7 @@ export const errors: Messages["errors"] = {
   // attachments
   "file.missing": "アップロードするファイルを選んでください。",
   "file.too_large": "ファイルは{0}MiBまでです。",
+  "file.quota": "アップロード後に記事やコメントで使っていないファイルが{0}MiBを超えたため、これ以上アップロードできません。",
   "file.too_many": "添付ファイルは{0}個までです。",
   "file.invalid": "正しくない添付ファイルです。",
   "file.not_allowed": "自分でアップロードした添付ファイルのみ使えます。",

@@ -40,6 +40,10 @@ public static class FileEndpoints
         if (file.Length > storage.MaxBytes)
             return TypedResults.Problem($"file.too_large|{storage.MaxBytes / (1024 * 1024)}", statusCode: StatusCodes.Status413PayloadTooLarge);
 
+        // Uploads nothing shows yet add up per member: without this, an account could fill the disk.
+        if (!user.IsAdmin() && await files.PendingBytesAsync(user.Id()!.Value) + file.Length > storage.MaxPendingBytes)
+            return TypedResults.Problem($"file.quota|{storage.MaxPendingBytes / (1024 * 1024)}", statusCode: StatusCodes.Status413PayloadTooLarge);
+
         var id = Guid.CreateVersion7();
         StoredFile stored;
         try

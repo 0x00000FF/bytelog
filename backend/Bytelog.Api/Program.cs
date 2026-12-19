@@ -148,10 +148,22 @@ builder.Services.AddRateLimiter(o =>
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
+    // What a signed-in member may write: posts, comments, edits and restores; drafts (the composer
+    // saves as one types); translation retries. Per account, not per address; admins are not held back.
+    o.AddPolicy("write", ctx => PerMember(ctx, 120, TimeSpan.FromMinutes(10)));
+    o.AddPolicy("draft", ctx => PerMember(ctx, 600, TimeSpan.FromMinutes(10)));
+    o.AddPolicy("translate-retry", ctx => PerMember(ctx, 10, TimeSpan.FromMinutes(10)));
     // Admin actions that ask for the password again (backups, removing the install).
     o.AddPolicy("reauth", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));
 });
+
+static RateLimitPartition<string> PerMember(HttpContext ctx, int permits, TimeSpan window) =>
+    ctx.User.IsAdmin()
+        ? RateLimitPartition.GetNoLimiter("admin")
+        : RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.Id() is { } id ? $"user:{id}" : ClientAddress.Key(ctx),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = window });
 
 // Client addresses (login throttle, rate limits) come from X-Forwarded-For, but only when the
 // connection is from a trusted reverse proxy. Loopback is trusted by default; list the edge

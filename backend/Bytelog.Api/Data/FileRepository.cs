@@ -59,6 +59,19 @@ public sealed class FileRepository(NpgsqlDataSource db)
         return (await conn.QueryAsync<Guid>("SELECT id FROM link_preview_images WHERE id = ANY(@arr)", new { arr })).ToHashSet();
     }
 
+    /// <summary>The bytes of the user's uploads that no live entry shows and that are not a profile picture.</summary>
+    public async Task<long> PendingBytesAsync(long uploaderId)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.ExecuteScalarAsync<long>("""
+            SELECT coalesce(sum(f.size_bytes), 0)::bigint FROM files f
+            WHERE f.uploader_id = @uploaderId
+              AND NOT EXISTS (SELECT 1 FROM entry_files ef JOIN entries e ON e.id = ef.entry_id
+                              WHERE ef.file_id = f.id AND e.deleted_at IS NULL)
+              AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_file_id = f.id)
+            """, new { uploaderId });
+    }
+
     /// <summary>Live entries the file is attached to (internal ids).</summary>
     public async Task<IReadOnlyList<long>> GetAttachedEntryIdsAsync(Guid id)
     {

@@ -31,7 +31,8 @@ public static class TranslationEndpoints
         admin.MapPost("/settings/llm/models", Models).RequireRateLimiting("llm-models");
         admin.MapPost("/settings/llm/test", Test).RequireRateLimiting("llm");
 
-        app.MapPost("/api/entries/{id}/translations/retry", Retry).WithTags("Entries").RequireAuthorization();
+        app.MapPost("/api/entries/{id}/translations/retry", Retry).WithTags("Entries").RequireAuthorization()
+            .RequireRateLimiting("translate-retry");
     }
 
     /// <summary>Checks the provider and where to reach it, falling back to the stored address and region.</summary>

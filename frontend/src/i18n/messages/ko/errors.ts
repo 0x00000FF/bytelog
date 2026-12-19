@@ -48,6 +48,7 @@ export const errors = {
   // attachments
   "file.missing": "올릴 파일을 골라 주세요.",
   "file.too_large": "파일은 {0}MiB까지 올릴 수 있습니다.",
+  "file.quota": "올린 뒤 글이나 댓글에 쓰지 않은 파일이 {0}MiB를 넘어 더 올릴 수 없습니다.",
   "file.too_many": "첨부는 {0}개까지 할 수 있습니다.",
   "file.invalid": "올바르지 않은 첨부입니다.",
   "file.not_allowed": "직접 올린 첨부만 쓸 수 있습니다.",

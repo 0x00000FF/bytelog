@@ -49,6 +49,7 @@ export const errors: Messages["errors"] = {
   // attachments
   "file.missing": "Choose a file to upload.",
   "file.too_large": "Files can be at most {0} MiB.",
+  "file.quota": "Files you uploaded without using them in a post or comment exceed {0} MiB; no more can be uploaded.",
   "file.too_many": "At most {0} attachments.",
   "file.invalid": "Invalid attachment.",
   "file.not_allowed": "You can only use attachments you uploaded.",

@@ -21,7 +21,7 @@ public static class RevisionEndpoints
         var g = app.MapGroup("/api/entries/{id}/revisions").WithTags("Revisions").RequireAuthorization();
         g.MapGet("/", List);
         g.MapGet("/{revision:int}", Get);
-        g.MapPost("/{revision:int}/restore", Restore);
+        g.MapPost("/{revision:int}/restore", Restore).RequireRateLimiting("write");
     }
 
     private static async Task<EntryRow?> OwnEntryAsync(string id, EntryRepository entries, ClaimsPrincipal user)
