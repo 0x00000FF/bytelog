@@ -17,16 +17,18 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // Pages only: /api responses keep the API's own headers (files carry a sandboxing CSP).
+        // Not /api: those responses keep the API's own headers (files carry a sandboxing CSP).
         source: "/((?!api/).*)",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "same-origin" },
-          {
-            key: "Content-Security-Policy",
-            value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
-          },
         ],
+      },
+      {
+        // Pages get their Content-Security-Policy (with a nonce) from the proxy. What the proxy does
+        // not see, the files with an extension (feeds, favicon), loads nothing and is never framed.
+        source: "/:path((?!api/|_next/).*\\.[A-Za-z0-9]+)",
+        headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }],
       },
     ];
   },

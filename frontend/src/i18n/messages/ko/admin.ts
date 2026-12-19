@@ -31,6 +31,7 @@ export const admin = {
     site: "사이트",
     mail: "메일",
     llm: "번역",
+    csp: "보안 정책",
   },
   saveOf: "{name} 저장",
   deleteOf: "{name} 삭제",

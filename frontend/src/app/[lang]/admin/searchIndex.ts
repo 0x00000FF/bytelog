@@ -22,6 +22,8 @@ const mail = (label: (m: Messages) => string, section: (m: Messages) => string, 
   ({ segment: "mail", label, section, keywords: ["smtp", "email", "mail", ...keywords] });
 const llm = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "llm", label, section, keywords: ["llm", "ai", ...keywords] });
+const csp = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "csp", label, section, keywords: ["csp", "content security policy", "보안", ...keywords] });
 
 export const SETTINGS: SettingEntry[] = [
   site((m) => m.site.general, (m) => m.site.general),
@@ -67,6 +69,11 @@ export const SETTINGS: SettingEntry[] = [
   llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
   llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
 
+  csp((m) => m.csp.mode, (m) => m.csp.mode, ["enforce", "report only", "block"]),
+  csp((m) => m.csp.sources, (m) => m.csp.sources,
+    ["origin", "domain", "embed", "iframe", "youtube", "cdn", "script-src", "img-src", "frame-src", "출처", "도메인", "임베드"]),
+  csp((m) => m.csp.header, (m) => m.csp.header, ["header"]),
+  csp((m) => m.csp.reports, (m) => m.csp.reports, ["violation", "report-uri", "위반"]),
 ];
 
 const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";

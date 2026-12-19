@@ -259,11 +259,25 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
 - 아이콘: Font Awesome Free(SVG, `@fortawesome/react-fontawesome`, brands 포함). 네이버와
   카카오는 Font Awesome에 없어서 각 로그인 버튼 심볼을 SVG로 그렸다.
 
+## 콘텐츠 보안 정책 (CSP)
+
+- 모든 페이지는 요청마다 새 nonce를 받는다: `script-src 'self' 'nonce-…' 'strict-dynamic'`
+  (`'unsafe-inline'` 없음). 그래서 페이지는 미리 만든 정적 뼈대 없이 요청 때 렌더링하고,
+  데이터 캐시(`"use cache"`)는 그대로 쓴다.
+- 관리자 → 설정 → 보안 정책에서 지시어별 허용 출처(img·media·frame·connect·font·style·script)를
+  관리하고, 차단/보고만 모드를 바꾼다. 출처는 서버에서 검증한다(https, 따옴표·세미콜론·키워드 거부).
+  설정된 SNS 공급자의 프로필 사진 호스트는 자동으로 들어간다.
+- 위반 보고는 `/api/csp-report`(report-uri, Reporting API)로 모아 지시어·차단된 출처별로 묶어 보여 주고,
+  한 번에 허용 목록에 넣을 수 있다. 보고에는 출처(origin)만 남기고 전체 URL은 저장하지 않는다.
+  `report-to`/`Reporting-Endpoints`는 https에서만 보낸다(브라우저가 http에서는 무시한다).
+- 보고만 모드에서도 프레임 삽입은 `X-Frame-Options: DENY`로 막는다.
+- API 응답은 `default-src 'none'; frame-ancestors 'none'`, 업로드 파일은 별도의 샌드박스 정책을 쓴다.
+
 ## 남은 일 / 알려진 제약
 
 - **.NET 10 (최신 LTS)**: 개발 머신에 .NET 9 SDK만 있어 `net9.0`으로 만들었다(Npgsql 9.x 고정).
   .NET 10 SDK를 설치한 뒤 `TargetFramework`를 `net10.0`으로 바꾸고 패키지를 올리면 된다.
-- 비공개이거나 없는 엔트리는 not-found 화면과 `noindex`를 내지만 HTTP 상태는 200이다.
+- 비공개이거나 없는 엔트리, 없는 주소는 not-found 화면과 `noindex`를 내지만 HTTP 상태는 200이다.
   Next.js Cache Components에서는 요청 시점의 판단이 스트리밍 이후에 실행되기 때문이다
   (Next.js 문서에 명시된 동작).
 - 엔트리에서 떨어진 업로드 파일(고아 파일)을 정리하는 작업이 없다.

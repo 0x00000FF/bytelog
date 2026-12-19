@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Bytelog.Api.Auth;
+using Bytelog.Api.Csp;
 using Bytelog.Api.Data;
 using Bytelog.Api.Entries;
 using Bytelog.Api.Files;
@@ -156,6 +157,7 @@ builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = maxUpl
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload + 64 * 1024);
 
 builder.Services.AddProblemDetails();
+builder.Services.AddCsp(); // Content-Security-Policy settings and violation reports
 
 var app = builder.Build();
 
@@ -190,6 +192,7 @@ app.MapRevisionEndpoints();
 Bytelog.Api.Drafts.DraftEndpoints.MapDraftEndpoints(app);
 Bytelog.Api.Users.ProfileEndpoints.MapProfileEndpoints(app);
 app.MapFileEndpoints();
+Bytelog.Api.Csp.CspEndpoints.MapCspEndpoints(app, adminApi);
 
 app.Run();
 

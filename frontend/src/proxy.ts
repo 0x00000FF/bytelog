@@ -1,11 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, isLocale, pickLocale } from "@/i18n/config";
 import { authGate } from "@/lib/auth-gate";
+import { loadCsp, newNonce, withNonce } from "@/lib/csp";
 
 /**
  * Pages live under /[lang], but addresses carry no language: /e/abc is served from /{lang}/e/abc,
  * picked from the language cookie or Accept-Language. An explicit /en/... (a shared link) sets the
  * cookie and drops the prefix.
+ *
+ * Every page gets the Content-Security-Policy with a fresh nonce. Next.js reads the nonce from the
+ * request's Content-Security-Policy header and puts it on its scripts, so the policy goes on the
+ * request too, always under that name (in report-only mode the response header differs). Next.js
+ * also copies the response headers set here onto the request, which is why report-only mode sends
+ * no enforced policy that could take its place.
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -20,15 +27,26 @@ export async function proxy(request: NextRequest) {
     return res;
   }
 
-  // Pages that need sign-in or admin rights stop here, before anything of them is rendered.
+  // Sign-in and admin pages are refused before anything renders (redirects need no CSP).
   const gated = await authGate(request, pathname);
   if (gated) return gated;
+
+  const dev = process.env.NODE_ENV === "development";
+  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? request.nextUrl.protocol.replace(/:$/, "");
+  const csp = await loadCsp(dev, proto === "https");
+  const nonce = newNonce();
+
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete("content-security-policy-report-only");
+  requestHeaders.set("content-security-policy", withNonce(csp.policy, nonce));
+  requestHeaders.set("x-nonce", nonce);
 
   const locale = pickLocale(request.cookies.get(LOCALE_COOKIE)?.value, request.headers.get("accept-language"));
   const url = request.nextUrl.clone();
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
-  const res = NextResponse.rewrite(url);
+  const res = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
   res.headers.set("Vary", "Cookie, Accept-Language");
+  for (const h of csp.headers) res.headers.set(h.name, withNonce(h.value, nonce));
   return res;
 }
 

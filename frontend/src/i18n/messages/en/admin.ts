@@ -31,6 +31,7 @@ export const admin: Messages["admin"] = {
     site: "Site",
     mail: "Mail",
     llm: "Translation",
+    csp: "Security policy",
   },
   saveOf: "Save {name}",
   deleteOf: "Delete {name}",

@@ -31,6 +31,7 @@ export const admin: Messages["admin"] = {
     site: "サイト",
     mail: "メール",
     llm: "翻訳",
+    csp: "セキュリティポリシー",
   },
   saveOf: "{name}を保存",
   deleteOf: "{name}を削除",

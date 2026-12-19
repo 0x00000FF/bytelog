@@ -1,0 +1,42 @@
+/* Content-Security-Policy admin page: mode, sources per directive, the header, violation reports. */
+
+.csp-admin { display: flex; flex-direction: column; gap: 2.25rem; }
+.csp-admin .settings-list { max-width: 52rem; }
+.csp-admin section > h2 { font-size: 1rem; margin: 0 0 0.6rem; }
+.csp-admin .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+
+.csp-directives > li.csp-directive { display: flex; flex-direction: column; gap: 0.55rem; padding-top: 0.75rem; padding-bottom: 0.8rem; }
+.csp-directive-head { display: flex; align-items: baseline; gap: 0.6rem; }
+.csp-directive-head code { font-size: 0.85rem; color: var(--accent); }
+.csp-directive-head span { color: var(--muted); font-size: 0.85rem; }
+
+.csp-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.csp-chip {
+  display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%;
+  padding: 0.12rem 0.3rem 0.12rem 0.6rem; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem;
+}
+.csp-chip > span { overflow-wrap: anywhere; }
+.csp-chip.builtin { background: transparent; color: var(--muted); border: 1px dashed var(--line); padding-right: 0.6rem; }
+.csp-chip.builtin svg { font-size: 0.7rem; }
+
+.csp-add { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.csp-add input { flex: 1; min-width: 14rem; padding-top: 0.4rem; padding-bottom: 0.4rem; font-size: 0.88rem; }
+.csp-directive .error li { display: flex; align-items: center; gap: 0.35rem; }
+
+.csp-header {
+  margin: 0; padding: 0.8rem 1rem; max-width: 52rem;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+  font-size: 0.8rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+.csp-reports-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-bottom: 0.6rem; }
+.csp-reports-head h2 { margin: 0; font-size: 1rem; }
+.csp-reports-head .spacer { flex: 1; }
+.csp-report-table code { font-size: 0.82rem; }
+.csp-report-table .csp-kind { display: inline-block; font-size: 0.78rem; padding: 0.05rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.csp-report-table .csp-blocked { overflow-wrap: anywhere; }
+.csp-report-table .csp-page { color: var(--muted); font-size: 0.82rem; overflow-wrap: anywhere; max-width: 18rem; }
+.csp-row-actions { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.csp-row-actions button.secondary { padding-top: 0.25rem; padding-bottom: 0.25rem; font-size: 0.82rem; }

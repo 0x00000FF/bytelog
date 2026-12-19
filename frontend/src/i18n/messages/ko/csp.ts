@@ -1,0 +1,28 @@
+/** Content-Security-Policy settings and violation reports: /admin/csp. */
+export const csp = {
+  mode: "적용 방식",
+  modes: { enforce: "차단", report: "보고만" },
+  sources: "허용할 출처",
+  directives: {
+    "script-src": "스크립트",
+    "style-src": "스타일",
+    "img-src": "이미지",
+    "font-src": "글꼴",
+    "connect-src": "연결",
+    "media-src": "오디오·동영상",
+    "frame-src": "임베드",
+  },
+  builtIn: "기본 제공",
+  newSource: "추가할 출처",
+  removeOf: "{name} 제거",
+  header: "헤더",
+  reports: "위반 보고",
+  noReports: "보고된 위반이 없습니다.",
+  refresh: "새로고침",
+  clearAll: "모두 삭제",
+  confirmClear: "위반 보고를 모두 삭제할까요?",
+  allow: "허용",
+  allowOf: "{name} 허용",
+  columns: { directive: "지시어", blocked: "차단된 출처", page: "페이지", count: "횟수", lastSeen: "마지막" },
+  kinds: { inline: "인라인", eval: "eval", "wasm-eval": "wasm-eval" },
+};

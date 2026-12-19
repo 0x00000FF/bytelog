@@ -1163,6 +1163,89 @@ check("its children become top level", [x for x in tree_order()] == [("t-a1x", 1
 admin.delete(f"{API}/api/entries/{t_post}"); admin.delete(f"{API}/api/entries/{t_prv}")
 for slug in ["t-a1x", "t-b", "t-a2", "t-a"]: admin.delete(f"{API}/api/categories/{slug}")
 
+# Content-Security-Policy: settings, validation, violation reports ----------------------------
+CSP = f"{API}/api/admin/settings/csp"
+CSP_REPORTS = f"{API}/api/admin/csp/reports"
+check("only admins read the CSP settings", alice.get(CSP).status_code == 403 and anon.get(CSP).status_code in (401, 403)
+      and alice.get(CSP_REPORTS).status_code == 403 and alice.put(CSP, json={"mode": "enforce", "sources": {}}).status_code == 403)
+csp0 = admin.get(CSP).json()
+check("CSP defaults: enforce, nothing added, nonce placeholder in the policy",
+      csp0["mode"] == "enforce" and all(v == [] for v in csp0["sources"].values()) and len(csp0["sources"]) == 7
+      and "script-src 'self' 'nonce-{nonce}' 'strict-dynamic'" in csp0["policy"] and "frame-src 'none'" in csp0["policy"], csp0)
+r = admin.put(CSP, json={"mode": "enforce", "sources": {
+    "frame-src": [" https://WWW.YouTube-nocookie.com/ ", "https://www.youtube-nocookie.com", "https://player.vimeo.com"],
+    "img-src": ["https://*.example.com"]}})
+check("CSP sources saved, normalized and deduped", r.status_code == 200
+      and r.json()["sources"]["frame-src"] == ["https://www.youtube-nocookie.com", "https://player.vimeo.com"]
+      and "frame-src https://www.youtube-nocookie.com https://player.vimeo.com;" in r.json()["policy"]
+      and "img-src 'self' data: blob: https://*.example.com" in r.json()["policy"], r.text)
+r = admin.put(CSP, json={"mode": "block", "sources": {
+    "script-src": ["https://a.example.com; script-src 'unsafe-inline'"], "img-src": ["'unsafe-inline'", "http://evil.example"],
+    "frame-src": ["https://x.example.com\r\nX-Injected: 1"], "style-src": ["*"], "font-src": ["data:"],
+    "connect-src": [f"https://s{i}.example.com" for i in range(31)], "object-src": ["https://a.example.com"]}})
+errs = r.json().get("errors", {}) if r.status_code == 400 else {}
+check("CSP validation: injection, keywords, http, bare wildcards and schemes, limits, unknown directives",
+      r.status_code == 400 and errs.get("script-src", [""])[0].startswith("csp.source_invalid|")
+      and "csp.source_insecure|http://evil.example" in errs.get("img-src", []) and any(e.startswith("csp.source_invalid|'unsafe-inline'") for e in errs.get("img-src", []))
+      and errs.get("frame-src", [""])[0].startswith("csp.source_invalid|") and errs.get("style-src") == ["csp.source_invalid|*"]
+      and errs.get("font-src") == ["csp.source_invalid|data:"] and errs.get("connect-src") == ["csp.too_many|30"]
+      and errs.get("sources") == ["csp.directive|object-src"] and errs.get("mode") == ["csp.mode"], r.text)
+check("CSP: nothing saved on a validation error", admin.get(CSP).json()["sources"]["frame-src"] == ["https://www.youtube-nocookie.com", "https://player.vimeo.com"])
+pub_csp = anon.get(f"{API}/api/site/csp?dev=false&https=true").json()
+check("public CSP for the proxy: merged policy, https extras", "'nonce-{nonce}'" in pub_csp["policy"] and "upgrade-insecure-requests" in pub_csp["policy"]
+      and "report-to csp" in pub_csp["policy"] and "unsafe-eval" not in pub_csp["policy"]
+      and [h["name"] for h in pub_csp["headers"]] == ["Content-Security-Policy", "X-Frame-Options", "Reporting-Endpoints"], pub_csp)
+dev_csp = anon.get(f"{API}/api/site/csp?dev=true&https=false").json()
+check("public CSP over http in development: eval, websockets, report-uri only", "'unsafe-eval'" in dev_csp["policy"] and "ws: wss:" in dev_csp["policy"]
+      and "report-to" not in dev_csp["policy"] and "upgrade-insecure-requests" not in dev_csp["policy"], dev_csp)
+r = admin.put(CSP, json={"mode": "report", "sources": csp0["sources"]})
+check("CSP report-only mode", r.status_code == 200 and r.json()["headers"][0]["name"] == "Content-Security-Policy-Report-Only"
+      and anon.get(f"{API}/api/site/csp").json()["mode"] == "report", r.text)
+admin.put(CSP, json={"mode": "enforce", "sources": csp0["sources"]})
+check("API responses carry their own strict CSP", anon.get(f"{API}/api/site").headers.get("Content-Security-Policy") == "default-src 'none'; frame-ancestors 'none'")
+
+# Reports: both formats, anonymous, without the CSRF header; only origins and paths are kept
+admin.delete(CSP_REPORTS)
+def report(body, ctype, ip="192.0.2.50"):
+    return requests.post(f"{API}/api/csp-report", data=body, headers={"Content-Type": ctype, "X-Forwarded-For": ip})
+legacy = '{"csp-report":{"document-uri":"https://blog.example/e/abc?token=secret#x","effective-directive":"img-src","blocked-uri":"https://tracker.example.net/p.gif?uid=42","source-file":"https://blog.example/_next/static/x.js"}}'
+check("report-uri report accepted", report(legacy, "application/csp-report").status_code == 204)
+check("same violation again", report(legacy, "application/csp-report").status_code == 204)
+batch = """[{"type":"csp-violation","url":"https://blog.example/","body":{"blockedURL":"inline","documentURL":"https://blog.example/login?next=/x","effectiveDirective":"script-src-elem","disposition":"enforce"}},
+ {"type":"csp-violation","body":{"blockedURL":"https://www.youtube.com/embed/xyz","documentURL":"https://blog.example/e/1","effectiveDirective":"frame-src"}},
+ {"type":"csp-violation","body":{"blockedURL":"chrome-extension://abc/x.js","documentURL":"https://blog.example/","effectiveDirective":"script-src-elem"}},
+ {"type":"csp-violation","body":{"blockedURL":"data","documentURL":"https://blog.example/","effectiveDirective":"img-src"}},
+ {"type":"deprecation","body":{"id":"x"}}]"""
+check("Reporting API batch accepted", report(batch, "application/reports+json").status_code == 204)
+check("garbage is accepted and dropped", report("not json", "application/csp-report").status_code == 204)
+check("wrong content type refused", report(legacy, "text/plain").status_code == 415)
+check("oversized report refused", report('{"csp-report":{"x":"' + "a" * 20000 + '"}}', "application/csp-report").status_code == 413)
+rows = admin.get(CSP_REPORTS).json()
+by = {(x["directive"], x["blocked"]): x for x in rows}
+tr = by.get(("img-src", "https://tracker.example.net"))
+check("reports aggregated: origin and path only, counts, noise dropped",
+      len(rows) == 3 and tr and tr["count"] == 2 and tr["documentPath"] == "/e/abc" and tr["sourceOrigin"] == "https://blog.example"
+      and tr["target"] == "img-src" and by.get(("script-src-elem", "inline"), {}).get("target") is None
+      and by.get(("frame-src", "https://www.youtube.com"), {}).get("documentPath") == "/e/1"
+      and "secret" not in str(rows) and "uid" not in str(rows), rows)
+check("only admins list reports", alice.get(CSP_REPORTS).status_code == 403)
+r = admin.post(f"{CSP_REPORTS}/{by[('script-src-elem', 'inline')]['id']}/allow")
+check("inline cannot be allowed -> 409", r.status_code == 409 and r.json().get("detail") == "csp.not_addable", r.text)
+r = admin.post(f"{CSP_REPORTS}/{tr['id']}/allow")
+check("allow adds the origin to its directive and drops the report", r.status_code == 200
+      and r.json()["sources"]["img-src"] == ["https://tracker.example.net"] and "img-src 'self' data: blob: https://tracker.example.net" in r.json()["policy"]
+      and all(x["id"] != tr["id"] for x in admin.get(CSP_REPORTS).json()), r.text)
+check("allow on a missing report -> 404", admin.post(f"{CSP_REPORTS}/{tr['id']}/allow").status_code == 404)
+yt = by[("frame-src", "https://www.youtube.com")]["id"]
+check("delete one report", admin.delete(f"{CSP_REPORTS}/{yt}").status_code == 204 and admin.delete(f"{CSP_REPORTS}/{yt}").status_code == 404)
+check("non-admin cannot allow or delete", alice.post(f"{CSP_REPORTS}/{yt}/allow").status_code == 403 and alice.delete(CSP_REPORTS).status_code == 403)
+check("clear reports", admin.delete(CSP_REPORTS).status_code == 204 and admin.get(CSP_REPORTS).json() == [])
+codes = [report(legacy, "application/csp-report", ip="192.0.2.77").status_code for _ in range(65)]
+check("report endpoint is rate-limited per client", codes.count(204) == 60 and codes[-1] == 429, codes)
+admin.delete(CSP_REPORTS)
+admin.put(CSP, json={"mode": "enforce", "sources": csp0["sources"]})
+check("CSP settings restored", admin.get(CSP).json()["sources"] == csp0["sources"])
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

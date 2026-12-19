@@ -13,7 +13,9 @@ public static class RequestGuards
     {
         var m = ctx.Request.Method;
         var unsafeMethod = !(HttpMethods.IsGet(m) || HttpMethods.IsHead(m) || HttpMethods.IsOptions(m));
-        if (unsafeMethod && ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Headers.ContainsKey(RequestHeader))
+        // Browsers send CSP violation reports on their own, without the header; that endpoint changes nothing for anyone.
+        if (unsafeMethod && ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Headers.ContainsKey(RequestHeader)
+            && !ctx.Request.Path.Equals(Csp.CspPolicy.ReportPath, StringComparison.OrdinalIgnoreCase))
         {
             await Results.Problem("request.header_missing", statusCode: StatusCodes.Status403Forbidden)
                 .ExecuteAsync(ctx);
@@ -29,6 +31,13 @@ public static class RequestGuards
         h.XContentTypeOptions = "nosniff";
         h["Referrer-Policy"] = "same-origin";
         h.XFrameOptions = "DENY";
+        // JSON never needs to run or load anything; responses that set their own policy (files) keep it.
+        ctx.Response.OnStarting(() =>
+        {
+            if (!ctx.Response.Headers.ContainsKey(Microsoft.Net.Http.Headers.HeaderNames.ContentSecurityPolicy))
+                ctx.Response.Headers.ContentSecurityPolicy = Csp.CspPolicy.Strict;
+            return Task.CompletedTask;
+        });
         await next();
     });
 }

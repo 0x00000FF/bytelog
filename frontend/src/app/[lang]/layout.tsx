@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
@@ -14,6 +15,12 @@ import { MESSAGES } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
 import { getSite, ogBase, siteUrl } from "@/lib/site";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
+
+/**
+ * Every page renders per request: its scripts carry the request's CSP nonce (the proxy sets it),
+ * which a prerendered shell could not. Data stays cached ("use cache" in lib/site, lib/feed).
+ */
+export const instant = false;
 
 export function generateStaticParams() {
   return LOCALES.map((lang) => ({ lang }));
@@ -38,6 +45,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
+  await connection();
   const [locale, site] = await Promise.all([getLocale(), getSite()]);
   return (
     <html lang={locale} className={`${dotum.variable} ${batang.variable}`}>
