@@ -23,5 +23,6 @@ import { fileCard } from "./file-card";
 
 import { doc } from "./doc";
 import { storage } from "./storage";
+import { integrations } from "./integrations";
 
-export const en: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage };
+export const en: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage, integrations };

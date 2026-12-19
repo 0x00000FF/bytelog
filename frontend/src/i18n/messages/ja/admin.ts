@@ -34,6 +34,7 @@ export const admin: Messages["admin"] = {
     llm: "翻訳",
     csp: "セキュリティポリシー",
     storage: "ストレージ",
+    integrations: "外部連携",
   },
   saveOf: "{name}を保存",
   deleteOf: "{name}を削除",

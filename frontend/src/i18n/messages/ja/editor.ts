@@ -89,6 +89,18 @@ export const editor: Messages["editor"] = {
     allow: "{name} の再生を許可",
     allowed: "{name} の再生を許可しました",
   },
+  youtube: {
+    tab: "YouTube 検索",
+    url: "URL",
+    search: "YouTube を検索",
+    more: "さらに表示",
+    insert: "挿入",
+    back: "戻る",
+    keyNeeded: "YouTube API キーが必要です",
+    settings: "設定を開く",
+    views: "{n} 回視聴",
+    noResults: "結果なし",
+  },
   cite: {
     title: "参考文献",
     heading: "参考文献",

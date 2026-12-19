@@ -89,6 +89,18 @@ export const editor: Messages["editor"] = {
     allow: "Allow {name} playback",
     allowed: "{name} playback allowed",
   },
+  youtube: {
+    tab: "YouTube search",
+    url: "Address",
+    search: "Search YouTube",
+    more: "More",
+    insert: "Insert",
+    back: "Back",
+    keyNeeded: "YouTube API key needed",
+    settings: "Open settings",
+    views: "{n} views",
+    noResults: "No results",
+  },
   cite: {
     title: "References",
     heading: "References",

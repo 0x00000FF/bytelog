@@ -34,6 +34,7 @@ export const admin: Messages["admin"] = {
     llm: "Translation",
     csp: "Security policy",
     storage: "Storage",
+    integrations: "Integrations",
   },
   saveOf: "Save {name}",
   deleteOf: "Delete {name}",

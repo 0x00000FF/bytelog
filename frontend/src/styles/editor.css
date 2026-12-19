@@ -294,12 +294,6 @@ a.ed-embed-source:hover { text-decoration: underline; }
 .ed-frame input, .ed-frame textarea,
 .ed-table-editor .ed-cell-text { caret-color: var(--text); }
 
-/* video embeds: the player where the CSP allows it; otherwise a card (and, for the admin, a button to allow it) */
-.ed-embed-player .doc-video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 4px; overflow: hidden; }
-.ed-embed-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.ed-embed-allow { align-self: flex-start; margin-top: 0.45rem; font-size: 0.82rem; padding: 0.25rem 0.7rem; }
-.ed-embed-allowed { display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.45rem; font-size: 0.82rem; color: var(--added); }
-
 /* ---- phones and touch screens ------------------------------------------------------------------- */
 
 @media (max-width: 720px) {
@@ -326,3 +320,47 @@ a.ed-embed-source:hover { text-decoration: underline; }
   .ed-chrome :is(.ed-handle, .ed-add) { width: 2.5rem; height: 2.5rem; left: 0.15rem !important; }
   .ed-chrome .ed-add-below { translate: 0 2.65rem; }
 }
+
+/* video embeds: the player where the CSP allows it; otherwise a card (and, for the admin, a button to allow it) */
+.ed-embed-player .doc-video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 4px; overflow: hidden; }
+.ed-embed-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.ed-embed-allow { align-self: flex-start; margin-top: 0.45rem; font-size: 0.82rem; padding: 0.25rem 0.7rem; }
+.ed-embed-allowed { display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.45rem; font-size: 0.82rem; color: var(--added); }
+
+/* ---- adding a video: YouTube search, an address, a file ------------------------------------------------ */
+
+.ed-video-insert { flex-direction: column; align-items: stretch; width: min(44rem, calc(100% - 1rem)); gap: 0.6rem; padding: 0.6rem; }
+.ed-tabs { display: flex; align-items: center; gap: 0.25rem; border-bottom: 1px solid var(--line); padding-bottom: 0.4rem; }
+.ed-tabs button {
+  background: none; border: 1px solid transparent; border-radius: calc(var(--radius) - 3px); color: var(--muted); padding: 0.3rem 0.7rem; font-size: 0.88rem; cursor: pointer;
+}
+.ed-tabs button.selected { color: var(--accent); background: var(--accent-soft); }
+.ed-tabs button:hover, .ed-tabs button:focus-visible { color: var(--text); border-color: var(--line); }
+.ed-tabs .ed-tab-action { margin-left: auto; }
+.ed-video-url { display: flex; gap: 0.4rem; }
+.ed-video-url input { flex: 1; min-width: 0; }
+.ed-yt { display: flex; flex-direction: column; gap: 0.5rem; }
+.ed-yt-bar { display: flex; align-items: center; gap: 0.5rem; }
+.ed-yt-bar input { flex: 1; min-width: 0; }
+.ed-yt-note { margin: 0; font-size: 0.85rem; }
+.ed-yt-results {
+  list-style: none; margin: 0; padding: 0.1rem; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem;
+  max-height: 24rem; overflow-y: auto; outline: none;
+}
+.ed-yt-item { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.35rem; border-radius: var(--radius); cursor: pointer; border: 1px solid transparent; min-width: 0; }
+.ed-yt-item.active { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+.ed-yt-thumb { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--line); border-radius: 4px; overflow: hidden; }
+.ed-yt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ed-yt-duration { position: absolute; right: 0.3rem; bottom: 0.3rem; font-size: 0.72rem; padding: 0.05rem 0.3rem; border-radius: 3px; background: rgb(0 0 0 / 0.75); color: #fff; font-variant-numeric: tabular-nums; }
+.ed-yt-title { font-size: 0.86rem; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ed-yt-meta { font-size: 0.76rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-yt-more { align-self: center; }
+.ed-yt-preview { display: flex; flex-direction: column; gap: 0.35rem; }
+.ed-yt-frame { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 4px; overflow: hidden; }
+.ed-yt-frame iframe, .ed-yt-frame img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; }
+@media (max-width: 720px) {
+  .ed-yt-results { grid-template-columns: 1fr; }
+  .ed-yt-item { flex-direction: row; align-items: flex-start; gap: 0.6rem; }
+  .ed-yt-thumb { flex: 0 0 8rem; }
+}
+.ed-yt-bar input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }

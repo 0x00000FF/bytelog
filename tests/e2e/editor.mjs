@@ -4,6 +4,10 @@
 // thumbnails, save → reload, protected posts, legacy text posts, drafts. Cleans up after itself.
 //
 //   node editor.mjs [screenshot-dir]      (dev site on :3000, API on :5080; ONLY=name,name runs some sections)
+//
+// The API reaches the outside world through a stand-in this test serves on 127.0.0.1:4599; start
+// it (Development) with CodeEmbeds__GitHubApi=http://127.0.0.1:4599 CodeEmbeds__GitHubRaw=http://127.0.0.1:4599/raw
+// YouTube__ApiBase=http://127.0.0.1:4599/youtube/v3 LinkPreviews__YouTubeThumbs=http://127.0.0.1:4599
 import { chromium } from "playwright-core";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
@@ -42,6 +46,9 @@ const DEMO_TS = Array.from({ length: 20 }, (_, i) => `export const line${i + 1} 
 // A new commit each run: the API keeps fetched files by commit.
 const DEMO_SHA = createHash("sha1").update(String(Date.now() + Math.random())).digest("hex");
 const DEMO_BRANCH = `e2e-${Date.now().toString(36)}`;
+// Video ids the YouTube stand-in answers with (11 characters, like YouTube's).
+const YT_RUN = Date.now().toString(36).slice(-5);
+const YT_IDS = Array.from({ length: 15 }, (_, i) => `e2e${YT_RUN}${String(i).padStart(3, "0")}`.slice(0, 11));
 
 // A stand-in on 127.0.0.1 for the outside world: a page with Open Graph tags, and GitHub's API
 // and raw files (the API is pointed here by its Development settings).
@@ -57,6 +64,24 @@ const standIn = createServer((req, res) => {
     return;
   }
   if (url.pathname === "/og.png") { res.writeHead(200, { "content-type": "image/png" }); res.end(PNG); return; }
+  // YouTube Data API v3 (search.list, videos.list) and its thumbnails.
+  if (url.pathname === "/youtube/v3/search") {
+    const second = url.searchParams.get("pageToken") === "P2";
+    const ids = second ? YT_IDS.slice(12) : YT_IDS.slice(0, 12);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({
+      ...(second ? {} : { nextPageToken: "P2" }),
+      items: ids.map((id, i) => ({ id: { videoId: id }, snippet: { title: `편집기 영상 ${id.slice(-2)} &amp; 시험`, channelTitle: "스탠드인 채널", publishedAt: `2024-0${(i % 9) + 1}-15T10:00:00Z` } })),
+    }));
+    return;
+  }
+  if (url.pathname === "/youtube/v3/videos") {
+    const ids = (url.searchParams.get("id") ?? "").split(",").filter(Boolean);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ items: ids.map((id, i) => ({ id, contentDetails: { duration: `PT3M${String(20 + i).padStart(2, "0")}S` }, statistics: { viewCount: String(12345 * (i + 1)) } })) }));
+    return;
+  }
+  if (/^\/vi\/[^/]+\/(hq|mq)default\.jpg$/.test(url.pathname)) { res.writeHead(200, { "content-type": "image/png" }); res.end(PNG); return; }
   // GitHub's API (refs → commit) and raw files, as the API asks for them.
   const json = (v) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
   if (url.pathname === `/repos/e2e/demo/git/matching-refs/heads/${DEMO_BRANCH}`) return json([{ ref: `refs/heads/${DEMO_BRANCH}`, object: { sha: DEMO_SHA, type: "commit" } }]);
@@ -441,7 +466,7 @@ if (run("thumbs")) {
   await newPost("영상만");
   await ed().click();
   await page.click('.ed-tool[aria-label="동영상"]');
-  await page.locator(".ed-popover button.secondary", { hasText: "파일 올리기" }).click();
+  await page.locator(".ed-video-insert .ed-tab-action").click();
   await page.setInputFiles(".ed-pick-video", { name: "clip.webm", mimeType: "video/webm", buffer: Buffer.from(webm, "base64") });
   await idle();
   await page.waitForFunction(() => document.querySelector(".ed-video video")?.getAttribute("poster"), null, { timeout: 30000 }).catch(() => {});
@@ -716,6 +741,59 @@ if (run("allow")) {
     await putCsp(original.sources ?? {});
     const restored = await (await page.request.get(CSP)).json();
     check("the CSP is back as it was", JSON.stringify(restored.sources) === JSON.stringify(original.sources), restored.sources);
+  }
+}
+
+// ---- YouTube search (a stand-in YouTube Data API) ------------------------------------------------------
+if (run("youtube")) {
+  const KEY_URL = `${WEB}/api/admin/settings/youtube`;
+  const had = (await (await page.request.get(KEY_URL)).json()).apiKeySet;
+  const openVideo = async () => {
+    await page.click('.ed-tool[aria-label="동영상"]');
+    await page.waitForSelector(".ed-video-insert");
+  };
+  try {
+    await newPost("유튜브 검색");
+    await ed().click();
+    await page.keyboard.type("검색해 넣은 영상");
+    await page.keyboard.press("Control+Enter");
+    if (!had) {
+      await openVideo();
+      await page.waitForSelector(".ed-yt-nokey");
+      check("without a key: 'YouTube API 키 필요' and a link to the settings (admin)", (await page.locator(".ed-yt-nokey").innerText()).includes("YouTube API 키 필요")
+        && (await page.locator('.ed-yt-nokey a[href="/admin/integrations"]').count()) === 1);
+      await page.keyboard.press("Escape");
+      check("test setup: a key for the stand-in", (await page.request.put(KEY_URL, { headers: H, data: { apiKey: `AIza${"E2eStandInKey".padEnd(35, "0")}` } })).ok());
+    }
+    await openVideo();
+    await page.locator('.ed-yt-bar input[type="search"]').fill(`편집기 ${YT_RUN}`);
+    await page.waitForSelector(".ed-yt-item", { timeout: 30000 });
+    check("searching shows twelve results", (await page.locator(".ed-yt-item").count()) === 12);
+    const first = page.locator(".ed-yt-item").first();
+    check("a result has its thumbnail from this site, title, channel, length and views",
+      (await first.locator(".ed-yt-thumb img").getAttribute("src"))?.startsWith("/api/link-previews/")
+      && (await first.locator(".ed-yt-title").innerText()).includes("& 시험")
+      && (await first.locator(".ed-yt-meta").innerText()).includes("스탠드인 채널")
+      && (await first.locator(".ed-yt-duration").innerText()) === "3:20"
+      && (await first.locator(".ed-yt-meta").innerText()).includes("조회수"), await first.innerText());
+    await page.locator(".ed-yt-more").click();
+    await page.waitForFunction(() => document.querySelectorAll(".ed-yt-item").length === 15, null, { timeout: 30000 });
+    check("'더 보기' loads the next page", true);
+    await page.locator(".ed-yt-results").focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector(".ed-yt-preview");
+    check("arrows and Enter pick a result to preview", (await page.locator(".ed-yt-preview .ed-yt-title").innerText()).includes(YT_IDS[1].slice(-2)));
+    await page.locator(".ed-yt-insert").click();
+    await page.waitForSelector(".ed-row > .ed-video");
+    const id = await publish();
+    const video = blocks(await docOf(id)).find((b) => b.type === "video");
+    check("the video block holds the embed and the result's thumbnail as its poster", video?.source?.embed?.provider === "youtube"
+      && video.source.embed.id === YT_IDS[1] && !!video.poster?.preview?.id && !video.caption, video);
+    await page.waitForSelector(`.doc-video-frame iframe[src*="${YT_IDS[1]}"], a.doc-video-card[href*="${YT_IDS[1]}"]`, { timeout: 30000 });
+    check("the published post shows it (player or card)", true);
+  } finally {
+    if (!had) await page.request.delete(KEY_URL, { headers: H });
   }
 }
 

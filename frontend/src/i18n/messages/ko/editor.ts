@@ -89,6 +89,18 @@ export const editor = {
     allow: "{name} 재생 허용",
     allowed: "{name} 재생 허용됨",
   },
+  youtube: {
+    tab: "YouTube 검색",
+    url: "주소",
+    search: "YouTube 검색",
+    more: "더 보기",
+    insert: "삽입",
+    back: "뒤로",
+    keyNeeded: "YouTube API 키 필요",
+    settings: "설정 열기",
+    views: "조회수 {n}회",
+    noResults: "결과 없음",
+  },
   cite: {
     title: "레퍼런스",
     heading: "레퍼런스",

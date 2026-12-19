@@ -1906,6 +1906,102 @@ check("storage: admin sees the disk, bytelog's usage and the database", r.status
 check("storage: members and visitors get 403/401", alice.get(f"{API}/api/admin/storage").status_code == 403
       and anon.get(f"{API}/api/admin/storage").status_code == 401)
 
+# YouTube search ----------------------------------------------------------------------------------
+# A local stand-in for the YouTube Data API runs on BYTELOG_SMOKE_YOUTUBE_STANDIN (a port; the runner
+# starts the API with YouTube__ApiBase=http://127.0.0.1:<port>/youtube/v3). Without it only settings,
+# validation and permissions are checked: the real YouTube API is never called from here.
+import json as _json, threading, urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+YT = f"{API}/api/youtube"
+YTS = f"{API}/api/admin/settings/youtube"
+YOUTUBE_STANDIN = os.environ.get("BYTELOG_SMOKE_YOUTUBE_STANDIN")
+YT_KEY = "smoke-youtube-key-123"
+yt_hits = []
+class YouTubeStandIn(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def answer(self, status, body):
+        data = _json.dumps(body).encode()
+        self.send_response(status); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data)))
+        self.end_headers(); self.wfile.write(data)
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        q = urllib.parse.parse_qs(url.query)
+        key = self.headers.get("x-goog-api-key")
+        yt_hits.append((url.path, q, key))
+        if key != YT_KEY:
+            return self.answer(400, {"error": {"code": 400, "status": "INVALID_ARGUMENT", "errors": [{"reason": "badRequest"}],
+                                               "details": [{"reason": "API_KEY_INVALID"}]}})
+        if url.path == "/youtube/v3/search":
+            if q.get("q") == ["quota"]:
+                return self.answer(403, {"error": {"code": 403, "errors": [{"reason": "quotaExceeded"}]}})
+            page = q.get("pageToken", [None])[0]
+            ids = ["smokeVideo1", "smokeVideo2"] if page is None else ["smokeVideo3"]
+            return self.answer(200, {"nextPageToken": None if page else "PAGE2", "items": [
+                {"id": {"kind": "youtube#video", "videoId": v}, "snippet": {"title": f"{v} &amp; title", "channelTitle": "Smoke Ch",
+                                                                            "publishedAt": "2024-01-02T03:04:05Z"}} for v in ids]})
+        if url.path == "/youtube/v3/videos":
+            ids = q.get("id", [""])[0].split(",")
+            return self.answer(200, {"items": [{"id": v, "contentDetails": {"duration": "PT1H2M3S"}, "statistics": {"viewCount": "12345"}} for v in ids]})
+        return self.answer(404, {"error": {"code": 404}})
+
+check("youtube: visitors may not search", anon.get(f"{YT}/search", params={"q": "x"}).status_code == 401)
+r = alice.get(f"{YT}/search", params={"q": "x"})
+check("youtube: only those who may write posts search", r.status_code == 403, (r.status_code, r.text))
+check("youtube: members may not see the settings", alice.get(YTS).status_code == 403)
+r = admin.get(YTS)
+check("youtube: no key at first", r.status_code == 200 and r.json() == {"apiKeySet": False}, r.text)
+r = admin.get(f"{YT}/status")
+check("youtube: status says not configured", r.status_code == 200 and r.json() == {"configured": False}, r.text)
+r = admin.get(f"{YT}/search", params={"q": "cats"})
+check("youtube: search without a key -> youtube.not_configured", r.status_code == 409 and r.json().get("detail") == "youtube.not_configured", r.text)
+r = admin.put(YTS, json={"apiKey": "has space"})
+check("youtube: a malformed key is refused", r.status_code == 400 and r.json()["errors"]["apiKey"] == ["youtube.api_key"], r.text)
+r = admin.put(YTS, json={"apiKey": YT_KEY})
+check("youtube: key saved, never echoed", r.status_code == 200 and r.json() == {"apiKeySet": True} and YT_KEY not in r.text, r.text)
+check("youtube: the settings never show the key", YT_KEY not in admin.get(YTS).text)
+check("youtube: status says configured", admin.get(f"{YT}/status").json() == {"configured": True})
+r = admin.get(f"{YT}/search", params={"q": "   "})
+check("youtube: an empty query -> youtube.query", r.status_code == 400 and r.json()["errors"]["q"] == ["youtube.query"], r.text)
+r = admin.get(f"{YT}/search", params={"q": "cats", "pageToken": "../x"})
+check("youtube: a strange page token is refused", r.status_code == 400 and r.json()["errors"]["pageToken"] == ["youtube.query"], r.text)
+
+if YOUTUBE_STANDIN:
+    yt_standin = ThreadingHTTPServer(("127.0.0.1", int(YOUTUBE_STANDIN)), YouTubeStandIn)
+    threading.Thread(target=yt_standin.serve_forever, daemon=True).start()
+    r = admin.get(f"{YT}/search", params={"q": "cats"}, headers={"Accept-Language": "ja"})
+    j = r.json() if r.ok else {}
+    items = j.get("items", [])
+    check("youtube: search through the stand-in", r.status_code == 200 and [i["id"] for i in items] == ["smokeVideo1", "smokeVideo2"]
+          and items[0]["title"] == "smokeVideo1 & title" and items[0]["channel"] == "Smoke Ch" and items[0]["duration"] == 3723
+          and items[0]["views"] == 12345 and items[0]["publishedAt"].startswith("2024-01-02T03:04:05") and j.get("nextPageToken") == "PAGE2",
+          r.text[:400])
+    search_hit = next((h for h in yt_hits if h[0] == "/youtube/v3/search"), None)
+    check("youtube: search.list asked for 12 safe videos in the page's region and language", search_hit is not None
+          and search_hit[1].get("part") == ["snippet"] and search_hit[1].get("type") == ["video"] and search_hit[1].get("maxResults") == ["12"]
+          and search_hit[1].get("safeSearch") == ["moderate"] and search_hit[1].get("regionCode") == ["JP"]
+          and search_hit[1].get("relevanceLanguage") == ["ja"] and search_hit[2] == YT_KEY and "key" not in search_hit[1], search_hit)
+    videos_hit = next((h for h in yt_hits if h[0] == "/youtube/v3/videos"), None)
+    check("youtube: videos.list asked for durations and views", videos_hit is not None
+          and videos_hit[1].get("part") == ["contentDetails,statistics"] and videos_hit[1].get("id") == ["smokeVideo1,smokeVideo2"], videos_hit)
+    before = len(yt_hits)
+    r = admin.get(f"{YT}/search", params={"q": "cats"}, headers={"Accept-Language": "ja"})
+    check("youtube: the same search again comes from the cache", r.status_code == 200 and len(yt_hits) == before, (len(yt_hits), before))
+    r = admin.get(f"{YT}/search", params={"q": "cats", "pageToken": "PAGE2"})
+    check("youtube: the next page", r.status_code == 200 and [i["id"] for i in r.json()["items"]] == ["smokeVideo3"] and r.json()["nextPageToken"] is None, r.text[:300])
+    r = admin.get(f"{YT}/search", params={"q": "quota"})
+    check("youtube: quota spent -> youtube.quota", r.status_code == 429 and r.json().get("detail") == "youtube.quota", r.text)
+    r = admin.post(f"{YTS}/test", json={})
+    check("youtube: the stored key passes the connection test", r.status_code == 204, (r.status_code, r.text))
+    r = admin.post(f"{YTS}/test", json={"apiKey": "wrong-key"})
+    check("youtube: a key YouTube refuses -> youtube.key_invalid", r.status_code == 502 and r.json().get("detail") == "youtube.key_invalid"
+          and "wrong-key" not in r.text, r.text)
+    yt_standin.shutdown()
+
+r = admin.delete(YTS)
+check("youtube: key removed", r.status_code == 200 and r.json() == {"apiKeySet": False}, r.text)
+r = admin.get(f"{YT}/search", params={"q": "cats"})
+check("youtube: no search after the key is gone", r.status_code == 409 and r.json().get("detail") == "youtube.not_configured", r.text)
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

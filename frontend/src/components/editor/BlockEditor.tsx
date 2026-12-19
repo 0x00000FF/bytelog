@@ -37,6 +37,7 @@ import { isLanguage, languageOfFile } from "../doc/highlight";
 import { ApiError } from "@/lib/api-client";
 import { CitePopover, LinkPopover, Menu, RefPopover, UrlPopover, type Anchor, type MenuItem } from "./popovers";
 import { RefList } from "./RefList";
+import { VideoInsert } from "./VideoInsert";
 import { useEmbedPolicy } from "../doc/EmbedPolicy";
 import { useEditorEnv } from "./EditorEnv";
 import { DIRECTIVES, type Directive } from "@/app/[lang]/admin/csp/shared";
@@ -359,12 +360,15 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
     void fetchPreview(id, url);
   }, [fetchPreview]);
 
-  const insertEmbed = useCallback((embed: { provider: "youtube" | "vimeo"; id: string }, target?: Target, replace = true) => {
+  const insertEmbed = useCallback((embed: { provider: "youtube" | "vimeo"; id: string }, target?: Target, replace = true,
+    preview?: { id: string; width: number; height: number } | null) => {
     const v = viewRef.current;
     if (!v) return;
     const id = newId();
-    insertBlock(v.state, (tr) => v.dispatch(tr), n.video.create({ id, source: { embed } }, n.caption.create()), target, replace);
-    void fetchVideoPoster(id, embed);
+    // A search result brings its thumbnail (already on this site); else ask for the provider's.
+    const poster = preview ? { preview } : null;
+    insertBlock(v.state, (tr) => v.dispatch(tr), n.video.create({ id, source: { embed }, poster }, n.caption.create()), target, replace);
+    if (!preview) void fetchVideoPoster(id, embed);
   }, [fetchVideoPoster]);
 
   /** Blocks (pasted, generated) as new rows below the current block, or in place of an empty paragraph: one undo step. */
@@ -1315,15 +1319,10 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
                 onCite={(ref, isNew) => { setPopover(null); cite(popover.view, ref, isNew); }} />
             )}
             {popover?.kind === "video" && (
-              <UrlPopover anchor={popover.anchor} placeholder={t.video.url} submitLabel={t.video.embed}
-                validate={(u) => parseVideoUrl(u) !== null}
+              <VideoInsert anchor={popover.anchor} canPlay={pageEmbeds.youtube} isAdmin={isAdmin}
                 onClose={() => setPopover(null)}
-                onSubmit={(u) => { const e = parseVideoUrl(u)!; setPopover(null); insertEmbed(e, popover.target); viewRef.current?.focus(); }}
-                extra={(
-                  <button type="button" className="secondary" onClick={() => { pickTarget.current = { kind: "video", target: popover.target }; setPopover(null); pickers.video.current?.click(); }}>
-                    <Icon icon={faVideo} /> {t.video.upload}
-                  </button>
-                )} />
+                onEmbed={(e, preview) => { setPopover(null); insertEmbed(e, popover.target, true, preview); viewRef.current?.focus(); }}
+                onUpload={() => { pickTarget.current = { kind: "video", target: popover.target }; setPopover(null); pickers.video.current?.click(); }} />
             )}
             {popover?.kind === "linkcard" && (
               <UrlPopover anchor={popover.anchor} placeholder={t.link.url} submitLabel={t.link.add}

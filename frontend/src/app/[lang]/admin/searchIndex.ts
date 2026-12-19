@@ -24,6 +24,8 @@ const mail = (label: (m: Messages) => string, section: (m: Messages) => string, 
   ({ segment: "mail", label, section, keywords: ["smtp", "email", "mail", ...keywords] });
 const llm = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "llm", label, section, keywords: ["llm", "ai", ...keywords] });
+const integrations = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "integrations", label, section, keywords: ["integration", "api", "연동", "연결", ...keywords] });
 const csp = (href: string, label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "csp", href, label, section, keywords: ["csp", "content security policy", "보안", ...keywords] });
 
@@ -70,6 +72,8 @@ export const SETTINGS: SettingEntry[] = [
   llm((m) => m.translate.settings.region, (m) => m.translate.settings.provider, ["glm", "china"]),
   llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
   llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
+  integrations((m) => m.integrations.youtube.youtube, (m) => m.integrations.youtube.youtube, ["youtube", "video", "search", "유튜브", "영상", "검색"]),
+  integrations((m) => m.integrations.youtube.apiKey, (m) => m.integrations.youtube.youtube, ["youtube", "api key", "key", "키", "data api"]),
 
   csp("/admin/csp", (m) => m.csp.mode, (m) => m.csp.tabs.policy, ["enforce", "report only", "block"]),
   csp("/admin/csp/sources", (m) => m.csp.presets, (m) => m.csp.tabs.sources,

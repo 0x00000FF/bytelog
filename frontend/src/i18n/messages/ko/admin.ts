@@ -34,6 +34,7 @@ export const admin = {
     llm: "번역",
     csp: "보안 정책",
     storage: "저장 공간",
+    integrations: "외부 연동",
   },
   saveOf: "{name} 저장",
   deleteOf: "{name} 삭제",

@@ -167,6 +167,7 @@ builder.Services.AddCsp(); // Content-Security-Policy settings and violation rep
 Bytelog.Api.LinkPreviews.LinkPreviewEndpoints.AddLinkPreviews(builder.Services, config); // link cards: server-read page previews
 Bytelog.Api.Docs.EntryThumbnailEndpoints.AddEntryThumbnails(builder.Services); // document posts' list thumbnails
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.AddCodeEmbeds(builder.Services, config); // code embeds: source files from git hosts
+Bytelog.Api.YouTube.YouTubeEndpoints.AddYouTube(builder.Services, config); // the editor's YouTube video search
 
 var app = builder.Build();
 
@@ -207,6 +208,7 @@ Bytelog.Api.Csp.CspEndpoints.MapCspEndpoints(app, adminApi);
 Bytelog.Api.LinkPreviews.LinkPreviewEndpoints.MapLinkPreviewEndpoints(app);
 Bytelog.Api.Docs.EntryThumbnailEndpoints.MapEntryThumbnails(app);
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.MapCodeEmbedEndpoints(app);
+Bytelog.Api.YouTube.YouTubeEndpoints.MapYouTubeEndpoints(app, adminApi);
 
 app.Run();
 
