@@ -4,6 +4,7 @@ import { HashMismatchError } from "@/lib/doc/files";
 import { useEffect, useState } from "react";
 import type { FileRef } from "@/lib/doc/schema";
 import { PreviewStatus } from "./PreviewStatus";
+import { VideoPlayer } from "../VideoPlayer";
 
 /**
  * An audio or video player. Plain files play from their URL (`href`); encrypted ones from an
@@ -39,7 +40,6 @@ export function MediaPreview({ file, kind, href, open }: {
   const src = href ?? blobUrl;
   if (failed) return <PreviewStatus failed={failed} />;
   if (!src) return <PreviewStatus />;
-  return kind === "audio"
-    ? <audio className="doc-media-preview" controls preload="metadata" src={src} />
-    : <video className="doc-media-preview" controls preload="metadata" playsInline src={src} />;
+  // The site's own player (the same as the page's video blocks); audio gets its control bar alone.
+  return <VideoPlayer className="doc-media-preview" src={src} kind={kind} title={file.name} />;
 }

@@ -1,0 +1,121 @@
+/* The site's media player (components/doc/VideoPlayer.tsx): uploaded videos and audio files. */
+
+.vp {
+  --vp-accent: var(--accent, #8a4b2a);
+  --vp-fg: #f4f1ec;
+  --vp-bar-bg: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  position: relative; display: block; width: 100%; border-radius: 6px; overflow: hidden;
+  font-family: var(--font-ui), sans-serif; font-size: 0.85rem; color: var(--vp-fg); user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.vp:focus, .vp :focus, .vp :focus-visible { outline: none; }
+.vp:focus-visible { box-shadow: 0 0 0 2px var(--vp-accent); }
+
+/* ---- the picture ------------------------------------------------------------------------------ */
+
+.vp-video { background: #000; }
+.vp-stage { position: relative; aspect-ratio: var(--vp-ratio, 16 / 9); max-height: 80vh; background: #000; }
+.vp-stage video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; cursor: pointer; }
+.vp.is-fullscreen { border-radius: 0; display: flex; flex-direction: column; justify-content: center; }
+.vp.is-fullscreen .vp-stage { aspect-ratio: auto; max-height: none; height: 100%; }
+.vp.controls-hidden, .vp.controls-hidden video { cursor: none; }
+
+.vp-big-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 4.2rem; height: 4.2rem; border-radius: 50%; border: 0; cursor: pointer;
+  background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 1.5rem; padding-left: 0.3rem;
+  display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, transform 0.15s;
+}
+.vp-big-play:hover { background: var(--vp-accent); transform: translate(-50%, -50%) scale(1.06); }
+.vp-spinner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 2rem; color: #fff; opacity: 0.9; pointer-events: none; }
+.vp-error {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 0.5rem 0.8rem;
+  background: rgba(0, 0, 0, 0.7); border-radius: 6px; color: #ffb4ab; white-space: nowrap;
+}
+
+/* ---- the control bar -------------------------------------------------------------------------- */
+
+.vp-video .vp-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; padding: 1.6rem 0.6rem 0.35rem; background: var(--vp-bar-bg);
+  transition: opacity 0.25s;
+}
+.vp.controls-hidden .vp-bar { opacity: 0; pointer-events: none; }
+
+.vp-controls { display: flex; align-items: center; gap: 0.15rem; }
+.vp-spacer { flex: 1; }
+.vp-button {
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; line-height: 1;
+  padding: 0.45rem 0.5rem; border-radius: 6px; display: inline-flex; align-items: center; gap: 0.3rem;
+}
+.vp-button:hover, .vp-button:focus-visible, .vp-button.open { background: rgba(255, 255, 255, 0.16); }
+.vp-button[disabled] { opacity: 0.5; cursor: default; }
+.vp-time { font-variant-numeric: tabular-nums; padding: 0 0.4rem; white-space: nowrap; opacity: 0.95; }
+.vp-time-sep { opacity: 0.6; }
+.vp-speed-value { font-variant-numeric: tabular-nums; min-width: 2.2em; text-align: left; }
+
+/* Seek bar: a thin track that grows under the pointer. */
+.vp-seek { position: relative; height: 1rem; display: flex; align-items: center; cursor: pointer; touch-action: none; margin: 0 0.3rem; }
+.vp-seek-track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.28); transition: height 0.12s; }
+.vp-seek:hover .vp-seek-track, .vp-seek:focus-visible .vp-seek-track, .vp-seek.dragging .vp-seek-track { height: 6px; }
+.vp-seek-buffered { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: rgba(255, 255, 255, 0.45); }
+.vp-seek-played { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--vp-accent); }
+.vp-seek-thumb {
+  position: absolute; top: 50%; width: 12px; height: 12px; margin-left: -6px; margin-top: -6px; border-radius: 50%;
+  background: var(--vp-accent); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); transform: scale(0); transition: transform 0.12s;
+}
+.vp-seek:hover .vp-seek-thumb, .vp-seek:focus-visible .vp-seek-thumb, .vp-seek.dragging .vp-seek-thumb { transform: scale(1); }
+.vp-seek:focus-visible .vp-seek-track { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+.vp-seek-tip {
+  position: absolute; bottom: 1.3rem; transform: translateX(-50%); padding: 0.15rem 0.4rem; border-radius: 4px;
+  background: rgba(0, 0, 0, 0.82); color: #fff; font-size: 0.75rem; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap;
+}
+
+/* Volume: the slider opens beside the button on hover or focus. */
+.vp-volume { display: flex; align-items: center; }
+.vp-volume-slider {
+  width: 0; overflow: hidden; height: 1.6rem; display: flex; align-items: center; cursor: pointer; touch-action: none;
+  transition: width 0.18s, padding 0.18s;
+}
+.vp-volume:hover .vp-volume-slider, .vp-volume:focus-within .vp-volume-slider { width: 4.8rem; padding: 0 0.4rem; }
+.vp-volume-track { position: relative; width: 100%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
+.vp-volume-level { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--vp-fg); }
+.vp-volume-slider:focus-visible .vp-volume-track { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.4); }
+
+/* Speed menu. */
+.vp-speed-wrap { position: relative; }
+.vp-menu {
+  position: absolute; right: 0; bottom: calc(100% + 0.4rem); min-width: 8.5rem; padding: 0.3rem; z-index: 2;
+  background: rgba(24, 22, 20, 0.96); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px;
+  display: flex; flex-direction: column; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.vp-menu button {
+  border: 0; background: transparent; color: #f4f1ec; font: inherit; text-align: left; padding: 0.35rem 0.6rem; border-radius: 5px; cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.vp-menu button:hover, .vp-menu button:focus-visible { background: rgba(255, 255, 255, 0.14); }
+.vp-menu button.selected { color: #fff; font-weight: 700; box-shadow: inset 3px 0 0 var(--vp-accent); }
+
+.vp-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- audio: the bar alone, in the page's colours ----------------------------------------------- */
+
+.vp-audio {
+  --vp-fg: var(--text);
+  background: var(--surface); border: 1px solid var(--line); padding: 0.35rem 0.4rem; color: var(--text);
+}
+.vp-audio .vp-bar { position: static; padding: 0; background: none; display: flex; flex-direction: column-reverse; gap: 0.1rem; }
+.vp-audio .vp-button:hover, .vp-audio .vp-button:focus-visible, .vp-audio .vp-button.open { background: var(--accent-soft); }
+.vp-audio .vp-seek-track, .vp-audio .vp-volume-track { background: var(--line); }
+.vp-audio .vp-seek-buffered { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.vp-audio .vp-seek-thumb { box-shadow: 0 0 0 2px var(--surface); }
+.vp-audio .vp-volume-level { background: var(--accent); }
+.vp-audio .vp-error { position: static; transform: none; display: inline-block; margin: 0.3rem; color: var(--danger); background: none; padding: 0; }
+
+@media (max-width: 520px) {
+  .vp-volume-slider { display: none; }
+  .vp-time { font-size: 0.78rem; padding: 0 0.2rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp *, .vp { transition: none !important; }
+}

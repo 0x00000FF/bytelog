@@ -110,6 +110,8 @@ const fileRef = (up, bytes, type) => ({ id: up.id, name: up.name, type, size: by
 // ---- the document ------------------------------------------------------------------------------
 
 const stamp = Date.now().toString(36);
+/** A tag of this run only: feeds are cached for minutes, so an earlier run's posts must not answer. */
+const TAG = `doc-e2e-${stamp}`;
 const YT = "dQw4w9WgXcQ";
 const p = (id, ...runs) => ({ id, type: "paragraph", text: runs });
 function publicDoc(img1, img2, zipRef) {
@@ -225,7 +227,7 @@ try {
   const zipRef = fileRef(uz, zipBytes, "application/zip");
   const doc = publicDoc(fileRef(u1, img1Bytes, "image/png"), fileRef(u2, img2Bytes, "image/png"), zipRef);
 
-  const res = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `문서 보기 ${stamp}`, format: "doc", body: doc, visibility: "public", tags: ["doc-e2e"] }) });
+  const res = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `문서 보기 ${stamp}`, format: "doc", body: doc, visibility: "public", tags: [TAG] }) });
   check("api: doc post created", res.status === 201, res.text);
   const id = res.body?.id;
   created.push(id);
@@ -347,7 +349,7 @@ try {
   const scale = async () => Number(await stage.getAttribute("data-scale"));
   const fit = Number(await stage.getAttribute("data-fit"));
   check("lightbox: opens fitted, with backdrop and caption", Math.abs((await scale()) - fit) < 0.01 && await lp.locator(".doc-lightbox-backdrop").count() === 1
-    && (await lp.locator(".doc-lightbox-caption").innerText()).includes("격자 무늬 사진"));
+    && (await lp.locator(".doc-lightbox-caption").innerText()).includes("격자 무늬 사진"), `${await scale()} ${fit} ${await lp.locator(".doc-lightbox-caption").innerText()}`);
   check("lightbox: EXIF shown", (await lp.locator(".doc-lightbox-caption .doc-exif").innerText()).includes("ISO 200"));
   check("lightbox: focus inside", await lp.evaluate(() => document.querySelector(".doc-lightbox")?.contains(document.activeElement)));
   const sb = await stage.boundingBox();
@@ -457,6 +459,120 @@ try {
   await shot(mp, "doc-ko-mobile");
   check("csp: no violations (mobile)", (await cspOf(mp)).length === 0, (await cspOf(mp)).join(" | "));
 
+  // ---- the site's media player ------------------------------------------------------------------------
+  const clipBytes = readFileSync(new URL("./clip.mp4", import.meta.url));
+  const audioBytes = readFileSync(new URL("./clip.m4a", import.meta.url));
+  const stillBytes = png(320, 180, 120);
+  const [uclip, uaudio, ustill] = await Promise.all([upload("clip.mp4", clipBytes), upload("tone.m4a", audioBytes), upload("still.png", stillBytes)]);
+  const playerDoc = { v: 1, refs: [], rows: [
+    { id: "a", blocks: [p("vp1", { t: "영상 플레이어" })] },
+    { id: "b", blocks: [{ id: "pv", type: "video", source: { file: fileRef(uclip, clipBytes, "video/mp4") }, poster: { file: fileRef(ustill, stillBytes, "image/png") }, caption: [{ t: "시험 영상" }] }] },
+    { id: "c", blocks: [{ id: "pa", type: "file", file: fileRef(uaudio, audioBytes, "audio/mp4") }] },
+  ] };
+  const rp = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `플레이어 ${stamp}`, format: "doc", body: playerDoc, visibility: "unlisted" }) });
+  check("api: player post created", rp.status === 201, rp.text);
+  created.push(rp.body?.id);
+  const vctx = await context();
+  const vp = vctx.page;
+  await vp.goto(`${WEB}/e/${rp.body.id}`);
+  const player = vp.locator("#b-pv .vp");
+  await player.waitFor();
+  const vid = vp.locator("#b-pv .vp video");
+  const prop = (name) => vid.evaluate((el, n) => el[n], name);
+  // While playing the bar hides when the pointer rests: move first (as a person would), then click.
+  const press = async (sel) => { await vp.locator(sel).hover(); await sleep(150); await vp.locator(sel).click(); };
+  check("player: no native controls", (await vid.getAttribute("controls")) === null && await vp.locator("#b-pv video[controls]").count() === 0);
+  check("player: poster from the poster image", (await vid.getAttribute("poster")) === `/api/files/${ustill.id}`);
+  check("player: big play button while not started", await vp.locator("#b-pv .vp-big-play").isVisible());
+  await vp.locator("#b-pv .vp-big-play").click();
+  const advanced = await vp.waitForFunction(() => document.querySelector("#b-pv video")?.currentTime > 0.4, null, { timeout: 15000 }).then(() => true, () => false);
+  check("player: plays and time moves", advanced && !(await prop("paused")));
+  check("player: big play button gone while playing", await vp.locator("#b-pv .vp-big-play").count() === 0);
+  check("player: time shown", /^0:0\d \/ 0:06$/.test((await vp.locator("#b-pv .vp-time").innerText()).trim()), await vp.locator("#b-pv .vp-time").innerText());
+  // Seek by clicking the bar at three quarters.
+  const seekBox = await vp.locator("#b-pv .vp-seek").boundingBox();
+  await vp.mouse.click(seekBox.x + seekBox.width * 0.75, seekBox.y + seekBox.height / 2);
+  await sleep(300);
+  const at = await prop("currentTime");
+  check("player: a click on the bar seeks", at > 4 && at < 5.5, String(at));
+  check("player: seek bar is a slider with spoken time", (await vp.locator("#b-pv .vp-seek").getAttribute("role")) === "slider"
+    && /초/.test(await vp.locator("#b-pv .vp-seek").getAttribute("aria-valuetext")), await vp.locator("#b-pv .vp-seek").getAttribute("aria-valuetext"));
+  // Mute, then the volume slider.
+  await press("#b-pv .vp-mute");
+  check("player: mute", await prop("muted") === true && (await vp.locator("#b-pv .vp-mute").getAttribute("aria-label")) === "음소거 해제",
+    `${await prop("muted")} ${await vp.locator("#b-pv .vp-mute").getAttribute("aria-label")} ${await player.getAttribute("class")}`);
+  await vp.locator("#b-pv .vp-mute").hover();
+  await sleep(300);
+  const volBox = await vp.locator("#b-pv .vp-volume-slider").boundingBox();
+  await vp.mouse.click(volBox.x + 0.4 + (volBox.width - 0.8) * 0.3, volBox.y + volBox.height / 2);
+  await sleep(200);
+  const vol = await prop("volume");
+  check("player: volume slider sets the volume and unmutes", vol > 0.1 && vol < 0.5 && await prop("muted") === false, String(vol));
+  // Speed menu (the site's, not a select).
+  await press("#b-pv .vp-speed");
+  check("player: speed menu has the six speeds", (await vp.locator("#b-pv .vp-menu [role=menuitemradio]").count()) === 6 && await vp.locator("#b-pv select").count() === 0);
+  await vp.locator("#b-pv .vp-menu [role=menuitemradio]", { hasText: "1.5×" }).click();
+  check("player: speed 1.5", await prop("playbackRate") === 1.5 && (await vp.locator("#b-pv .vp-speed-value").innerText()) === "1.5×"
+    && await vp.locator("#b-pv .vp-menu").count() === 0, `${await prop("playbackRate")} ${await vp.locator("#b-pv .vp-speed-value").innerText()} ${await vp.locator("#b-pv .vp-menu").count()}`);
+  // Keys, with focus in the player.
+  await player.focus();
+  const wasPaused = await prop("paused");
+  await vp.keyboard.press("Space");
+  await sleep(250);
+  check("player: Space toggles", (await prop("paused")) !== wasPaused);
+  if (!(await prop("paused"))) { await vp.keyboard.press("k"); await sleep(200); }
+  await vp.keyboard.press("Home");
+  await sleep(150);
+  await vp.keyboard.press("ArrowRight");
+  await sleep(250);
+  const t1 = await prop("currentTime");
+  await vp.keyboard.press("ArrowLeft");
+  await sleep(250);
+  const t2 = await prop("currentTime");
+  check("player: → +5 s, ← −5 s", Math.abs(t1 - 5) < 0.3 && t2 < 0.3, `${t1} ${t2}`);
+  const mutedBefore = await prop("muted");
+  await vp.keyboard.press("m");
+  await sleep(150);
+  check("player: M mutes", (await prop("muted")) !== mutedBefore);
+  await vp.keyboard.press("5");
+  await sleep(250);
+  check("player: 5 goes to half way", Math.abs((await prop("currentTime")) - 3) < 0.3);
+  check("player: status announced", (await vp.locator("#b-pv .vp-live").innerText()).length > 0);
+  // Controls hide while playing when the pointer rests, and come back when it moves.
+  await vp.keyboard.press("Home");
+  await vid.evaluate((el) => { el.playbackRate = 0.5; el.loop = true; });
+  await vp.locator("#b-pv .vp-play").click();
+  const stageBox = await vp.locator("#b-pv .vp-stage").boundingBox();
+  await vp.mouse.move(stageBox.x + stageBox.width / 2, stageBox.y + 30);
+  await vp.locator("#b-pv .vp-stage").evaluate((el) => el.closest(".vp").blur());
+  await vp.evaluate(() => document.activeElement?.blur());
+  await sleep(3200);
+  check("player: controls hide after the pointer rests", await vp.locator("#b-pv .vp.controls-hidden").count() === 1);
+  await vp.mouse.move(stageBox.x + stageBox.width / 2 + 40, stageBox.y + 50);
+  await sleep(150);
+  check("player: …and come back when it moves", await vp.locator("#b-pv .vp.controls-hidden").count() === 0);
+  await shot(vp, "video-player-ko", false);
+  if (SHOTS) await player.screenshot({ path: `${SHOTS}/video-player.png` });
+  // Full screen: the whole player is asked for it.
+  await vp.evaluate(() => {
+    window.__fs = null;
+    const original = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function () { window.__fs = this.className; return original ? original.call(this).catch(() => {}) : Promise.resolve(); };
+  });
+  await vp.locator("#b-pv .vp-fullscreen").click();
+  await sleep(300);
+  check("player: full screen asked for on the player", /\bvp\b/.test((await vp.evaluate(() => window.__fs)) ?? ""), await vp.evaluate(() => window.__fs));
+  await vp.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+  // Audio files in the file card: the same control bar, no picture.
+  await vp.locator("#b-pa .doc-file-toggle").click();
+  await vp.waitForSelector("#b-pa .vp.vp-audio");
+  check("audio: the player's bar without a picture or native controls",
+    await vp.locator("#b-pa .vp-audio audio:not([controls])").count() === 1 && await vp.locator("#b-pa .vp-audio video").count() === 0
+    && await vp.locator("#b-pa .vp-audio .vp-fullscreen").count() === 0);
+  await vp.locator("#b-pa .vp-play").click();
+  check("audio: plays", await vp.waitForFunction(() => document.querySelector("#b-pa audio")?.currentTime > 0.3, null, { timeout: 10000 }).then(() => true, () => false));
+  check("csp: no violations (player)", (await cspOf(vp)).length === 0, (await cspOf(vp)).join(" | "));
+
   // ---- search, list, feeds ---------------------------------------------------------------------------
   const found = await call(`/api/search?q=${encodeURIComponent("사진 옆 둘째")}`);
   check("search: finds text inside the document", found.body?.items?.some((h) => h.id === id), found.text.slice(0, 200));
@@ -476,7 +592,7 @@ try {
       { id: "c", blocks: [{ id: "tv", type: "video", source: { file: fileRef(uv, mp4, "video/mp4") }, poster: { file: fileRef(up, posterBytes, "image/png") } }] }] };
   const plainDoc = { v: 1, refs: [], rows: [{ id: "a", blocks: [p("np", { t: "그림 없는 글" })] }] };
   const make = async (title, body) => {
-    const r = await call("/api/entries", { method: "POST", body: JSON.stringify({ title, format: "doc", body, visibility: "public", tags: ["doc-e2e"] }) });
+    const r = await call("/api/entries", { method: "POST", body: JSON.stringify({ title, format: "doc", body, visibility: "public", tags: [TAG] }) });
     if (r.body?.id) created.push(r.body.id);
     return r;
   };
@@ -486,7 +602,7 @@ try {
   check("api: thumbnail posts created", rc.status === 201 && rv.status === 201 && rn.status === 201, rc.text + rv.text + rn.text);
   const badThumb = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: "x", format: "doc", body: { ...plainDoc, thumbnail: "np" } }) });
   check("api: a thumbnail must be an image or a video with a poster", badThumb.status === 400 && JSON.stringify(badThumb.body?.errors?.body) === '["doc.thumbnail|thumbnail"]', badThumb.text);
-  const list = await call("/api/entries?tag=doc-e2e");
+  const list = await call(`/api/entries?tag=${TAG}`);
   const item = (eid) => list.body?.items?.find((s) => s.id === eid);
   const first = item(id)?.thumbnail;
   check("list: excerpt is text", item(id)?.excerpt.startsWith("문서 렌더링"), JSON.stringify(item(id)));
@@ -504,7 +620,7 @@ try {
   check("og: the thumbnail as og:image, large", new RegExp(`property="og:image" content="https?://[^"]+/api/entries/${rc.body.id}/thumbnail\\?v=\\d+&amp;size=large"`).test(og)
     && og.includes('name="twitter:card" content="summary_large_image"'), (og.match(/og:image[^>]*>/) ?? [""])[0]);
   const cards = await context();
-  await cards.page.goto(`${WEB}/?tag=doc-e2e`);
+  await cards.page.goto(`${WEB}/?tag=${TAG}`);
   await cards.page.waitForSelector(".entry-card.has-thumb .entry-thumb img");
   const cardOf = (eid) => cards.page.locator(".entry-card", { has: cards.page.locator(`a[href="/e/${eid}"]`) }).first();
   const thumbBox = await cardOf(rc.body.id).locator(".entry-thumb").boundingBox();
@@ -518,20 +634,21 @@ try {
     && !(await cardOf(rn.body.id).getAttribute("class")).includes("has-thumb"));
   await shot(cards.page, "list-thumbnails-ko");
   check("csp: no violations (list)", (await cspOf(cards.page)).length === 0, (await cspOf(cards.page)).join(" | "));
-  const rss = await (await fetch(`${WEB}/rss.xml?tag=doc-e2e`)).text();
+  const rss = await (await fetch(`${WEB}/rss.xml?tag=${TAG}`)).text();
   check("rss: rendered HTML, absolute image URL, embed as a link", rss.includes("<h2>문서 렌더링</h2>") && rss.includes(`/api/files/${u1.id}"`)
     && /src="https?:\/\/[^"]+\/api\/files\//.test(rss) && rss.includes(`https://www.youtube.com/watch?v=${YT}`) && !rss.includes("<iframe") && !rss.includes("<script"), rss.slice(0, 400));
   check("rss: math as MathML", rss.includes("<math"));
   check("rss: media:thumbnail", rss.includes(`<media:thumbnail url="`) && rss.includes(`/api/entries/${id}/thumbnail?v=`));
-  const atom = await (await fetch(`${WEB}/atom.xml?tag=doc-e2e`)).text();
+  const atom = await (await fetch(`${WEB}/atom.xml?tag=${TAG}`)).text();
   check("atom: rendered HTML", atom.includes("사진 옆 둘째 문단") && atom.includes("&lt;table") || atom.includes("<table"), atom.slice(0, 300));
 
   // ---- protected document ----------------------------------------------------------------------------
   const secret = `비밀-${stamp}`;
   const fileBytes = Buffer.from(`protected file ${stamp}\n`.repeat(50));
   const pngBytes = png(400, 300, 30);
-  const [encFile, encImg] = await Promise.all([encryptFileBytes(fileBytes), encryptFileBytes(pngBytes)]);
-  const [uf, ui] = await Promise.all([upload("encrypted.bin", encFile.blob, true), upload("encrypted.bin", encImg.blob, true)]);
+  const [encFile, encImg, encClip] = await Promise.all([encryptFileBytes(fileBytes), encryptFileBytes(pngBytes), encryptFileBytes(clipBytes)]);
+  const [uf, ui, uc] = await Promise.all([upload("encrypted.bin", encFile.blob, true), upload("encrypted.bin", encImg.blob, true), upload("encrypted.bin", encClip.blob, true)]);
+  const pclip = { id: uc.id, name: "clip.mp4", type: "video/mp4", size: clipBytes.length, sha256: sha256(clipBytes), key: encClip.key, iv: encClip.iv };
   const pfile = { id: uf.id, name: "notes.txt", type: "text/plain", size: fileBytes.length, sha256: sha256(fileBytes), key: encFile.key, iv: encFile.iv };
   const pimg = { id: ui.id, name: "p.png", type: "image/png", size: pngBytes.length, sha256: sha256(pngBytes), key: encImg.key, iv: encImg.iv };
   const pdoc = {
@@ -541,10 +658,11 @@ try {
       { id: "b", blocks: [{ id: "pimg", type: "image", file: pimg, alt: "보호된 이미지" }, { id: "pcode", type: "code", language: "python", code: "x = 1  # hidden" }] },
       { id: "c", blocks: [{ id: "pfile", type: "file", file: pfile }] },
       { id: "d", blocks: [{ id: "pfile2", type: "file", file: { ...pfile, name: "tampered.txt", sha256: "0".repeat(64) } }] },
+      { id: "e", blocks: [{ id: "pvid", type: "video", source: { file: pclip }, poster: { file: pimg } }] },
     ],
   };
   const protection = await sealPost(secret, { v: 1, body: JSON.stringify(pdoc), references: [], files: [], format: "doc" });
-  const pres = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `보호 문서 ${stamp}`, visibility: "protected", format: "doc", protection, fileIds: [uf.id, ui.id] }) });
+  const pres = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `보호 문서 ${stamp}`, visibility: "protected", format: "doc", protection, fileIds: [uf.id, ui.id, uc.id] }) });
   check("api: protected doc post created", pres.status === 201, pres.text);
   const pid = pres.body?.id;
   created.push(pid);
@@ -563,6 +681,12 @@ try {
   await pp.waitForFunction(() => document.querySelector("#b-pimg img")?.src.startsWith("blob:") && document.querySelector("#b-pimg img").complete);
   check("protected: image decrypted to a blob", (await pp.locator("#b-pimg img").evaluate((el) => el.naturalWidth)) === 400);
   check("protected: no plain download link", await pp.locator("#b-pfile a.doc-file-button").count() === 0);
+  await pp.waitForFunction(() => document.querySelector("#b-pvid video")?.src.startsWith("blob:")
+    && document.querySelector("#b-pvid video")?.getAttribute("poster")?.startsWith("blob:"), null, { timeout: 20000 }).catch(() => {});
+  check("protected video: decrypted blob, decrypted poster, the site's player", (await pp.locator("#b-pvid video").getAttribute("poster"))?.startsWith("blob:")
+    && (await pp.locator("#b-pvid video").getAttribute("controls")) === null);
+  await pp.locator("#b-pvid .vp-big-play").click();
+  check("protected video: plays", await pp.waitForFunction(() => document.querySelector("#b-pvid video")?.currentTime > 0.4, null, { timeout: 15000 }).then(() => true, () => false));
   const [download] = await Promise.all([pp.waitForEvent("download", { timeout: 20000 }), pp.locator("#b-pfile button.doc-file-button").click()]);
   const saved = readFileSync(await download.path());
   check("protected: download decrypted and verified", download.suggestedFilename() === "notes.txt" && sha256(saved) === pfile.sha256);

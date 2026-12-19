@@ -1,4 +1,5 @@
-import { docShape, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
+import { linkImageUrl } from "./media-urls";
+import { docShape, inlineText, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
 import { languageName, tokens } from "./highlight";
 import { MathView } from "./Math";
 import { Caption } from "./Caption";
@@ -111,7 +112,7 @@ function Video({ block, model }: { block: VideoBlock; model: DocModel }) {
   const src = block.source;
   return (
     <figure className="doc-figure doc-video" id={`b-${block.id}`}>
-      {"file" in src ? <DocVideo file={src.file} /> : (
+      {"file" in src ? <DocVideo file={src.file} poster={block.poster} title={block.caption ? inlineText(block.caption) : undefined} /> : (
         <>
           {/* Blocked by the CSP unless the admin allowed the player's origin; the link below always works. */}
           <div className="doc-video-frame">
@@ -179,7 +180,7 @@ function Code({ block, model }: { block: CodeBlock; model: DocModel }) {
 }
 
 export const hostOf = (url: string) => { try { return new URL(url).host; } catch { return url; } };
-export const linkImageUrl = (id: string) => `/api/link-previews/${encodeURIComponent(id)}/image`;
+export { linkImageUrl };
 
 function LinkCard({ block }: { block: LinkBlock }) {
   const host = hostOf(block.url);
