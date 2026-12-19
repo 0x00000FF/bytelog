@@ -7,6 +7,7 @@ import { Icon, faCircleExclamation, faFloppyDisk, faPlus, faTrash } from "@/comp
 import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import type { Category } from "@/lib/types";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 interface Row { slug: string; name: string; newSlug: string; position: number; postCount: number }
 
@@ -14,6 +15,7 @@ const toRow = (c: Category): Row => ({ slug: c.slug, name: c.name, newSlug: c.sl
 
 export function CategoryManager() {
   const { m, fmt, num, errorText } = useI18n();
+  const confirm = useConfirm();
   const t = m.admin.categories;
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -65,7 +67,7 @@ export function CategoryManager() {
                   <Icon icon={faFloppyDisk} />
                 </button>
                 <button type="button" className="icon-button" disabled={busy} aria-label={fmt(m.admin.deleteOf, { name: r.name })}
-                  onClick={() => confirm(fmt(t.confirmDelete, { name: r.name }))
+                  onClick={async () => (await confirm({ message: fmt(t.confirmDelete, { name: r.name }), confirmLabel: m.common.delete, danger: true }))
                     && run(() => api(`/api/categories/${encodeURIComponent(r.slug)}`, { method: "DELETE" }))}>
                   <Icon icon={faTrash} />
                 </button>

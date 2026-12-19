@@ -1,5 +1,6 @@
 /** Words every part of the UI shares. */
 export const common = {
+  ok: "확인",
   save: "저장",
   cancel: "취소",
   delete: "삭제",

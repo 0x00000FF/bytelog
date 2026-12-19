@@ -17,6 +17,7 @@ import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./P
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { Icon, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
+import { useConfirm } from "./ConfirmDialog";
 
 const NO_OPTIONS: CommentOptions = { members: true, guests: false, providers: [] };
 
@@ -159,6 +160,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
   entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean;
 }) {
   const { m, dateTime, errorText } = useI18n();
+  const confirm = useConfirm();
   const router = useRouter();
   const [replying, setReplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +171,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
   }
 
   const remove = async () => {
-    if (!confirm(isRoot ? m.entry.confirmDeletePost : m.entry.confirmDeleteReply)) return;
+    if (!(await confirm({ message: isRoot ? m.entry.confirmDeletePost : m.entry.confirmDeleteReply, confirmLabel: m.common.delete, danger: true }))) return;
     try {
       await api(`/api/entries/${entry.id}`, { method: "DELETE" });
       if (isPage) router.push(isRoot ? "/" : entryHref(entry.parentId!));

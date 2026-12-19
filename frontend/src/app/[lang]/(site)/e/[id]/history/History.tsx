@@ -10,10 +10,12 @@ import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import { diffLines } from "@/lib/line-diff";
 import type { Revision, RevisionSummary } from "@/lib/types";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 export function History({ entryId, title, revisions }: { entryId: string; title: string; revisions: RevisionSummary[] }) {
   const router = useRouter();
   const { m, fmt, dateTime, errorText } = useI18n();
+  const confirm = useConfirm();
   const [selected, setSelected] = useState(revisions[0]?.revision ?? 1);
   const [pair, setPair] = useState<{ rev: Revision; prev: Revision | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,8 @@ export function History({ entryId, title, revisions }: { entryId: string; title:
   }, [entryId, selected, revisions, m]);
 
   const restore = async () => {
-    if (!pair || !confirm(fmt(m.pages.history.restoreConfirm, { n: pair.rev.revision }))) return;
+    if (!pair) return;
+    if (!(await confirm({ message: fmt(m.pages.history.restoreConfirm, { n: pair.rev.revision }), confirmLabel: m.pages.history.restore }))) return;
     setBusy(true);
     try {
       await api(`/api/entries/${entryId}/revisions/${pair.rev.revision}/restore`, { method: "POST" });

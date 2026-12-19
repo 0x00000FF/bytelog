@@ -7,6 +7,7 @@ import { Icon, faCheck, faCircleExclamation, faCopy, faFloppyDisk, faKey, faSpin
 import { useI18n } from "@/i18n/client";
 import type { Messages } from "@/i18n/messages";
 import { api } from "@/lib/api-client";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 interface Provider { key: string; name: string; configured: boolean; enabled: boolean; clientId: string | null }
 
@@ -97,6 +98,7 @@ function CredentialEditor({ provider, onClose, onSaved }: {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const { m, fmt, errorText } = useI18n();
+  const confirm = useConfirm();
   const t = m.admin.settings;
   const callback = `${window.location.origin}/api/auth/signin-${provider.key}`;
 
@@ -135,7 +137,7 @@ function CredentialEditor({ provider, onClose, onSaved }: {
         <button type="submit" disabled={busy}><Icon icon={busy ? faSpinner : faFloppyDisk} spin={busy} /> {m.common.save}</button>
         {provider.configured && (
           <button type="button" className="secondary" disabled={busy}
-            onClick={() => confirm(fmt(t.confirmDeleteKey, { name: providerName(m, provider) }))
+            onClick={async () => (await confirm({ message: fmt(t.confirmDeleteKey, { name: providerName(m, provider) }), confirmLabel: m.common.delete, danger: true }))
               && run(() => api<CommentSettings>(`/api/admin/settings/oauth/${provider.key}`, { method: "DELETE" }))}>
             <Icon icon={faTrash} /> {m.common.delete}
           </button>

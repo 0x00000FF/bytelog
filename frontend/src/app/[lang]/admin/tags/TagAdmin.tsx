@@ -7,12 +7,14 @@ import { normalizeTag } from "@/components/TagInput";
 import { Icon, faCircleExclamation, faFloppyDisk, faTrash } from "@/components/icons";
 import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
+import { useConfirm } from "@/components/ConfirmDialog";
 
 export interface AdminTag { name: string; uses: number }
 
 /** Rename (renaming onto an existing tag merges them) or delete tags. */
 export function TagAdmin() {
   const { m, fmt, plur, num, errorText } = useI18n();
+  const confirm = useConfirm();
   const t = m.admin.tags;
   const [tags, setTags] = useState<AdminTag[] | null>(null);
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -60,7 +62,7 @@ export function TagAdmin() {
                       <Icon icon={faFloppyDisk} />
                     </button>
                     <button type="button" className="icon-button" aria-label={fmt(m.admin.deleteOf, { name: tag.name })}
-                      onClick={() => confirm(fmt(t.confirmDelete, { name: tag.name }))
+                      onClick={async () => (await confirm({ message: fmt(t.confirmDelete, { name: tag.name }), confirmLabel: m.common.delete, danger: true }))
                         && run(() => api(`/api/admin/tags/${encodeURIComponent(tag.name)}`, { method: "DELETE" }))}>
                       <Icon icon={faTrash} />
                     </button>

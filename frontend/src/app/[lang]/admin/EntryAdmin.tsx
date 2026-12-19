@@ -10,6 +10,8 @@ import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import { entryHref } from "@/lib/format";
 import type { Author, Page, Visibility } from "@/lib/types";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { Select } from "@/components/Select";
 
 interface AdminEntry {
   id: string; rootId: string | null; isReply: boolean; visibility: Visibility; title: string | null; snippet: string | null;
@@ -20,6 +22,7 @@ interface AdminEntry {
 /** Posts or comments: filter, search, select and delete in bulk. */
 export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
   const { m, plur, dateTime, num, errorText } = useI18n();
+  const confirm = useConfirm();
   const t = m.admin.entries;
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
@@ -49,7 +52,8 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
   }, [load, m]);
 
   const remove = async () => {
-    if (selected.size === 0 || !confirm(plur(t.confirmDelete, selected.size))) return;
+    if (selected.size === 0) return;
+    if (!(await confirm({ message: plur(t.confirmDelete, selected.size), confirmLabel: m.common.delete, danger: true }))) return;
     try {
       await api("/api/admin/entries/delete", { method: "POST", json: { ids: [...selected] } });
       await load();
@@ -65,13 +69,16 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
     <>
       <form className="admin-toolbar" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
         <input type="search" placeholder={m.common.search} aria-label={m.common.search} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select value={visibility} aria-label={t.visibility} onChange={(e) => { setPage(1); setVisibility(e.target.value); }}>
-          <option value="">{t.allVisibilities}</option>
-          <option value="public">{m.common.visibility.public}</option>
-          <option value="unlisted">{m.common.visibility.unlisted}</option>
-          <option value="protected">{m.common.visibility.protected}</option>
-          <option value="private">{m.common.visibility.private}</option>
-        </select>
+        <Select
+          className="visibility-filter"
+          label={t.visibility}
+          value={visibility}
+          onChange={(v) => { setPage(1); setVisibility(v); }}
+          options={[
+            { value: "", label: t.allVisibilities },
+            ...(["public", "unlisted", "protected", "private"] as const).map((v) => ({ value: v, label: m.common.visibility[v] })),
+          ]}
+        />
         <span className="spacer" />
         {data && <span className="muted">{plur(m.admin.count, data.total)}</span>}
         <button type="button" className="secondary" disabled={selected.size === 0} onClick={remove}>

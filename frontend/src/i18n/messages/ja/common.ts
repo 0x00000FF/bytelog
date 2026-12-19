@@ -1,6 +1,7 @@
 import type { Messages } from "../ko";
 
 export const common: Messages["common"] = {
+  ok: "OK",
   save: "保存",
   cancel: "キャンセル",
   delete: "削除",

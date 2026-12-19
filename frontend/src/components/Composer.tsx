@@ -17,7 +17,8 @@ import { ReferenceEditor, toInput, toRow, type ReferenceRow } from "./ReferenceE
 import { useCryptoErrorText } from "./Protected";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
-import { Icon, faCircleExclamation, faFloppyDisk, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
+import { Icon, faFolder, faCircleExclamation, faFloppyDisk, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
+import { Select } from "./Select";
 
 export interface ComposerInitial {
   visibility: Visibility;
@@ -346,10 +347,14 @@ export function Composer({
       )}
 
       {isRoot && categories && categories.length > 0 && (
-        <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label={m.common.category}>
-          <option value="">{m.composer.noCategory}</option>
-          {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-        </select>
+        <Select
+          className="category-select"
+          label={m.common.category}
+          value={category}
+          onChange={setCategory}
+          prefix={<Icon icon={faFolder} className="muted" />}
+          options={[{ value: "", label: m.composer.noCategory }, ...categories.map((c) => ({ value: c.slug, label: c.name }))]}
+        />
       )}
 
       {(isRoot || !compact) && (

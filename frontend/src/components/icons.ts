@@ -8,6 +8,7 @@ export {
   faArrowUpRightFromSquare,
   faChartLine,
   faCheck,
+  faChevronDown,
   faChevronLeft,
   faChevronRight,
   faClockRotateLeft,

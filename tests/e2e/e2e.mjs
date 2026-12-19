@@ -20,8 +20,10 @@ const browser = await chromium.launch({ channel: process.env.BYTELOG_BROWSER ?? 
 const ctx = await browser.newContext({ locale: "ko-KR", viewport: { width: 1100, height: 900 } });
 const page = await ctx.newPage();
 const consoleErrors = [];
+const nativeDialogs = [];
 page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
 page.on("pageerror", (e) => consoleErrors.push(String(e)));
+page.on("dialog", (d) => { nativeDialogs.push(d.message()); void d.dismiss(); });
 
 // login
 await page.goto(`${WEB}/login`);
@@ -44,7 +46,9 @@ check("admin creates a category", true);
 // public post with markup-looking text and a reference
 await page.goto(`${WEB}/write`);
 await page.waitForSelector(".category-select");
-await page.selectOption(".category-select", { label: CATEGORY });
+await page.click(".category-select .select-trigger");
+await page.locator(".category-select [role=option]", { hasText: CATEGORY }).click();
+check("dropdown picks a category", (await page.locator(".category-select .select-value").innerText()) === CATEGORY);
 await page.fill(".title-input", "평문 테스트 <b>굵게?</b>");
 await page.fill(".body-input", "<script>alert('xss')</script>\n\n  들여쓰기와\n줄바꿈이 그대로 보여야 합니다.");
 const tagField = page.locator(".tag-input input");
@@ -102,7 +106,7 @@ check("sidebar category leads to its posts", (await page.locator(".page-title >>
   && (await page.locator(".entry-list >> visible=true").innerText()).includes("평문 테스트"));
 await page.goto(`${publicUrl}/edit`);
 await page.waitForSelector(".category-select");
-check("edit keeps the selected category", (await page.locator(".category-select option:checked").innerText()) === CATEGORY);
+check("edit keeps the selected category", (await page.locator(".category-select .select-value").innerText()) === CATEGORY);
 check("edit keeps both citations", (await page.locator(".ref-card").count()) === 2
   && (await page.locator('.ref-card input[placeholder="DOI 또는 URL"]').inputValue()) === "10.5626/JOK.2024.51.3.245");
 
@@ -123,8 +127,10 @@ check("history shows the title change", (await page.locator(".field-changes").in
 await page.screenshot({ path: `${SHOTS}/6-history.png`, fullPage: true });
 await page.locator(".revision-list button").last().click();
 await page.waitForSelector('button:has-text("이 버전으로 되돌리기")');
-page.once("dialog", (d) => d.accept());
 await page.click('button:has-text("이 버전으로 되돌리기")');
+await page.waitForSelector(".confirm-dialog[open]");
+check("restore asks in the site's dialog", (await page.locator(".confirm-dialog p").innerText()).includes("되돌릴까요"));
+await page.click(".confirm-dialog button[type=submit]");
 await page.waitForURL(publicUrl);
 await page.waitForSelector(".entry-page .body-text");
 check("restore brings the old version back", (await page.locator(".entry-page .body-text").innerText()).includes("그대로 보여야 합니다")
@@ -444,9 +450,12 @@ if (!naverWasConfigured) {
     && await naver.locator("input[type=checkbox]").isEnabled());
   const state = await (await page.request.get(`${WEB}/api/admin/settings/comments`)).text();
   check("the secret never reaches the browser", !state.includes("e2e-naver-secret"));
-  page.once("dialog", (d) => d.accept());
   await naver.locator("button", { hasText: "키 변경" }).click();
   await naver.locator(".credential-editor button", { hasText: "삭제" }).click();
+  await page.keyboard.press("Escape");
+  check("Escape cancels the dialog", await page.locator(".confirm-dialog[open]").count() === 0 && await naver.locator("code.client-id").count() === 1);
+  await naver.locator(".credential-editor button", { hasText: "삭제" }).click();
+  await page.click(".confirm-dialog button.danger");
   await naver.locator("button", { hasText: "키 입력" }).waitFor();
   check("admin deletes SNS keys", await naver.locator("input[type=checkbox]").isDisabled());
 }
@@ -455,6 +464,7 @@ await page.click('header a.brand');
 await page.waitForSelector("aside.sidebar", { state: "visible", timeout: 5000 }).catch(() => {});
 check("site sidebar comes back after leaving admin", await page.locator("aside.sidebar").isVisible());
 
+check("no native alert/confirm dialogs", nativeDialogs.length === 0, nativeDialogs.join(" | "));
 check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));
 
 // clean up the category this run created (its posts become uncategorized)

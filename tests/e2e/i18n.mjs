@@ -101,7 +101,9 @@ check("en: admin page title", (await ep.title()).includes("Comment settings"));
 
 // ---- the language menu ---------------------------------------------------------------------
 await ep.goto(`${WEB}/`);
-await ep.selectOption(".language-menu select", "ja");
+await ep.click(".language-menu .select-trigger");
+await ep.keyboard.press("End");
+await ep.keyboard.press("Enter");
 await ep.waitForFunction(() => document.documentElement.lang === "ja", null, { timeout: 15000 });
 await ep.waitForSelector("header .nav .nav-me");
 check("menu: switches to Japanese and remembers it", (await ep.locator("header .nav").innerText()).includes("管理")
@@ -121,7 +123,8 @@ check("ja: admin settings has no Korean UI text", (await uiHangul(ep)).length ==
 await ep.goto(`${WEB}/en/search?q=test`);
 check("/en link: drops the prefix and keeps the query", new URL(ep.url()).pathname === "/search" && new URL(ep.url()).search === "?q=test");
 check("/en link: page in English", await ep.getAttribute("html", "lang") === "en");
-await ep.selectOption(".language-menu select", "ko");
+await ep.click(".language-menu .select-trigger");
+await ep.click('.language-menu [role=option][lang="ko"]');
 await ep.waitForFunction(() => document.documentElement.lang === "ko", null, { timeout: 15000 });
 await ep.waitForSelector("header .nav .nav-me");
 check("menu: back to Korean", (await ep.locator("header .nav").innerText()).includes("관리"));
