@@ -253,9 +253,25 @@ export async function encryptFile(file: File): Promise<{ blob: Blob; key: string
   return { blob: new Blob([ciphertext], { type: "application/octet-stream" }), key: toBase64(rawKey), iv: toBase64(iv) };
 }
 
+// The access proof of the protected thread open on this page (being derived, perhaps): its
+// attachments are handed out with it.
+let fileAccess: Promise<string> | null = null;
+
+/** Remembers the access proof the page's protected thread is opened with (lib/access), as soon as it is asked for. */
+export function rememberFileAccess(token: Promise<string> | null): void {
+  fileAccess = token;
+}
+
 /** Fetches and decrypts an attachment of a protected entry. */
 export async function decryptFile(ref: EncryptedFileRef, keepType = false): Promise<Blob> {
-  const res = await fetch(`/api/files/${encodeURIComponent(ref.id)}`, { credentials: "same-origin" });
+  // The thread asks for its proof in an effect of the same render, which runs after the document's
+  // (children's effects come first): let it, then read it.
+  await Promise.resolve();
+  const proof = await fileAccess?.catch(() => null);
+  const res = await fetch(`/api/files/${encodeURIComponent(ref.id)}`, {
+    credentials: "same-origin",
+    headers: proof ? { "X-Bytelog-Access": proof } : undefined,
+  });
   if (!res.ok) throw new FileFetchError(res.status);
   const key = await crypto.subtle.importKey("raw", fromBase64(ref.key), "AES-GCM", false, ["decrypt"]);
   const plaintext = await crypto.subtle.decrypt(

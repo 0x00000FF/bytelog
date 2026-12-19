@@ -1,4 +1,4 @@
-import { accessToken } from "./protected-crypto";
+import { accessToken, rememberFileAccess } from "./protected-crypto";
 import type { ThreadKey } from "./types";
 
 /**
@@ -7,7 +7,22 @@ import type { ThreadKey } from "./types";
  */
 export const ACCESS_HEADER = "X-Bytelog-Access";
 
-/** Headers carrying the proof for the thread `key` opens; none without a key. */
+// Deriving the proof takes the post's whole key stretching (PBKDF2): once per key is enough.
+const derived = new Map<string, Promise<string>>();
+
+/**
+ * Headers carrying the proof for the thread `key` opens; none without a key. The proof is also kept
+ * for the thread's encrypted attachments, which the server hands out on the same terms.
+ */
 export async function accessHeaders(key: ThreadKey | null): Promise<Record<string, string>> {
-  return key ? { [ACCESS_HEADER]: await accessToken(key.password, key.salt, key.iterations) } : {};
+  if (!key) return {};
+  const id = `${key.iterations}\u0000${key.salt}\u0000${key.password}`;
+  let token = derived.get(id);
+  if (!token) {
+    token = accessToken(key.password, key.salt, key.iterations);
+    derived.set(id, token);
+    token.catch(() => derived.delete(id));
+  }
+  rememberFileAccess(token);
+  return { [ACCESS_HEADER]: await token };
 }

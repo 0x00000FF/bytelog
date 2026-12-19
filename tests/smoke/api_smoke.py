@@ -1928,6 +1928,12 @@ check("doc: protected document stored as ciphertext", r.status_code == 201, r.te
 pd = admin.get(f"{API}/api/entries/{r.json()['id']}").json()["entry"]
 check("doc: protected document has format doc, no body, no thumbnail", pd["format"] == "doc" and pd["body"] == "" and pd["thumbnail"] is None)
 prot_doc = r.json()["id"]
+# A protected post's attachments (ciphertext) are handed out on the terms of its replies.
+enc_url = f"{API}/api/files/{enc_up['id']}"
+check("protected attachment: strangers get 404", anon.get(enc_url).status_code == 404 and alice.get(enc_url).status_code == 404)
+check("protected attachment: a wrong proof gets 404", anon.get(enc_url, headers={"X-Bytelog-Access": base64.b64encode(os.urandom(32)).decode()}).status_code == 404)
+check("protected attachment: with the post's proof", anon.get(enc_url, headers=PROOF).status_code == 200)
+check("protected attachment: the author and admins", admin.get(enc_url).status_code == 200)
 
 for x in (doc_id, doc_str, prot_doc):
     admin.delete(f"{API}/api/entries/{x}")

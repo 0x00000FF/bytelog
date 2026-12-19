@@ -112,12 +112,13 @@ public static class FileEndpoints
 
     /// <summary>
     /// Serves a file to its uploader, to anyone who can see an entry it is attached to, and to
-    /// everyone when it is a profile picture.
-    /// Files of protected entries are ciphertext, so they are served like any other.
+    /// everyone when it is a profile picture. In a protected thread "can see" takes what reading the
+    /// thread takes: being its author or an admin, or the post's access proof (X-Bytelog-Access). The
+    /// file is ciphertext either way, but it is handed out on the same terms as the replies.
     /// </summary>
-    private static async Task<Results<FileStreamHttpResult, NotFound>> Download(
+    private static async Task<Results<FileStreamHttpResult, NotFound, ProblemHttpResult>> Download(
         Guid id, HttpContext ctx, FileRepository files, EntryRepository entries, FileStorage storage, ClaimsPrincipal user,
-        Bytelog.Api.Users.ProfileRepository profiles)
+        Bytelog.Api.Users.ProfileRepository profiles, AccessProofLimiter limiter)
     {
         var row = await files.GetAsync(id);
         if (row is null) return TypedResults.NotFound();
@@ -125,10 +126,23 @@ public static class FileEndpoints
         var viewerId = user.Id();
         if (row.UploaderId != viewerId && !await profiles.IsAvatarAsync(id))
         {
-            var attached = await files.GetAttachedEntryIdsAsync(id);
-            var access = await entries.GetChainAccessAsync(attached, viewerId);
-            if (!attached.Any(e => !access.GetValueOrDefault(e, ChainAccess.Missing).PrivateBlocked))
-                return TypedResults.NotFound();
+            var attached = await files.GetAttachedPostsAsync(id);
+            var access = await entries.GetChainAccessAsync(attached.Select(a => a.EntryId).ToList(), viewerId);
+            var visible = attached.Where(a => !access.GetValueOrDefault(a.EntryId, ChainAccess.Missing).PrivateBlocked).ToList();
+            if (visible.Count == 0) return TypedResults.NotFound();
+            if (visible.All(a => a.Post.Protected))
+            {
+                var client = Http.ClientAddress.Key(ctx);
+                var proof = AccessProof.FromRequest(ctx.Request);
+                if (proof is not null && limiter.IsBlocked(client))
+                    return TypedResults.Problem("entry.access_throttled", statusCode: StatusCodes.Status429TooManyRequests);
+                var viewer = new Viewer(viewerId, user.IsAdmin());
+                if (!visible.Any(a => EntryService.RepliesOpen(a.Post, viewer, proof)))
+                {
+                    if (proof is { Rejected: true }) limiter.RecordMiss(client);
+                    return TypedResults.NotFound();
+                }
+            }
         }
 
         var stream = storage.OpenRead(id);
@@ -137,6 +151,7 @@ public static class FileEndpoints
         var headers = ctx.Response.Headers;
         headers[HeaderNames.ContentSecurityPolicy] = "default-src 'none'; img-src 'self'; sandbox";
         headers[HeaderNames.CacheControl] = "private, max-age=3600";
+        headers[HeaderNames.Vary] = AccessProof.Header;
         headers[HeaderNames.ETag] = "\"" + Convert.ToHexStringLower(row.Sha256) + "\"";
 
         var inline = ContentSniffer.IsInlineSafe(row.ContentType);
