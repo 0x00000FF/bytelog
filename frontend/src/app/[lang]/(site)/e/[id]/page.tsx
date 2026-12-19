@@ -11,6 +11,7 @@ import { getSite, ogBase, summary } from "@/lib/site";
 import { withPath } from "@/lib/categories";
 import type { Category, CommentOptions, Entry, Thread } from "@/lib/types";
 import { DocView } from "@/components/doc/DocView";
+import { requestEmbedPolicy } from "@/lib/doc/embeds-server";
 import { parseDoc } from "@/lib/doc/parse";
 import { blocksOf, docText, type Doc } from "@/lib/doc/schema";
 import { fileUrl } from "@/lib/doc/files";
@@ -104,14 +105,14 @@ async function EntryPage({ params }: { params: PageProps<"/[lang]/e/[id]">["para
  */
 async function docViewsOf(e: Entry): Promise<Record<string, React.ReactNode> | undefined> {
   if (e.deleted || e.protection || e.parentId !== null || e.format !== "doc") return undefined;
-  const { m, locale } = await getI18n();
+  const [{ m, locale }, embeds] = await Promise.all([getI18n(), requestEmbedPolicy()]);
   const views: Record<string, React.ReactNode> = {};
   const original = parseDoc(e.body);
-  if (original) views[""] = <DocView doc={original} t={m.doc} locale={locale} lang={e.lang ?? undefined} />;
+  if (original) views[""] = <DocView doc={original} t={m.doc} locale={locale} lang={e.lang ?? undefined} embeds={embeds} />;
   for (const t of e.translations ?? []) {
     if (t.status !== "done") continue;
     const doc = parseDoc(t.body);
-    if (doc) views[t.lang] = <DocView doc={doc} t={m.doc} locale={locale} lang={t.lang} />;
+    if (doc) views[t.lang] = <DocView doc={doc} t={m.doc} locale={locale} lang={t.lang} embeds={embeds} />;
   }
   return views;
 }

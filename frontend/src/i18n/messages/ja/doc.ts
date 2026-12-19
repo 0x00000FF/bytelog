@@ -2,6 +2,8 @@ import { plural } from "@/i18n/format";
 import type { Messages } from "../ko";
 
 export const doc: Messages["doc"] = {
+  watchOnYoutube: "YouTubeで見る",
+  watchOnVimeo: "Vimeoで見る",
   figure: "図",
   table: "表",
   code: "コード",

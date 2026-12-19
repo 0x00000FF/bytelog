@@ -427,6 +427,7 @@ export function formatValue(v: Value, cell: Pick<TableCell, "format">, locale: s
   };
   if (f?.kind === "percent") return new Intl.NumberFormat(locale, { ...opts, style: "percent" }).format(v);
   if (f?.kind === "currency" && f.currency)
-    return new Intl.NumberFormat(locale, { ...opts, style: "currency", currency: f.currency }).format(v);
+    // "narrowSymbol": ¥51,700 rather than JP¥51,700 on a Korean page.
+    return new Intl.NumberFormat(locale, { ...opts, style: "currency", currency: f.currency, currencyDisplay: "narrowSymbol" }).format(v);
   return new Intl.NumberFormat(locale, opts).format(v);
 }

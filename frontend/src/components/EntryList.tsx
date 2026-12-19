@@ -55,7 +55,10 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
               <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
               <PhotoBadge thumb={e.thumbnail} />
             </h2>
-            {e.excerpt && <p className="excerpt plain" lang={e.translated ? locale : e.lang ?? undefined}>{e.excerpt}</p>}
+            {e.excerpt && (
+              // One flowing line of text: paragraph breaks would leave "…" alone on the clamped last line.
+              <p className="excerpt" lang={e.translated ? locale : e.lang ?? undefined}>{e.excerpt.replace(/\s*\n+\s*/g, " ")}</p>
+            )}
             <div className="meta">
               {e.category && (
                 <Link href={categoryHref(e.category.slug)} className="category-link">

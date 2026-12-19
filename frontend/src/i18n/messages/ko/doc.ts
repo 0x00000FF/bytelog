@@ -2,6 +2,8 @@ import { plural } from "@/i18n/format";
 
 /** Post documents on the page: captions, references, code, images and the lightbox. */
 export const doc = {
+  watchOnYoutube: "YouTube에서 보기",
+  watchOnVimeo: "Vimeo에서 보기",
   figure: "그림",
   table: "표",
   code: "코드",

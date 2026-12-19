@@ -1,4 +1,5 @@
 import { linkImageUrl } from "./media-urls";
+import { NO_EMBEDS, type EmbedPolicy } from "@/lib/doc/embeds";
 import { docShape, inlineText, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
 import { languageName, tokens } from "./highlight";
 import { MathView } from "./Math";
@@ -11,7 +12,7 @@ import { DocTable } from "./DocTable";
 import { DocVideo } from "./DocVideo";
 import { Exif } from "./exif";
 import { Inlines, linkRel } from "./Inlines";
-import { Icon, faGitAlt, faGithub, faGitlab } from "../icons";
+import { Icon, faGitAlt, faGithub, faGitlab, faPlay } from "../icons";
 import { buildModel, type DocMessages, type DocModel } from "./model";
 import "@/styles/doc.css";
 
@@ -21,8 +22,8 @@ import "@/styles/doc.css";
  * Interactive pieces (lightbox, copy buttons, files, citations' scrolling) are client components
  * inside it.
  */
-export function DocView({ doc, t, locale, lang }: { doc: Doc; t: DocMessages; locale: string; lang?: string }) {
-  const model = buildModel(doc, t, locale);
+export function DocView({ doc, t, locale, lang, embeds = NO_EMBEDS }: { doc: Doc; t: DocMessages; locale: string; lang?: string; embeds?: EmbedPolicy }) {
+  const model = { ...buildModel(doc, t, locale), embeds };
   const shape = docShape(doc);
   return (
     <DocInteractive images={model.images} model={{ t, locale, captions: model.captions, refs: model.refs }}>
@@ -107,22 +108,37 @@ export const embedUrl = (provider: "youtube" | "vimeo", id: string) =>
 export const watchUrl = (provider: "youtube" | "vimeo", id: string) =>
   provider === "youtube" ? `https://www.youtube.com/watch?v=${encodeURIComponent(id)}` : `https://vimeo.com/${encodeURIComponent(id)}`;
 
-function Video({ block, model }: { block: VideoBlock; model: DocModel }) {
+function Video({ block, model }: { block: VideoBlock; model: DocModel & { embeds?: EmbedPolicy } }) {
   const caption = model.captions.get(block.id);
   const src = block.source;
   return (
     <figure className="doc-figure doc-video" id={`b-${block.id}`}>
       {"file" in src ? <DocVideo file={src.file} poster={block.poster} title={block.caption ? inlineText(block.caption) : undefined} /> : (
         <>
-          {/* Blocked by the CSP unless the admin allowed the player's origin; the link below always works. */}
-          <div className="doc-video-frame">
-            <iframe src={embedUrl(src.embed.provider, src.embed.id)} title={src.embed.provider === "youtube" ? "YouTube" : "Vimeo"}
-              loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
-              referrerPolicy="strict-origin-when-cross-origin" />
-          </div>
-          <a className="doc-video-link" href={watchUrl(src.embed.provider, src.embed.id)} rel="noopener noreferrer">
-            {watchUrl(src.embed.provider, src.embed.id)}
-          </a>
+          {model.embeds?.[src.embed.provider] ? (
+            <>
+              <div className="doc-video-frame">
+                <iframe src={embedUrl(src.embed.provider, src.embed.id)} title={src.embed.provider === "youtube" ? "YouTube" : "Vimeo"}
+                  loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+                  referrerPolicy="strict-origin-when-cross-origin" />
+              </div>
+              <a className="doc-video-link" href={watchUrl(src.embed.provider, src.embed.id)} rel="noopener noreferrer">
+                {watchUrl(src.embed.provider, src.embed.id)}
+              </a>
+            </>
+          ) : (
+            // The CSP doesn't let this page frame the player: a card that opens the video instead.
+            <a className="doc-video-frame doc-video-card" href={watchUrl(src.embed.provider, src.embed.id)} rel="noopener noreferrer"
+              aria-label={(src.embed.provider === "youtube" ? model.t.watchOnYoutube : model.t.watchOnVimeo)}>
+              {block.poster?.preview && (
+                // eslint-disable-next-line @next/next/no-img-element -- this site's own thumbnail endpoint
+                <img src={`/api/link-previews/${encodeURIComponent(block.poster.preview.id)}/image`} alt="" loading="lazy"
+                  width={block.poster.preview.width} height={block.poster.preview.height} />
+              )}
+              <span className="doc-video-card-play" aria-hidden="true"><Icon icon={faPlay} /></span>
+              <span className="doc-video-card-label">{src.embed.provider === "youtube" ? model.t.watchOnYoutube : model.t.watchOnVimeo}</span>
+            </a>
+          )}
         </>
       )}
       {caption && block.caption && <Caption kind="video" n={caption.n} runs={block.caption} model={model} />}
