@@ -113,7 +113,7 @@ access  = HMAC-SHA256(key, "bytelog:access:v1")  ← 서버에는 SHA-256(access
 - 비밀번호 해시: **Argon2id**. PHC 문자열(`$argon2id$v=19$m=19456,t=2,p=1$…`)로 저장하고,
   파라미터가 바뀌면 로그인 성공 시 다시 해싱한다. libargon2(argon2-cffi)와의 호환을
   테스트로 확인한다.
-- 첫 가입자가 관리자다. 사이트 이름·소개·공개 주소, 가입 허용, 글쓰기 권한(관리자만/모든 회원),
+- 관리자는 설치 마법사가 만든다(아래 "설치"). 사이트 이름·소개·공개 주소, 가입 허용, 글쓰기 권한(관리자만/모든 회원),
   이메일 인증 필수 여부, 기록 보존 기간은 `/admin/site`에서 정한다(처음 값은 설정 파일의
   `Auth`, `Blog`, `Visits` 섹션).
 - **댓글 작성자**: 관리자가 `/admin/settings`에서 회원, 비회원, SNS 계정(네이버, 카카오,
@@ -293,7 +293,7 @@ dotnet run --project backend/Bytelog.Api --launch-profile http  # http://localho
 cd frontend && npm install && npm run dev                        # http://localhost:3000
 ```
 
-<http://localhost:3000/register>에서 첫 계정(관리자)을 만든다.
+<http://localhost:3000>을 열면 설치 마법사(`/setup`)로 간다. 설치 토큰은 API 콘솔에 찍힌다(아래 "설치").
 
 설정은 `backend/Bytelog.Api/appsettings.json`에 있다. 운영 값은 환경변수로 넣는다
 (`ConnectionStrings__Bytelog`, `ConnectionStrings__Redis`,
@@ -307,6 +307,47 @@ rewrite로 고정된다. `SITE_URL`(예: `https://blog.example.com`)도 빌드 �
 낸다. 평문 글에 이미지가 첨부되어 있으면 첫 이미지로 큰 카드(`summary_large_image`)를 쓴다.
 보호된 글은 제목과 "비밀번호로 보호된 글"만 내보낸다. 링크공개 글도 미리보기는 나오지만
 `noindex`다.
+
+## 설치
+
+설치되지 않은 서버(DB가 없거나, DB에 관리자가 없음)는 사이트 대신 **설치 마법사만** 띄운다. 어느
+주소로 와도 `/setup`으로 가고, `/api/setup/*` 말고는 API가 모두 404다.
+
+1. **새로 설치 / 마이그레이션 설치**를 고르고 **설치 토큰**을 넣는다. API가 시작할 때 콘솔(로그)에
+   한 번 찍는 토큰(120비트, `XXXX-XXXX-…`)이다. 서버에 먼저 닿은 낯선 사람이 설치해 버리지 못하게
+   한다. 대소문자와 `-`는 무시하고, O·I·L은 0·1로 읽는다. 설치가 끝나면 무효가 된다. 자동 설치에서는
+   `Setup:Token`(16자 이상)으로 정할 수 있다.
+2. **라이선스**: 저장소 루트의 `LICENSE`(MIT) 전문. API 어셈블리에 넣어 두고 `GET /api/setup/license`로 준다.
+3. **데이터베이스**: 호스트, 포트, DB 이름, 사용자, 비밀번호, SSL 모드. "연결 확인"이 접속하고, 비었는지
+   (테이블이 없거나 중단된 설치가 남긴 사용자 없는 스키마), 테이블을 만들 수 있는지 본다.
+   설정(`ConnectionStrings:Bytelog`, 환경변수)에 DB가 있으면 묻지 않고 그 DB를 보여 준다.
+4. **새로 설치**: 사이트 이름과 관리자(사용자 이름, 이메일, 비밀번호 두 번, 표시 이름). 비밀 키를 새로
+   만들고(`Secrets:Key`를 설정했으면 그대로), 마이그레이션을 적용하고, 관리자(이메일은 확인된 것으로)와
+   사이트 이름을 한 트랜잭션으로 넣는다. **마이그레이션 설치**: 백업 파일과 그 비밀번호로 복원한다(위
+   "백업"의 "복원"). 브라우저가 파일 머리에서 암호화 여부를 읽어 라벨을 정한다.
+5. **완료**: 같은 프로세스에서 사이트가 마법사 자리를 넘겨받는다(재시작 없음). 새로 설치는 바로 관리자로
+   로그인되고, 마이그레이션은 복원된 관리자로 로그인한다.
+
+- **DB 설정 저장**: 마법사가 받은 연결 문자열은 `storage/config/database.json`(권한 600,
+  `Setup:DatabaseConfigPath`)에 쓴다. 설정 파일이나 환경변수의 연결 문자열이 있으면 그쪽이 이긴다.
+- **설치 판단**: DB에 연결되고 관리자 계정이 있으면 설치된 것이다. 프로세스가 시작할 때 판단해 사이트를
+  띄우거나 마법사만 띄운다. DB를 설정했는데 닿지 않으면 마법사를 열지 않고 예전처럼 사이트가 시작하다
+  실패한다.
+- **설치 후에는 마법사가 없다**: 설치된 서버에는 설치용 API가 아예 매핑되지 않아 `/api/setup/*`는 없는
+  주소와 같은 404다. 마법사가 떠 있는 동안에도 모든 요청이 그때마다 DB와 설정 파일을 다시 확인한다(캐시
+  없음). 다른 서버가 같은 DB에 설치를 끝내면 다음 요청부터 404가 되고, 그 서버도 몇 초 안에 사이트로
+  넘어간다. Next의 `proxy.ts`도 요청마다 `GET /api/setup/status`를 물어, 설치 전에는 모든 페이지를
+  `/setup`으로, 설치 후에는 `/setup` 아래를 없는 주소와 똑같은 404로 보낸다. 설치·복원은 서버 안에서
+  하나씩만 하고, 잠금 안에서 다시 확인한다.
+
+설치 마법사를 손으로 써 보려면 개발 서버와 따로 노는 설치 테스트 서버를 띄운다.
+
+```sh
+scripts/install-test.sh start     # API :5100, 웹 :3100, DB bytelog_install, 저장소 ~/bytelog-install-test
+scripts/install-test.sh token     # 로그에 찍힌 설치 토큰
+scripts/reset-install-test.sh     # DB·저장소·Redis db 2를 비우고 설치 전 상태로 다시 시작
+scripts/install-test.sh sync      # 코드를 바꾼 뒤: API 다시 빌드, 프론트엔드 다시 복사, 재시작
+```
 
 ## 자동 번역
 
@@ -358,6 +399,9 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
 node --experimental-transform-types --no-warnings tests/crypto/legacy-key.ts
                                               # deriveKey 시절 암호문이 그대로 열리는지, access 토큰
 node tests/e2e/protected.mjs                  # 보호된 글의 댓글: 잠김, 열기, 댓글 쓰기, 다른 브라우저
+node tests/e2e/setup.mjs                      # 설치 마법사(새로 설치, 설치 후 404, 다른 곳에서 설치, 마이그레이션),
+                                              # 저장 공간·백업 화면. 자기 API를 :5094에 띄우고, 그 API를 보는
+                                              # Next(BYTELOG_WEB, 기본 :3094)가 필요하다 — 파일 머리 주석 참고
 ```
 
 ## 폰트와 아이콘

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, isLocale, pickLocale } from "@/i18n/config";
 import { authGate } from "@/lib/auth-gate";
+import { isSetupPath, setupState } from "@/lib/setup-gate";
 import { loadCsp, newNonce, withNonce } from "@/lib/csp";
 
 /**
@@ -27,13 +28,24 @@ export async function proxy(request: NextRequest) {
     return res;
   }
 
+  // Before installation every page leads to the setup wizard; after it, the wizard's addresses are
+  // missing pages like any other. Asked again on every request.
+  const dev = process.env.NODE_ENV === "development";
+  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? request.nextUrl.protocol.replace(/:$/, "");
+  const [setup, csp] = await Promise.all([setupState(), loadCsp(dev, proto === "https")]);
+  const wizard = isSetupPath(pathname);
+  if (wizard && setup === "unknown") return new NextResponse(null, { status: 503, headers: { "Retry-After": "5" } });
+  if (!wizard && setup === "setup") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/setup";
+    url.search = "";
+    return NextResponse.redirect(url);
+  }
+
   // Sign-in and admin pages are refused before anything renders (redirects need no CSP).
   const gated = await authGate(request, pathname);
   if (gated) return gated;
 
-  const dev = process.env.NODE_ENV === "development";
-  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? request.nextUrl.protocol.replace(/:$/, "");
-  const csp = await loadCsp(dev, proto === "https");
   const nonce = newNonce();
 
   const requestHeaders = new Headers(request.headers);
@@ -44,6 +56,8 @@ export async function proxy(request: NextRequest) {
   const locale = pickLocale(request.cookies.get(LOCALE_COOKIE)?.value, request.headers.get("accept-language"));
   const url = request.nextUrl.clone();
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
+  // Installed: served by the catch-all, exactly as an address no route claims.
+  if (wizard && setup !== "setup") url.pathname = `/${locale}/_missing${pathname}`;
   const res = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
   res.headers.set("Vary", "Cookie, Accept-Language");
   for (const h of csp.headers) res.headers.set(h.name, withNonce(h.value, nonce));

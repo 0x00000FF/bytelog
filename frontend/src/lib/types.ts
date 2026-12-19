@@ -259,7 +259,6 @@ export interface Me {
 }
 
 export interface AuthState {
-  setupRequired: boolean;
   registrationOpen: boolean;
   user: Me | null;
 }

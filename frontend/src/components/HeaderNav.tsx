@@ -6,16 +6,16 @@ import "@/styles/profile-menu.css";
 import { Icon, faRightToBracket, faUserPlus } from "./icons";
 
 export async function HeaderNav() {
-  const [{ user, setupRequired, registrationOpen }, { m }] = await Promise.all([getAuthState(), getI18n()]);
+  const [{ user, registrationOpen }, { m }] = await Promise.all([getAuthState(), getI18n()]);
   return (
     <nav className="nav">
       {user ? (
         <ProfileMenu name={user.name ?? user.username} username={user.username} avatarUrl={user.avatarUrl ?? null} isAdmin={user.isAdmin} />
       ) : (
         <>
-          {(setupRequired || registrationOpen) && (
+          {registrationOpen && (
             <Link href="/register" className="nav-link">
-              <Icon icon={faUserPlus} /> <span className="nav-label">{setupRequired ? m.nav.start : m.nav.register}</span>
+              <Icon icon={faUserPlus} /> <span className="nav-label">{m.nav.register}</span>
             </Link>
           )}
           <Link href="/login" className="nav-link">

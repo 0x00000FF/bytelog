@@ -31,6 +31,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data/Migrations/*.sql" />
+    <EmbeddedResource Include="../../LICENSE" LogicalName="Bytelog.Api.LICENSE" />
     <EmbeddedResource Include="Settings/DefaultIcon/*" LogicalName="Bytelog.Api.Settings.DefaultIcon.%(Filename)%(Extension)" />
   </ItemGroup>
 

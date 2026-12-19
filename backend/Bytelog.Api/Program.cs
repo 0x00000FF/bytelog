@@ -14,6 +14,9 @@ using Microsoft.AspNetCore.Http.Features;
 using Npgsql;
 using StackExchange.Redis;
 
+// Not installed yet: only the setup wizard runs, until it has installed the site (Setup/SetupHost.cs).
+if (!await Bytelog.Api.Setup.SetupHost.RunUntilInstalledAsync(args)) return;
+
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
@@ -28,7 +31,8 @@ builder.Services.Configure<ImageOptions>(config.GetSection(ImageOptions.Section)
 // ---- data ----------------------------------------------------------------------------------
 DefaultTypeMap.MatchNamesWithUnderscores = true;
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
-    config.GetConnectionString("Bytelog") ?? throw new InvalidOperationException("ConnectionStrings:Bytelog is not set.")));
+    new Bytelog.Api.Setup.InstallProbe(config, builder.Environment).ConnectionString() // configuration, else the wizard's file
+        ?? throw new InvalidOperationException("ConnectionStrings:Bytelog is not set.")));
 builder.Services.AddSingleton<DatabaseMigrator>();
 builder.Services.AddSingleton<UserRepository>();
 builder.Services.AddSingleton<EntryRepository>();

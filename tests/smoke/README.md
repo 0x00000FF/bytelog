@@ -6,9 +6,24 @@ The throttle part takes ~30 s.
 
 ```sh
 docker compose down -v && docker compose up -d --wait   # fresh database
-dotnet run --project backend/Bytelog.Api --launch-profile http &
+Setup__Token=smoke-setup-token-0000 dotnet run --project backend/Bytelog.Api --launch-profile http &
 python3 -m venv .venv && .venv/bin/pip install requests
-.venv/bin/python tests/smoke/api_smoke.py
+BYTELOG_SETUP_TOKEN=smoke-setup-token-0000 .venv/bin/python tests/smoke/api_smoke.py
+```
+
+The API starts not installed; the smoke test installs it through the setup API first, with the token
+the API printed (or the one given as `Setup__Token`). When the API has no database configured, give
+the one to install into as `BYTELOG_SETUP_DB` (JSON: `host`, `port`, `database`, `username`,
+`password`, `sslMode`).
+
+`backup_smoke.py` checks backups and the migration install. It starts its own two APIs from a build
+(`BYTELOG_API_DLL`, default `backend/Bytelog.Api/bin/Debug/net9.0/Bytelog.Api.dll`) on isolated
+databases (`bytelog_smoke_backup` on :5090, restored into `bytelog_smoke_restore` on :5091; both are
+dropped and created again) and storage folders under a temporary directory:
+
+```sh
+dotnet build backend/Bytelog.Api
+.venv/bin/python tests/smoke/backup_smoke.py
 ```
 
 Local stand-ins (on 127.0.0.1) replace outside sites; their sections only check refusals unless

@@ -15,7 +15,7 @@ export async function generateMetadata() {
 
 async function Register() {
   // Read fresh, not from the cached site settings: the form must follow the setting as soon as it changes.
-  const [{ registrationOpen, setupRequired }, { m }, site] = await Promise.all([getAuthState(), getI18n(), apiGet<SiteInfo>("/api/site")]);
+  const [{ registrationOpen }, { m }, site] = await Promise.all([getAuthState(), getI18n(), apiGet<SiteInfo>("/api/site")]);
   if (!registrationOpen) {
     return (
       <div className="auth-panel">
@@ -32,7 +32,7 @@ async function Register() {
     <AuthForm
       mode="register"
       requireEmail={!!site?.requireEmailVerification}
-      footer={setupRequired ? null : <>{m.auth.haveAccount}<Link href="/login">{m.nav.login}</Link></>}
+      footer={<>{m.auth.haveAccount}<Link href="/login">{m.nav.login}</Link></>}
     />
   );
 }

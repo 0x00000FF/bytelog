@@ -1,26 +1,39 @@
-"""Backups over the API, checked with an independent reading of the file format.
+"""Backups and the migration install over the API, checked with an independent reading of the format.
 
-    BYTELOG_API=http://localhost:5090 .venv/bin/python tests/smoke/backup_smoke.py
+    dotnet build backend/Bytelog.Api
+    .venv/bin/python tests/smoke/backup_smoke.py
 
-Needs an API on its own database (bytelog_smoke_backup), never the development one. The admin is
-`owner` / `correct horse battery` (created when the database has no account yet).
+Starts two APIs of its own, never the development one: the site to back up on :5090 (database
+bytelog_smoke_backup) and an empty one on :5091 (bytelog_smoke_restore) that a backup is installed
+into through the setup wizard's API. Both databases are dropped and made again; storage goes to a
+temporary folder. The build is BYTELOG_API_DLL (default backend/Bytelog.Api/bin/Debug/net9.0).
 
-Each backup is downloaded and read here with nothing but the standard library: the header, the
-keys (PBKDF2-SHA384 100,000 times, then HKDF-SHA384 with the two labels), the trailer's
-HMAC-SHA384, and for a backup in the clear every record against the manifest's SHA-256.
+Each backup is downloaded and read here with nothing but the standard library: the header, the keys
+(PBKDF2-SHA384 100,000 times, then HKDF-SHA384 with the two labels), the trailer's HMAC-SHA384, and
+for a backup in the clear every record against the manifest's SHA-256.
 """
+import atexit
+import base64
 import hashlib
 import hmac
 import json
 import os
+import secrets
+import shutil
 import struct
+import subprocess
 import sys
+import tempfile
+import time
 
 import requests
 
-API = os.environ.get("BYTELOG_API", "http://localhost:5090")
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+DLL = os.environ.get("BYTELOG_API_DLL", os.path.join(REPO, "backend/Bytelog.Api/bin/Debug/net9.0/Bytelog.Api.dll"))
+SOURCE, TARGET = ("bytelog_smoke_backup", 5090), ("bytelog_smoke_restore", 5091)
 H = {"X-Bytelog-Request": "1"}
 ADMIN, ADMIN_PW = "owner", "correct horse battery"
+DB_INPUT = lambda name: {"host": "localhost", "port": 5432, "database": name, "username": "bytelog", "password": "bytelog", "sslMode": "disable"}
 fails = 0
 
 
@@ -31,10 +44,75 @@ def check(name, cond, extra=""):
         fails += 1
 
 
-def session(user, pw, register=False):
+def psql(sql, db="postgres"):
+    out = subprocess.run(["docker", "compose", "-f", os.path.join(REPO, "compose.yaml"), "exec", "-T", "postgres",
+                          "psql", "-U", "bytelog", "-d", db, "-qAt", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                         capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+WORK = tempfile.mkdtemp(prefix="bytelog-backup-smoke-")
+PROCS = []
+
+
+def start_api(port, token):
+    """An API with no database configured (the wizard is given one), its own storage, Redis db 3."""
+    root = os.path.join(WORK, str(port))
+    os.makedirs(root, exist_ok=True)
+    shutil.copy(os.path.join(REPO, "backend/Bytelog.Api/appsettings.json"), root)
+    env = {**os.environ, "ASPNETCORE_ENVIRONMENT": "Development", "ASPNETCORE_URLS": f"http://localhost:{port}",
+           "ConnectionStrings__Bytelog": "", "ConnectionStrings__Redis": "localhost:6379,defaultDatabase=3", "Setup__Token": token}
+    log = open(os.path.join(WORK, f"api-{port}.log"), "w")
+    p = subprocess.Popen(["dotnet", DLL, "--contentRoot", root], cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT)
+    PROCS.append(p)
+    for _ in range(80):
+        try:
+            if requests.get(f"http://localhost:{port}/healthz", timeout=1).ok:
+                return root
+        except requests.ConnectionError:
+            pass
+        time.sleep(0.25)
+    raise SystemExit(f"API on :{port} did not start; see {log.name}")
+
+
+def wait_for_site(api):
+    for _ in range(80):
+        try:
+            if requests.get(f"{api}/api/auth/state", timeout=1).status_code == 200:
+                return True
+        except requests.ConnectionError:
+            pass
+        time.sleep(0.25)
+    return False
+
+
+@atexit.register
+def _stop():
+    for p in PROCS:
+        p.terminate()
+    for p in PROCS:
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    shutil.rmtree(WORK, ignore_errors=True)
+
+
+for name, port in (SOURCE, TARGET):
+    if subprocess.run(["lsof", f"-tiTCP:{port}", "-sTCP:LISTEN"], capture_output=True).stdout.strip():
+        raise SystemExit(f"port {port} is in use")
+    psql(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
+    psql(f"CREATE DATABASE {name} OWNER bytelog")
+
+API = f"http://localhost:{SOURCE[1]}"
+TOKEN = secrets.token_hex(12)
+SOURCE_ROOT = start_api(SOURCE[1], TOKEN)
+
+
+def session(user, pw, register=False, api=None):
     s = requests.Session()
     s.headers.update(H)
-    r = s.post(f"{API}/api/auth/{'register' if register else 'login'}", json={"username": user, "password": pw})
+    r = s.post(f"{api or API}/api/auth/{'register' if register else 'login'}", json={"username": user, "password": pw})
     return s, r
 
 
@@ -65,7 +143,7 @@ def read_backup(data, password):
     if trailer[48:56] != b"BYTELOGE" or struct.unpack(">q", trailer[56:])[0] != len(body):
         raise ValueError("trailer")
     kdf = header["kdf"]
-    _, mac_key = keys(password, __import__("base64").b64decode(kdf["salt"]), kdf["iterations"])
+    _, mac_key = keys(password, base64.b64decode(kdf["salt"]), kdf["iterations"])
     tag = hmac.new(mac_key, body + struct.pack(">q", len(body)), hashlib.sha384).digest()
     if not hmac.compare_digest(tag, trailer[:48]):
         raise ValueError("hmac")
@@ -94,14 +172,19 @@ def records(payload):
 
 # ---- a site with something in it ------------------------------------------------------------------
 
-admin, r = session(ADMIN, ADMIN_PW)
-if r.status_code != 200:
-    admin, r = session(ADMIN, ADMIN_PW, register=True)
-assert r.ok and r.json().get("isAdmin"), (r.status_code, r.text)
 anon = requests.Session()
+r = anon.post(f"{API}/api/setup/install", headers={**H, "X-Bytelog-Setup-Token": TOKEN}, json={
+    "licenseAccepted": True, "siteName": "백업할 블로그", "database": DB_INPUT(SOURCE[0]),
+    "admin": {"username": ADMIN, "email": "owner@example.com", "password": ADMIN_PW, "displayName": "주인"}})
+check("the site to back up is installed through the wizard's API", r.status_code == 200, r.text)
+check("it comes up in the same process", wait_for_site(API))
+admin, r = session(ADMIN, ADMIN_PW)
+assert r.ok and r.json().get("isAdmin"), (r.status_code, r.text)
 member, r = session("member1", "member-password", register=True)
-if r.status_code != 200:
-    member, r = session("member1", "member-password")
+assert r.ok, r.text
+# A sealed setting: only the restored secret key can open it on the new server.
+r = admin.put(f"{API}/api/admin/settings/oauth/github", json={"clientId": "smoke-client-id", "clientSecret": "smoke-client-secret"})
+check("an OAuth key is sealed with the secret key", r.ok, r.text)
 
 upload = os.urandom(200_000)
 f = admin.post(f"{API}/api/files", files={"file": ("data.bin", upload, "application/octet-stream")}).json()
@@ -130,9 +213,11 @@ def backup(encrypt, password="backup-password-1", thumbnails=True):
     return t, d
 
 
+kept = {}
 for encrypt in (True, False):
     label = "encrypted" if encrypt else "in the clear"
     t, d = backup(encrypt)
+    kept[encrypt] = d.content
     check(f"{label}: downloads as an attachment named for the site", d.status_code == 200
           and d.headers["Content-Type"] == "application/octet-stream" and "attachment" in d.headers["Content-Disposition"]
           and t["fileName"].endswith(".bytelog-backup"), (d.status_code, d.headers))
@@ -192,6 +277,66 @@ check("someone else's ticket is not theirs", member.get(f"{BACKUPS}/{t['ticket']
 events = admin.get(f"{API}/api/admin/events?limit=10").json()
 check("each backup is recorded with who, from where, and what", len([e for e in events if e["action"] == "backup"]) >= 3
       and events[0]["user"] == ADMIN and events[0]["ip"] and events[0]["details"]["completed"] is True, events[:1])
+
+# ---- migration install: a backup into an empty server, through the setup wizard's API -------------
+T_API = f"http://localhost:{TARGET[1]}"
+T_TOKEN = secrets.token_hex(12)
+TARGET_ROOT = start_api(TARGET[1], T_TOKEN)
+RESTORE = f"{T_API}/api/setup/restore"
+TH = {**H, "X-Bytelog-Setup-Token": T_TOKEN}
+
+
+def restore(data, password, headers=TH):
+    fields = [("licenseAccepted", (None, "true")), ("database", (None, json.dumps(DB_INPUT(TARGET[0])))), ("password", (None, password)),
+              ("file", ("site.bytelog-backup", data, "application/octet-stream"))]
+    return requests.post(RESTORE, headers=headers, files=fields)
+
+
+def target_untouched():
+    tables = psql("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'", TARGET[0])
+    stored = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(TARGET_ROOT, "storage")) for f in fs]
+    return tables == "0" and not stored, (tables, stored)
+
+
+check("the target server is not installed", requests.get(f"{T_API}/api/setup/status").status_code == 200)
+r = restore(kept[True], "backup-password-1", headers={**H, "X-Bytelog-Setup-Token": "wrong"})
+check("restore needs the setup token", r.status_code == 403 and r.json()["detail"] == "setup.token_invalid", r.text)
+r = restore(kept[True], "another password")
+ok, why = target_untouched()
+check("a wrong backup password is refused, nothing touched", r.status_code == 400 and r.json()["detail"] == "backup.verification_failed" and ok, (r.text, why))
+for at in (20, len(kept[True]) // 2, len(kept[True]) - 10):
+    bad = bytearray(kept[True])
+    bad[at] ^= 0x01
+    r = restore(bytes(bad), "backup-password-1")
+    ok, why = target_untouched()
+    check(f"a changed byte (at {at}) is refused the same way, database still empty", r.status_code == 400
+          and r.json()["detail"] == "backup.verification_failed" and ok, (r.text, why))
+r = restore(kept[True][:-100], "backup-password-1")
+check("a cut-off backup is refused the same way", r.status_code == 400 and r.json()["detail"] == "backup.verification_failed" and target_untouched()[0], r.text)
+
+r = restore(kept[True], "backup-password-1")
+check("the encrypted backup is installed", r.status_code == 200 and r.json()["siteName"] == "백업할 블로그" and r.json()["admins"] == [ADMIN], r.text)
+check("the restored site comes up in the same process", wait_for_site(T_API))
+check("installed: every setup address is 404, as any unknown address",
+      all(requests.post(f"{T_API}/api/setup/{x}", headers=TH).status_code == 404 for x in ("check", "database", "install", "restore"))
+      and requests.get(f"{T_API}/api/setup/status").status_code == 404 and requests.get(f"{T_API}/api/setup/license").status_code == 404)
+radmin, r = session(ADMIN, ADMIN_PW, api=T_API)
+check("the restored admin signs in", r.ok and r.json()["isAdmin"] is True, r.text)
+pid = post.json()["id"]
+e = radmin.get(f"{T_API}/api/entries/{pid}")
+check("the post came along", e.ok and e.json()["entry"]["title"] == "백업될 글", e.text[:200])
+got = radmin.get(f"{T_API}{f['url']}")
+check("the upload came along, byte for byte", got.ok and got.content == upload, got.status_code)
+cs = radmin.get(f"{T_API}/api/admin/settings/comments").json()
+gh = next(p for p in cs["providers"] if p["key"] == "github")
+check("the sealed OAuth key opens on the new server (secret key restored)", gh["configured"] and gh["clientId"] == "smoke-client-id", gh)
+ev = radmin.get(f"{T_API}/api/admin/events").json()
+# A backup records itself once its download ends, after its snapshot: the old site's record comes as of then.
+check("the restore is recorded after the old site's own record", ev[0]["action"] == "restore" and ev[0]["user"] is None
+      and ev[0]["details"]["siteName"] == "백업할 블로그" and ev[-1]["action"] == "install" and ev[-1]["user"] == ADMIN, ev[:2])
+check("new rows do not collide with restored ids", radmin.post(f"{T_API}/api/entries", json={"title": "새 글", "body": "x"}).status_code == 201)
+check("the source server's setup API is 404 too", requests.get(f"{API}/api/setup/status").status_code == 404
+      and requests.post(f"{API}/api/setup/install", headers={**H, "X-Bytelog-Setup-Token": TOKEN}, json={}).status_code == 404)
 
 print(f"\n{'ALL PASSED' if fails == 0 else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

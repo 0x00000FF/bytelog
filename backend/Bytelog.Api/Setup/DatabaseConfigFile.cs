@@ -1,35 +1,17 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Configuration.EnvironmentVariables;
 
 namespace Bytelog.Api.Setup;
 
 /// <summary>
 /// The database the setup wizard was given: <c>storage/config/database.json</c> (Setup:DatabaseConfigPath),
-/// owner-only, shaped like appsettings (<c>{"ConnectionStrings":{"Bytelog":"…"}}</c>) so it is just one
-/// more configuration source. A connection string set in appsettings or the environment wins over it.
+/// owner-only, shaped like appsettings (<c>{"ConnectionStrings":{"Bytelog":"…"}}</c>). Read fresh by
+/// <see cref="InstallProbe"/>; a connection string set in appsettings or the environment wins over it.
 /// </summary>
 public static class DatabaseConfigFile
 {
     public static string PathOf(IConfiguration config, IHostEnvironment env) =>
         Path.GetFullPath(Path.Combine(env.ContentRootPath, config["Setup:DatabaseConfigPath"] ?? "storage/config/database.json"));
-
-    /// <summary>Adds the file (when there is one) below the environment variables and the command line.</summary>
-    public static void AddTo(ConfigurationManager config, IHostEnvironment env)
-    {
-        var path = PathOf(config, env);
-        var source = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
-        {
-            Path = Path.GetFileName(path),
-            FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(EnsureDirectory(path)),
-            Optional = true,
-            ReloadOnChange = false,
-        };
-        var sources = ((IConfigurationBuilder)config).Sources;
-        var env0 = sources.Select((s, i) => (s, i)).FirstOrDefault(x => x.s is EnvironmentVariablesConfigurationSource);
-        if (env0.s is null) sources.Add(source);
-        else sources.Insert(env0.i, source);
-    }
 
     /// <summary>The stored connection string, read from disk every time (no caching); null without one.</summary>
     public static string? Read(string path)

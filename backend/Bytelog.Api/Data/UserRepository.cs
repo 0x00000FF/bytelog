@@ -36,35 +36,26 @@ public sealed class UserRepository(NpgsqlDataSource db)
             $"SELECT {Columns} FROM users WHERE id = @id", new { id });
     }
 
-    public async Task<bool> AnyAsync()
-    {
-        await using var conn = await db.OpenConnectionAsync();
-        return await conn.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM users)");
-    }
-
     /// <summary>
-    /// Creates a user. The very first user becomes the admin; after that, creation is refused
-    /// unless <paramref name="allowNonFirst"/> is set. Serialized with a transaction-scoped
-    /// advisory lock so two simultaneous sign-ups cannot both become admin.
+    /// Creates a member account (never an admin: the setup wizard makes the first one). Refused unless
+    /// <paramref name="allowRegistration"/>.
     /// </summary>
-    public async Task<CreateUserResult> CreateAsync(string username, string passwordHash, bool allowNonFirst)
+    public async Task<CreateUserResult> CreateAsync(string username, string passwordHash, bool allowRegistration)
     {
+        if (!allowRegistration) return new CreateUserResult(CreateUserStatus.RegistrationClosed, null);
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
         await conn.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtext('bytelog:users:create'))", transaction: tx);
-
-        var isFirst = !await conn.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM users)", transaction: tx);
-        if (!isFirst && !allowNonFirst) return new CreateUserResult(CreateUserStatus.RegistrationClosed, null);
 
         var taken = await conn.ExecuteScalarAsync<bool>(
             "SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower(@username))", new { username }, tx);
         if (taken) return new CreateUserResult(CreateUserStatus.UsernameTaken, null);
 
         var user = await conn.QuerySingleAsync<UserRow>($"""
-            INSERT INTO users (username, password_hash, is_admin)
-            VALUES (@username, @passwordHash, @isFirst)
+            INSERT INTO users (username, password_hash)
+            VALUES (@username, @passwordHash)
             RETURNING {Columns}
-            """, new { username, passwordHash, isFirst }, tx);
+            """, new { username, passwordHash }, tx);
         await tx.CommitAsync();
         return new CreateUserResult(CreateUserStatus.Created, user);
     }

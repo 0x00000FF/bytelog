@@ -24,7 +24,7 @@ export type SiteIconName = "icon-32.png" | "icon-192.png" | "icon-512.png" | "ap
 export const siteIconUrl = (name: SiteIconName, version: string | null | undefined) =>
   `/api/site/icon/${name}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
 
-/** Used until the API answers (e.g. a build with the API down). */
+/** Used until the API answers (a build with the API down, or a server not installed yet). */
 const FALLBACK: SiteInfo = { name: "bytelog", description: "", siteUrl: null, registrationOpen: false, postPolicy: "admins" };
 
 /** Cache tag of the site settings; the admin's save expires it. */
@@ -44,7 +44,8 @@ export async function getSite(): Promise<SiteInfo> {
     cacheLife("days");
     return site;
   } catch {
-    cacheLife("minutes");
+    // Briefly: right after the setup wizard installs the site, its name must show on the next page.
+    cacheLife("seconds");
     return FALLBACK;
   }
 }

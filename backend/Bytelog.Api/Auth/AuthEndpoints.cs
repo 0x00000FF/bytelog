@@ -14,7 +14,7 @@ namespace Bytelog.Api.Auth;
 public sealed class AuthOptions
 {
     public const string Section = "Auth";
-    /// <summary>Whether people other than the first user (the admin) may sign up, e.g. to reply.</summary>
+    /// <summary>Whether people may sign up (e.g. to reply); the admin is made by the setup wizard.</summary>
     public bool AllowRegistration { get; set; } = true;
 }
 
@@ -23,7 +23,7 @@ public sealed record Credentials(string? Username, string? Password, string? Ema
 /// <param name="Name">Display name, or the username.</param>
 /// <param name="MustVerifyEmail">The site requires a confirmed email address to post or comment, and this account has none yet.</param>
 public sealed record MeDto(string Username, bool IsAdmin, string? Name = null, string? AvatarUrl = null, bool MustVerifyEmail = false);
-public sealed record AuthStateDto(bool SetupRequired, bool RegistrationOpen, MeDto? User);
+public sealed record AuthStateDto(bool RegistrationOpen, MeDto? User);
 /// <summary>The password was right; the second step (<c>POST /api/auth/login/2fa</c>) is next.</summary>
 /// <param name="Passkey">The account has passkeys, so the second step may use one instead of a code.</param>
 public sealed record TwoFactorRequiredDto(bool Passkey, bool TwoFactorRequired = true);
@@ -54,14 +54,13 @@ public static partial class AuthEndpoints
         ClaimsPrincipal principal, UserRepository users, Users.ProfileRepository profiles, Settings.SiteSettingsService settings,
         Mail.EmailVerification verification)
     {
-        var any = await users.AnyAsync();
         var me = ToMe(principal);
         if (me is not null && principal.Id() is { } id && await profiles.GetAsync(id) is { } p)
         {
             var author = Entries.AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId, p.Kind, p.Provider, p.ExternalAvatarUrl);
             me = me with { Name = author.Name, AvatarUrl = author.AvatarUrl, MustVerifyEmail = !await verification.MayWriteAsync(id, me.IsAdmin) };
         }
-        return TypedResults.Ok(new AuthStateDto(!any, !any || (await settings.GetSiteAsync()).AllowRegistration, me));
+        return TypedResults.Ok(new AuthStateDto((await settings.GetSiteAsync()).AllowRegistration, me));
     }
 
     private static Ok<MeDto> Me(ClaimsPrincipal principal) => TypedResults.Ok(ToMe(principal)!);
@@ -79,7 +78,7 @@ public static partial class AuthEndpoints
             errors["username"] = ["auth.username_format|3|32"];
         if (password.Length is < MinPasswordLength or > MaxPasswordLength)
             errors["password"] = [$"auth.password_length|{MinPasswordLength}|{MaxPasswordLength}"];
-        if (email is null ? site.RequireEmailVerification && await users.AnyAsync() : !Mail.EmailVerification.IsValidAddress(email))
+        if (email is null ? site.RequireEmailVerification : !Mail.EmailVerification.IsValidAddress(email))
             errors["email"] = [email is null ? "email.required" : "email.invalid"];
         else if (email is not null && await verification.IsTakenAsync(email))
             errors["email"] = ["email.taken"];
@@ -331,6 +330,8 @@ public static partial class AuthEndpoints
 
     private static MeDto? ToMe(ClaimsPrincipal p) =>
         p.Identity?.IsAuthenticated == true ? new MeDto(p.Identity.Name ?? "", p.IsAdmin()) : null;
+
+    internal static bool IsValidUsername(string username) => UsernamePattern().IsMatch(username);
 
     [GeneratedRegex("^[A-Za-z0-9_]{3,32}$")]
     private static partial Regex UsernamePattern();

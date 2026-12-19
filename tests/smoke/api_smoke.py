@@ -15,12 +15,27 @@ def session(user, pw, register=True):
     return s, r.json()
 
 anon = requests.Session()
-check("state: setup required on empty db", anon.get(f"{API}/api/auth/state").json()["setupRequired"] is True)
+# An empty database: the API serves only the setup wizard. Install through it (the token is the one the
+# API printed, or Setup__Token it was started with); the database is the configured one, or BYTELOG_SETUP_DB.
+st = anon.get(f"{API}/api/setup/status")
+check("not installed: the setup wizard's API answers", st.status_code == 200, st.status_code)
+check("not installed: the site's API does not", anon.get(f"{API}/api/auth/state").status_code == 404)
+r = anon.post(f"{API}/api/setup/install", headers={**H, "X-Bytelog-Setup-Token": os.environ["BYTELOG_SETUP_TOKEN"]}, json={
+    "licenseAccepted": True, "siteName": "bytelog",
+    "database": None if st.json()["databaseConfigured"] else __import__("json").loads(os.environ["BYTELOG_SETUP_DB"]),
+    "admin": {"username": "owner", "email": "owner@example.com", "password": "correct horse battery"}})
+check("installed through the setup API", r.status_code == 200, r.text)
+for _ in range(60):
+    try:
+        if requests.get(f"{API}/api/auth/state").status_code == 200: break
+    except requests.ConnectionError: pass
+    time.sleep(0.5)
+check("after installing, the setup API is gone (404)", anon.get(f"{API}/api/setup/status").status_code == 404)
 
-admin, me = session("owner", "correct horse battery")
-check("first user is admin", me["isAdmin"] is True)
+admin, me = session("owner", "correct horse battery", register=False)
+check("the installed admin is admin", me["isAdmin"] is True)
 alice, me2 = session("alice", "alice-password-1")
-check("second user is not admin", me2["isAdmin"] is False)
+check("a member who signs up is not admin", me2["isAdmin"] is False)
 
 r = requests.post(f"{API}/api/entries", json={"title": "x", "body": "y"}, cookies=admin.cookies)
 check("CSRF: POST without X-Bytelog-Request -> 403", r.status_code == 403, r.status_code)

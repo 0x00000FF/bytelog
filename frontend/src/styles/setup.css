@@ -1,0 +1,78 @@
+/* ---- setup wizard: the sign-in card, a little wider, with its steps ------------------------------ */
+
+.auth-card.setup-card { width: min(34rem, 100%); }
+
+.setup-steps { list-style: none; margin: 0; padding: 0; display: flex; justify-content: space-between; gap: 0.25rem; counter-reset: none; }
+.setup-steps li { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; position: relative; color: var(--muted); font-size: 0.78rem; text-align: center; }
+.setup-steps li + li::before {
+  content: ""; position: absolute; top: 0.8rem; right: 50%; width: 100%; height: 2px; background: var(--line); z-index: 0;
+}
+.setup-steps li.done + li::before, .setup-steps li.done + li.current::before { background: var(--accent); }
+.setup-step-dot {
+  position: relative; z-index: 1; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+  display: grid; place-items: center; font-size: 0.75rem; font-weight: 600;
+  background: var(--surface); border: 2px solid var(--line); color: var(--muted);
+}
+.setup-steps li.current { color: var(--text); font-weight: 600; }
+.setup-steps li.current .setup-step-dot { border-color: var(--accent); color: var(--accent); }
+.setup-steps li.done .setup-step-dot { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+
+.setup-token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.06em; }
+
+.setup-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.setup-mode {
+  display: flex; flex-direction: column; align-items: center; gap: 0.45rem; padding: 0.9rem 0.6rem;
+  border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 0.9rem; text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+.setup-mode input { position: absolute; opacity: 0; pointer-events: none; }
+.setup-mode svg { font-size: 1.2rem; color: var(--muted); }
+.setup-mode.selected { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.setup-mode.selected svg { color: var(--accent); }
+.setup-mode:has(input:focus-visible) { border-color: var(--accent); }
+
+.setup-license { position: relative; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); max-height: 17rem; overflow: auto; }
+.setup-license pre { margin: 0; padding: 0.9rem 1rem; white-space: pre-wrap; font-size: 0.78rem; line-height: 1.55; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.setup-license-icon { position: sticky; top: 0.6rem; float: right; margin: 0.6rem 0.7rem 0 0; color: var(--muted); }
+.setup-license:focus-visible { border-color: var(--accent); }
+.setup-agree { font-size: 0.92rem; }
+
+.setup-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }
+.setup-row:has(.setup-port) { grid-template-columns: minmax(0, 1fr) 6.5rem; }
+.auth-input input.setup-port:not([type="radio"]):not([type="checkbox"]):not([type="file"]) { padding-left: 0.85rem; }
+.auth-input:not(:has(.auth-input-icon)) input:not([type="radio"]):not([type="checkbox"]):not([type="file"]) { padding-left: 0.85rem; }
+
+.setup-db-fixed { border: 1px solid var(--line); border-radius: 10px; padding: 0.8rem 1rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.setup-db-fixed dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0; font-size: 0.9rem; }
+.setup-db-fixed dt { color: var(--muted); }
+.setup-db-fixed dd { margin: 0; word-break: break-all; }
+
+.setup-check { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.setup-ok { color: var(--added); font-size: 0.88rem; display: inline-flex; align-items: center; gap: 0.35rem; }
+
+.setup-file { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.setup-file-name { font-size: 0.9rem; word-break: break-all; }
+.setup-upload { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.setup-bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.setup-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
+
+.setup-nav { display: flex; gap: 0.6rem; align-items: stretch; margin-top: 0.25rem; }
+.setup-nav .auth-submit { flex: 1; margin-top: 0; }
+.setup-nav > button.secondary { border-radius: 10px; }
+
+.setup-done { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; padding: 0.5rem 0; }
+.setup-done-mark { width: 3rem; height: 3rem; border-radius: 50%; display: grid; place-items: center; font-size: 1.2rem; color: var(--added); background: color-mix(in srgb, var(--added) 12%, transparent); }
+.setup-done strong { font-size: 1.1rem; }
+.setup-done-site { font-size: 0.95rem; }
+.setup-done-links { display: flex; gap: 0.6rem; margin-top: 0.5rem; flex-wrap: wrap; justify-content: center; }
+.setup-done-links a {
+  display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.55rem 1.1rem; border-radius: 10px;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--bg); text-decoration: none;
+}
+.setup-done-links a.secondary { background: transparent; color: var(--text); border-color: var(--line); }
+
+@media (max-width: 480px) {
+  .setup-row, .setup-row:has(.setup-port) { grid-template-columns: 1fr; }
+  .setup-step-label { display: none; }
+  .setup-steps li.current .setup-step-label { display: block; }
+}
