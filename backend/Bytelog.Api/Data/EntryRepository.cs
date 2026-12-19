@@ -233,7 +233,10 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                    u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
                    host(e.client_ip) AS client_ip, e.visibility,
                    c.slug AS category_slug, c.name AS category_name,
-                   coalesce(tr.title, e.title) AS title, left(coalesce(tr.body_text, tr.body, e.body_text, e.body), @excerptLength) AS body, e.format,
+                   coalesce(tr.title, e.title) AS title,
+                   -- A document comes whole (its excerpt is its prose, cut by the service); text, cut here.
+                   CASE WHEN e.format = 'doc' THEN coalesce(tr.body, e.body)
+                        ELSE left(coalesce(tr.body_text, tr.body, e.body_text, e.body), @excerptLength) END AS body, e.format,
                    e.lang, tr.entry_id IS NOT NULL AS translated, e.created_at, e.updated_at,
                    th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images,
                    (SELECT count(*) FROM entries c

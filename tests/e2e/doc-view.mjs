@@ -618,7 +618,8 @@ try {
   const list = await call(`/api/entries?tag=${TAG}`);
   const item = (eid) => list.body?.items?.find((s) => s.id === eid);
   const first = item(id)?.thumbnail;
-  check("list: excerpt is text", item(id)?.excerpt.startsWith("문서 렌더링"), JSON.stringify(item(id)));
+  check("list: the excerpt is the prose, from its first paragraph (not the heading)",
+    item(id)?.excerpt.startsWith("굵게 · 기울임") && !item(id)?.excerpt.includes("문서 렌더링"), JSON.stringify(item(id)));
   check("list: the first image by default", first && first.url.startsWith(`/api/entries/${id}/thumbnail?v=`) && first.alt === "격자 무늬" && !first.video
     && Math.max(first.width, first.height) === 800, JSON.stringify(first));
   const chosen = item(rc.body.id)?.thumbnail;

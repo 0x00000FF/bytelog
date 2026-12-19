@@ -32,7 +32,8 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName, lang);
         var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
         var items = rows.Select(r => new EntrySummaryDto(
-            r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "", r.Body, AuthorDto.Of(r),
+            r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "",
+            r.Format == "doc" ? Docs.DocText.Excerpt(r.Body, ExcerptLength) : r.Body, AuthorDto.Of(r),
             parts.Tags[r.Id].Select(t => t.Name).ToList(), ReplyCountFor(r, viewer ?? Viewer.Anonymous), r.CreatedAt, r.UpdatedAt,
             r.Lang, r.Translated, r.Format, Docs.EntryThumbnails.Dto(r))).ToList();
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);

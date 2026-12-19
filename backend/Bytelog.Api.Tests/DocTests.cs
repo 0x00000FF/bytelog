@@ -385,6 +385,27 @@ public class DocTextTests
         Assert.Equal("x", d.Text);
         Assert.Equal("", DocText.Of("not json"));
     }
+
+    [Fact]
+    public void Prose_is_the_paragraphs_lists_and_quotes_only()
+    {
+        Assert.True(DocRules.TryValidate(D.Full(), out var d, out _));
+        // No heading, table, caption, code, file, equation or link card: only what reads as the post.
+        Assert.Equal(string.Join("\n\n", "Hello link\nnext npm i", "Quoted", "one", "two", "Beside one", "Beside two"),
+            DocText.Prose(d.Root));
+    }
+
+    [Fact]
+    public void Excerpts_are_cut_from_the_prose_without_splitting_a_character()
+    {
+        var doc = D.Doc(D.Row("a", D.P("p", "가나다라마")));
+        Assert.Equal("가나다", DocText.Excerpt(doc, 3));
+        Assert.Equal("가나다라마", DocText.Excerpt(doc, 300));
+        var emoji = D.Doc(D.Row("a", D.P("p", "ab😀cd")));
+        Assert.Equal("ab", DocText.Excerpt(emoji, 3)); // never half of the emoji's surrogate pair
+        Assert.Equal("", DocText.Excerpt("not json", 300));
+        Assert.Equal("", DocText.Excerpt(null, 300));
+    }
 }
 
 public class DocTranslationTests

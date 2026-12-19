@@ -35,6 +35,47 @@ public static class DocText
         return string.Join("\n\n", parts);
     }
 
+    /// <summary>
+    /// The document's prose: the text of its paragraphs, lists and quotes, in reading order, one
+    /// paragraph each. Headings, tables, captions, code, equations, files and link cards are left out:
+    /// a post's excerpt in lists reads like the start of the post, not like its outline or its data.
+    /// </summary>
+    public static string Prose(JsonObject doc)
+    {
+        var parts = new List<string>();
+        foreach (var block in Blocks(doc))
+        {
+            if (block["type"]?.GetValue<string>() is not ("paragraph" or "list" or "quote")) continue;
+            foreach (var runs in Inlines(block))
+            {
+                var t = Trim(InlineText(runs));
+                if (t.Length > 0) parts.Add(t);
+            }
+        }
+        return string.Join("\n\n", parts);
+    }
+
+    /// <summary>
+    /// A list's excerpt of a stored document (its JSON): the start of its <see cref="Prose"/>, at most
+    /// <paramref name="max"/> characters, never cutting a surrogate pair. "" when it isn't a document.
+    /// </summary>
+    public static string Excerpt(string? json, int max)
+    {
+        if (string.IsNullOrEmpty(json)) return "";
+        string prose;
+        try
+        {
+            prose = JsonNode.Parse(json) is JsonObject o ? Prose(o) : "";
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return "";
+        }
+        if (prose.Length <= max) return prose;
+        var cut = char.IsHighSurrogate(prose[max - 1]) ? max - 1 : max;
+        return prose[..cut];
+    }
+
     /// <summary>Parses and returns the text, or "" when <paramref name="json"/> is not a document object.</summary>
     public static string Of(string json)
     {

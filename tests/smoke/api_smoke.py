@@ -2036,7 +2036,8 @@ check("doc search: never the JSON around it", doc_id not in [h["id"] for h in se
 snip = next((h for h in search("검색어고래")["items"] if h["id"] == doc_id), {}).get("snippet", "")
 check("doc search: snippet is text", "검색어고래" in snip and "{" not in snip, snip)
 item = next(e for e in anon.get(f"{API}/api/entries", params={"tag": "doc-smoke"}).json()["items"] if e["id"] == doc_id)
-check("doc list: excerpt is the text", item["excerpt"].startswith("문서 스모크 제목") and '"' not in item["excerpt"][:40], item["excerpt"][:80])
+check("doc list: the excerpt is the prose only (no heading, caption, code or file name)",
+      item["excerpt"] == "옆 문단 굵게\n\n둘째 줄 아래 검색어고래", item["excerpt"][:120])
 th = item["thumbnail"]
 check("doc list: thumbnail of the first image", th and th["url"].startswith(f"/api/entries/{doc_id}/thumbnail?v=") and th["alt"] == "스모크 그림"
       and (th["width"], th["height"]) == (320, 200) and th["video"] is False, th)
