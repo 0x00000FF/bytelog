@@ -7,7 +7,12 @@ import { ProtectedContent, UnlockProvider } from "@/components/Protected";
 import { referenceInputs } from "@/lib/entry-input";
 import type { EntryPayload } from "@/lib/protected-crypto";
 import { rewriteReplies } from "@/lib/rekey";
+import type { Doc } from "@/lib/doc/schema";
 import type { Entry, Protection } from "@/lib/types";
+
+const parseDoc = (json: string): Doc | null => {
+  try { return JSON.parse(json) as Doc; } catch { return null; }
+};
 
 /**
  * Edits a post or a reply. Encrypted content needs the password first. A reply in a protected
@@ -38,6 +43,9 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
 
   const payload = unlocked?.payload ?? null;
   const language = { lang: entry.lang, translateTo: entry.translateTo };
+  // A post written in the block editor: its document (JSON in the body, or in the protected payload).
+  const docJson = payload ? (payload.format === "doc" ? payload.body : null) : entry.format === "doc" ? entry.body : null;
+  const doc = docJson ? parseDoc(docJson) : null;
   const initial: ComposerInitial = payload
     ? {
         visibility: entry.visibility,
@@ -51,6 +59,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
         password: unlocked!.password,
         protection: isRoot && entry.protection ? { salt: entry.protection.salt, iterations: entry.protection.iterations } : undefined,
         ...language,
+        doc,
       }
     : {
         visibility: entry.visibility,
@@ -62,6 +71,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
         plainFiles: entry.files,
         encryptedFiles: [],
         ...language,
+        doc,
       };
 
   const threadKey = !isRoot && postProtection && unlocked

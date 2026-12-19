@@ -16,10 +16,13 @@ import { site } from "./site";
 import { logins } from "./logins";
 import { translate } from "./translate";
 import { csp } from "./csp";
+import { editor } from "./editor";
+import { editorTable } from "./editor-table";
+import { editorMath } from "./editor-math";
 import { fileCard } from "./file-card";
 
 import { doc } from "./doc";
 
-export const ko = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, fileCard, doc };
+export const ko = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc };
 
 export type Messages = typeof ko;

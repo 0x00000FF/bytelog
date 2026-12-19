@@ -109,7 +109,10 @@ try {
   await kp.locator(".lang-select [role=option]", { hasText: "한국어" }).click();
   await shot(kp, "composer-ko");
   await kp.fill(".title-input", KO_TITLE);
-  await kp.fill(".body-input", KO_BODY);
+  // The body is written in the block editor.
+  await kp.waitForSelector(".ed-content");
+  await kp.click(".ed-content");
+  await kp.keyboard.insertText(KO_BODY);
   await kp.click(".composer button[type=submit]");
   await kp.waitForURL(/\/e\/[A-Za-z0-9_-]+$/, { timeout: 20000 });
   postId = kp.url().split("/e/")[1];
@@ -125,7 +128,9 @@ try {
   await shot(kp, "post-pending-ko");
 
   // ---- A finished English translation, a failed Japanese one -------------------------------------
-  sql(`UPDATE entry_translations SET status='done', title=${quote(EN_TITLE)}, body=${quote(EN_BODY)}, error=NULL
+  // A post written as a document is translated as a document.
+  const EN_DOC = JSON.stringify({ v: 1, rows: [{ id: "tr1", blocks: [{ id: "tb1", type: "paragraph", text: [{ t: EN_BODY }] }] }], refs: [] });
+  sql(`UPDATE entry_translations SET status='done', title=${quote(EN_TITLE)}, body=${quote(EN_DOC)}, format='doc', body_text=${quote(EN_BODY)}, error=NULL
        WHERE lang='en' AND entry_id=(SELECT id FROM entries WHERE public_id=${quote(postId)})`);
   sql(`UPDATE entry_translations SET status='failed', error='llm.auth'
        WHERE lang='ja' AND entry_id=(SELECT id FROM entries WHERE public_id=${quote(postId)})`);
@@ -139,7 +144,7 @@ try {
   await kp.evaluate(() => { window.__stay = true; });
   await kp.locator(".lang-switch button", { hasText: "English" }).click();
   check("post (ko): switching shows the translation", (await kp.locator(".entry-page .entry-title").innerText()) === EN_TITLE
-    && (await kp.locator(".entry-page .body-text").innerText()) === EN_BODY);
+    && (await kp.locator(".entry-page .doc").innerText()).trim() === EN_BODY);
   check("post (ko): switching doesn't navigate", await kp.evaluate(() => window.__stay === true));
   check("post (ko): translated text is marked with its language", await kp.locator(".entry-page .entry-title").getAttribute("lang") === "en");
   const failed = await kp.locator(".translation-status.failed").innerText();
@@ -164,7 +169,7 @@ try {
   await shot(ep, "post-en");
   await ep.locator(".lang-switch button", { hasText: "한국어" }).click();
   check("post (en): switching back shows the original", (await ep.locator(".entry-page .entry-title").innerText()) === KO_TITLE
-    && (await ep.locator(".entry-page .body-text").innerText()) === KO_BODY);
+    && (await ep.locator(".entry-page .doc").innerText()).trim() === KO_BODY);
 
   // Lists: translated titles in English, the original in Korean.
   await ep.goto(`${WEB}/`);

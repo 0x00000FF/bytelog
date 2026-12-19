@@ -1,0 +1,23 @@
+/** The placeholder-text (lorem ipsum) popover of the editor. */
+export const editorLorem = {
+  title: "Lorem ipsum",
+  language: "언어",
+  count: "개수",
+  paragraphs: "문단 수",
+  rows: "행 수",
+  items: "항목 수",
+  columns: "열 수",
+  length: "길이",
+  lengths: { short: "짧게", medium: "중간", long: "길게", xlong: "아주 길게" },
+  form: "형식",
+  forms: { paragraphs: "문단", table: "표", list: "목록", ordered: "순서 목록", definitions: "정의 목록" },
+  cut: "자르기",
+  mode: "단위",
+  modes: { paragraphs: "문단", sentences: "문장", words: "단어" },
+  sample: "샘플 문장으로 시작",
+  chars: "글자 수",
+  charsValue: "{n}자",
+  preview: "미리보기",
+  regenerate: "재생성",
+  insert: "삽입",
+};

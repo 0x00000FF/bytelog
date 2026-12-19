@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   newTable, sanitizeTable, isValidGrid, insertRow, insertCol, deleteRows, deleteCols, mergeCells, splitCells,
   expandRect, setBorders, shiftFormula, clearCells, resizeColumn, owners, hasMerged,
+  calcFormula, parseCalc, cellOrder, CALC_FUNCS, CALC_DIRS,
 } from "../../src/components/editor/table/model.ts";
 import { evaluateTable } from "../../src/lib/doc/formula.ts";
 
@@ -154,4 +155,30 @@ test("clear and resize", () => {
   assert.ok(Math.abs(w.reduce((a, b) => a + b, 0) - 1) < 1e-3);
   assert.ok(w[0] > w[1]);
   assert.deepEqual(resizeColumn(newTable(2, 2), 0, -5), [0.03, 0.97]);
+});
+
+test("calculations: Word-style formulas round-trip", () => {
+  for (const fn of CALC_FUNCS) for (const dir of CALC_DIRS) assert.deepEqual(parseCalc(calcFormula(fn, dir)), { fn, dir });
+  assert.deepEqual(parseCalc("= sum( above )"), { fn: "SUM", dir: "ABOVE" });
+  assert.equal(parseCalc("=SUM(ABOVE)*1.1"), null);
+  assert.equal(parseCalc("=SUM(B2:B4)"), null);
+  assert.equal(parseCalc(undefined), null);
+});
+
+test("a total above stays right when rows are added or removed", () => {
+  let t = grid([["item", "price"], ["a", "100"], ["b", "250"], ["total", { text: [], formula: calcFormula("SUM", "ABOVE") }]]);
+  t.headerRows = 1;
+  assert.equal(evaluateTable(t).get("3,1"), 350);
+  t = insertRow(t, 3);
+  t.cells[3][1] = { text: txt("50") };
+  assert.equal(t.cells[4][1].formula, "=SUM(ABOVE)");
+  assert.equal(evaluateTable(t).get("4,1"), 400);
+  t = deleteRows(t, 1, 1);
+  assert.equal(evaluateTable(t).get("3,1"), 300);
+  assert.equal(shiftFormula("=AVERAGE(LEFT)+A1", { axis: "col", at: 0, count: 1, kind: "insert" }), "=AVERAGE(LEFT)+B1");
+});
+
+test("cell order skips covered slots", () => {
+  const t = mergeCells(grid([["a", "b", "c"], ["d", "e", "f"]]), { r1: 0, c1: 0, r2: 1, c2: 1 });
+  assert.deepEqual(cellOrder(t), [[0, 0], [0, 2], [1, 2]]);
 });

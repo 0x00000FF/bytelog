@@ -4,7 +4,8 @@ import { api } from "./api-client";
 import type { EncryptedFileRef, Sealed } from "./protected-crypto";
 import type { Locale } from "@/i18n/config";
 import type { FileInfo, Visibility } from "./types";
-import type { ReferenceRow } from "@/components/ReferenceEditor";
+import type { ReferenceRow } from "./reference-rows";
+import type { Doc } from "./doc/schema";
 
 /** Composer state as stored in a draft. Passwords are never part of it. */
 export interface ComposerState {
@@ -20,6 +21,9 @@ export interface ComposerState {
   /** Posts: the language written in and the languages to translate into (absent in older drafts). */
   lang?: Locale;
   translateTo?: Locale[];
+  /** Posts written in the block editor: the document (body, refs and files then stay empty). */
+  format?: "doc";
+  doc?: Doc;
 }
 
 export interface DraftSummary {

@@ -1,0 +1,43 @@
+/* The equation block's editor (components/editor/MathEditor). The rendered equation is .doc-math (doc.css). */
+
+.ed-math { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.ed-math-palette { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }
+.ed-math-group { display: flex; flex-wrap: wrap; gap: 2px; }
+.ed-math-group + .ed-math-group { padding-left: 0.75rem; border-left: 1px solid var(--line); }
+button.ed-math-key {
+  min-width: 1.9rem; height: 1.9rem; padding: 0 0.4rem; justify-content: center;
+  background: none; border: 1px solid transparent; border-radius: 5px; color: var(--text);
+  font-family: var(--font-body), "Times New Roman", serif; font-size: 0.95rem; line-height: 1;
+}
+button.ed-math-key:hover { background: var(--accent-soft); border-color: var(--line); }
+button.ed-math-key:focus-visible { border-color: var(--accent); }
+.ed-math-numbered { margin-left: auto; font-size: 0.88rem; color: var(--muted); }
+.ed-math-n { margin-left: 0.25rem; font-variant-numeric: tabular-nums; color: var(--text); }
+
+/* The input: a transparent textarea over a backdrop with the same text, where the error spot is marked. */
+.ed-math-field { position: relative; }
+.ed-math-backdrop, textarea.ed-math-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9rem; line-height: 1.55;
+  padding: 0.55rem 0.7rem; border: 1px solid transparent; border-radius: var(--radius);
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; tab-size: 2; letter-spacing: normal;
+}
+.ed-math-backdrop { position: absolute; inset: 0; color: transparent; pointer-events: none; overflow: hidden; }
+.ed-math-backdrop mark { color: transparent; background: color-mix(in srgb, var(--danger) 28%, transparent); border-radius: 2px; }
+.ed-math-backdrop mark.end { box-shadow: inset 2px 0 0 var(--danger); background: none; }
+textarea.ed-math-input {
+  position: relative; display: block; width: 100%; min-height: 2.4rem; resize: none; overflow: hidden;
+  background: transparent; color: var(--text); caret-color: var(--text); border-color: var(--line);
+}
+textarea.ed-math-input:focus { border-color: var(--accent); }
+.ed-math.has-error textarea.ed-math-input { border-color: color-mix(in srgb, var(--danger) 60%, var(--line)); }
+/* The field's surface sits under the backdrop. */
+.ed-math-field::before { content: ""; position: absolute; inset: 0; background: var(--surface); border-radius: var(--radius); }
+.ed-math-backdrop { z-index: 0; }
+
+.ed-math-error { margin: 0; font-size: 0.85rem; color: var(--danger); }
+.ed-math-error-label { font-weight: 700; }
+
+.ed-math-preview { min-height: 1.5rem; transition: opacity 0.12s; }
+.ed-math-preview.stale { opacity: 0.45; }
+.ed-math-preview .doc-math { margin: 0; }

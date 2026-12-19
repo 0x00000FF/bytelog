@@ -1,0 +1,15 @@
+/* The editor's lorem ipsum popover (components/editor/LoremPopover). The frame is .ed-popover. */
+
+.ed-lorem { width: min(26rem, calc(100vw - 2rem)); display: flex; flex-direction: column; gap: 0.7rem; }
+.ed-lorem-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem 0.75rem; align-items: end; }
+.ed-lorem-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; font-size: 0.85rem; }
+.ed-lorem-field > span { color: var(--muted); font-size: 0.8rem; }
+.ed-lorem-field .select { display: block; }
+.ed-lorem-field input[type="number"] { width: 100%; }
+.ed-lorem-check { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; }
+.ed-lorem-preview {
+  max-height: 8.5rem; overflow: auto; white-space: pre-wrap; font-family: var(--font-body), serif; font-size: 0.88rem; line-height: 1.65;
+  color: var(--muted); background: color-mix(in srgb, var(--line) 30%, transparent); border: 1px solid var(--line);
+  border-radius: calc(var(--radius) - 2px); padding: 0.55rem 0.7rem;
+}
+.ed-lorem .ed-popover-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }

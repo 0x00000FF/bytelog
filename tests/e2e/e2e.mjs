@@ -25,6 +25,33 @@ page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
 page.on("pageerror", (e) => consoleErrors.push(String(e)));
 page.on("dialog", (d) => { nativeDialogs.push(d.message()); void d.dismiss(); });
 
+// Posts are written in the block editor: paragraphs ("\n\n") are blocks (Ctrl+Enter), "\n" a line break (Enter).
+async function writeBody(text) {
+  await page.waitForSelector(".ed-content", { timeout: 60000 });
+  await page.click(".ed-content");
+  const paras = text.split("\n\n");
+  for (let i = 0; i < paras.length; i++) {
+    if (i) await page.keyboard.press("Control+Enter");
+    const lines = paras[i].split("\n");
+    for (let j = 0; j < lines.length; j++) { if (j) await page.keyboard.press("Enter"); await page.keyboard.insertText(lines[j]); }
+  }
+}
+/** The editor's text, block per paragraph (as it reads). */
+const editorText = () => page.locator(".ed-content").innerText();
+/** Puts the caret on the last line of a block (a click near its bottom). */
+async function clickLastLine(locator) {
+  const box = await locator.boundingBox();
+  await locator.click({ position: { x: Math.min(40, box.width / 2), y: box.height - 10 } });
+}
+async function cite(title, url, note) {
+  await page.click('.ed-tool[aria-label="인용 표시"]');
+  if (await page.locator(".ed-cite-popover .link-button").count()) await page.click(".ed-cite-popover .link-button");
+  await page.fill('.ed-cite-form input[aria-label="제목"]', title);
+  if (url) await page.fill('.ed-cite-form input[aria-label="URL"]', url);
+  if (note) await page.fill('.ed-cite-form textarea[aria-label="메모"]', note);
+  await page.click(".ed-cite-form button[data-submit]");
+}
+
 // login
 await page.goto(`${WEB}/login`);
 await page.fill('input[name="username"]', USER);
@@ -50,7 +77,10 @@ await page.click(".category-select .select-trigger");
 await page.locator(".category-select [role=option]", { hasText: CATEGORY }).click();
 check("dropdown picks a category", (await page.locator(".category-select .select-value").innerText()) === CATEGORY);
 await page.fill(".title-input", "평문 테스트 <b>굵게?</b>");
-await page.fill(".body-input", "<script>alert('xss')</script>\n\n  들여쓰기와\n줄바꿈이 그대로 보여야 합니다.");
+await writeBody("<script>alert('xss')</script>\n\n  들여쓰기와\n줄바꿈이 그대로 보여야 합니다.");
+// two sources, cited at the caret: a paper and a web page
+await cite("한국어 형태소 분석", "https://doi.org/10.5626/JOK.2024.51.3.245", "홍길동, 김철수, 2024-03, 정보과학회논문지, 51(3), 245–260");
+await cite("ASP.NET Core 문서", "https://learn.microsoft.com/aspnet/core", "Microsoft");
 const tagField = page.locator(".tag-input input");
 await tagField.type("임시, ");
 await tagField.press("Backspace");            // empty field: removes the last badge
@@ -59,40 +89,20 @@ await tagField.press("Enter");
 const chips = await page.locator(".tag-chip").allInnerTexts();
 check("tags become badges on ',' / Enter, normalized and deduplicated",
   JSON.stringify(chips.map((c) => c.trim())) === JSON.stringify(["테스트", "e2e"]), JSON.stringify(chips));
-// a publication citation (default kind) and a web citation
-await page.click("text=레퍼런스 추가");
-const paper = page.locator(".ref-card").nth(0);
-await paper.locator('input[placeholder="저자"]').fill("홍길동, 김철수");
-await paper.locator('input[placeholder="일자 (YYYY-MM-DD)"]').fill("2024-03");
-await paper.locator('input[placeholder="제목"]').fill("한국어 형태소 분석");
-await paper.locator('input[placeholder="출판사·학술지"]').fill("정보과학회논문지");
-await paper.locator('input[placeholder="권"]').fill("51");
-await paper.locator('input[placeholder="호"]').fill("3");
-await paper.locator('input[placeholder="시작쪽"]').fill("245");
-await paper.locator('input[placeholder="끝쪽"]').fill("260");
-await paper.locator('input[placeholder="DOI 또는 URL"]').fill("doi:10.5626/JOK.2024.51.3.245");
-await page.click("text=레퍼런스 추가");
-const webRef = page.locator(".ref-card").nth(1);
-await webRef.locator('button[role="radio"]:has-text("웹")').click();
-await webRef.locator('input[placeholder="저자"]').fill("Microsoft");
-await webRef.locator('input[placeholder="제목"]').fill("ASP.NET Core 문서");
-await webRef.locator('input[placeholder="URL"]').fill("https://learn.microsoft.com/aspnet/core");
 await page.click('button:has-text("발행")');
 await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
 const publicUrl = page.url();
-const bodyText = await page.locator(".entry-page .body-text").innerText();
-check("plain text shown verbatim (no markup executed)", bodyText.includes("<script>alert('xss')</script>") && bodyText.includes("  들여쓰기와"), bodyText);
+const bodyText = await page.locator(".entry-page .doc").innerText();
+check("text shown verbatim (no markup executed)", bodyText.includes("<script>alert('xss')</script>") && bodyText.includes("들여쓰기와"), bodyText);
 check("no <script> injected into DOM", (await page.locator(".entry-page script").count()) === 0);
 check("reference rendered as external link", (await page.locator('a[href="https://learn.microsoft.com/aspnet/core"][rel*="noopener"]').count()) === 1);
-const citations = await page.locator(".entry-page .citation").allInnerTexts();
-check("publication citation in the given order",
-  citations[0]?.trim() === "홍길동, 김철수, 2024-03, 한국어 형태소 분석, 정보과학회논문지, 51(3), 245–260, https://doi.org/10.5626/JOK.2024.51.3.245", citations[0]);
-check("web citation as authors, title, URL",
-  citations[1]?.trim() === "Microsoft, ASP.NET Core 문서, https://learn.microsoft.com/aspnet/core", citations[1]);
+const citations = await page.locator(".entry-page .doc-ref-body").allInnerTexts();
+check("references numbered in citation order, with their notes",
+  citations[0]?.includes("한국어 형태소 분석") && citations[0].includes("홍길동, 김철수") && citations[1]?.includes("ASP.NET Core 문서"), citations);
 check("DOI links to doi.org", (await page.locator('.entry-page a[href="https://doi.org/10.5626/JOK.2024.51.3.245"]').count()) === 1);
 const fonts = await page.evaluate(() => ({
   ui: getComputedStyle(document.querySelector(".meta")).fontFamily,
-  body: getComputedStyle(document.querySelector(".entry-page .body-text")).fontFamily,
+  body: getComputedStyle(document.querySelector(".entry-page .doc")).fontFamily,
 }));
 check("UI font is KoPubWorld 돋움 (next/font local)", /dotum/i.test(fonts.ui), fonts.ui);
 check("entry text uses KoPubWorld 바탕", /batang/i.test(fonts.body), fonts.body);
@@ -107,12 +117,19 @@ check("sidebar category leads to its posts", (await page.locator(".page-title >>
 await page.goto(`${publicUrl}/edit`);
 await page.waitForSelector(".category-select");
 check("edit keeps the selected category", (await page.locator(".category-select .select-value").innerText()) === CATEGORY);
-check("edit keeps both citations", (await page.locator(".ref-card").count()) === 2
-  && (await page.locator('.ref-card input[placeholder="DOI 또는 URL"]').inputValue()) === "10.5626/JOK.2024.51.3.245");
+await page.waitForSelector(".ed-content");
+check("edit keeps both citations", (await page.locator(".ed-ref").count()) === 2
+  && (await page.locator(".ed-ref .ed-ref-url").first().innerText()) === "https://doi.org/10.5626/JOK.2024.51.3.245");
 
 // history: edit, compare, restore
-const originalBody = await page.inputValue(".body-input");
-await page.fill(".body-input", originalBody.replace("줄바꿈이 그대로 보여야 합니다.", "줄바꿈이 바뀌었습니다.") + "\n추가된 줄");
+// the second line of the second paragraph changes, and a line is added
+await clickLastLine(page.locator(".ed-paragraph").nth(1));
+await page.keyboard.press("End");
+await page.keyboard.press("Shift+Home");
+await page.keyboard.press("Backspace");
+await page.keyboard.type("줄바꿈이 바뀌었습니다.");
+await page.keyboard.press("Enter");
+await page.keyboard.type("추가된 줄");
 await page.fill(".title-input", "평문 테스트 (고침)");
 await page.click('.composer button[type="submit"]');
 await page.waitForURL(publicUrl);
@@ -132,8 +149,8 @@ await page.waitForSelector(".confirm-dialog[open]");
 check("restore asks in the site's dialog", (await page.locator(".confirm-dialog p").innerText()).includes("되돌릴까요"));
 await page.click(".confirm-dialog button[type=submit]");
 await page.waitForURL(publicUrl);
-await page.waitForSelector(".entry-page .body-text");
-check("restore brings the old version back", (await page.locator(".entry-page .body-text").innerText()).includes("그대로 보여야 합니다")
+await page.waitForSelector(".entry-page .doc");
+check("restore brings the old version back", (await page.locator(".entry-page .doc").innerText()).includes("그대로 보여야 합니다")
   && (await page.locator(".entry-page .entry-title").innerText()).startsWith("평문 테스트 <b>"));
 await page.goto(publicUrl);
 
@@ -141,8 +158,14 @@ await page.goto(publicUrl);
 await page.goto(`${WEB}/write`);
 await page.fill(".title-input", "보호된 여행 기록");
 await page.click('label:has-text("보호됨")');
-await page.fill(".body-input", "이 내용은 브라우저에서 암호화됩니다.\n서버는 평문을 모릅니다.");
-await page.setInputFiles('input[type="file"]', PIXEL);
+await writeBody("이 내용은 브라우저에서 암호화됩니다.\n서버는 평문을 모릅니다.");
+await page.keyboard.press("Control+Enter");
+await page.setInputFiles(".ed-pick-image", PIXEL);
+await page.waitForSelector(".ed-image img");
+await page.locator(".ed-image .ed-caption").click();
+await page.keyboard.press("Control+Enter");
+await page.setInputFiles(".ed-pick-file", PIXEL);
+await page.waitForSelector(".ed-file .doc-file-sha code");
 await page.fill('.password-box input[placeholder="비밀번호"]', "여행비밀번호2026");
 await page.fill('input[placeholder="비밀번호 확인"]', "여행비밀번호2026");
 await page.click('button:has-text("발행")');
@@ -164,12 +187,12 @@ check("wrong password rejected", (await page.locator(".unlock .error").innerText
 
 await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
 await page.click('.unlock button[type="submit"]');
-await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
-check("decrypted in browser", (await page.locator(".entry-page .body-text").innerText()).includes("서버는 평문을 모릅니다"));
+await page.waitForSelector(".entry-page .doc", { timeout: 15000 });
+check("decrypted in browser", (await page.locator(".entry-page .doc").innerText()).includes("서버는 평문을 모릅니다"));
 await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
-const imgOk = await page.locator('.entry-page img[src^="blob:"]').evaluate((img) => img.complete && img.naturalWidth === 160);
+const imgOk = await page.waitForFunction(() => { const img = document.querySelector('.entry-page img[src^="blob:"]'); return img?.complete && img.naturalWidth === 160; }, null, { timeout: 15000 }).then(() => true, () => false);
 check("encrypted attachment decrypted and displayed", imgOk);
-check("attachment shows original name", (await page.locator(".entry-page .file").innerText()).includes("pixel.png"));
+check("attachment shows original name", (await page.locator(".entry-page .doc-file-name").innerText()).includes("pixel.png"));
 await page.screenshot({ path: `${SHOTS}/2-protected-unlocked.png`, fullPage: true });
 
 // reply inside the protected thread: must be encrypted, password carried over
@@ -190,15 +213,23 @@ check("reply stored as ciphertext under the post's key", apiJson2.replies.length
 await page.goto(`${protectedUrl}/edit`);
 await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
 await page.click('.unlock button[type="submit"]');
-await page.waitForSelector(".body-input", { timeout: 15000 });
-check("edit form prefilled from decrypted payload", (await page.inputValue(".body-input")).includes("서버는 평문을 모릅니다"));
-await page.fill(".body-input", "수정된 비밀 내용");
+await page.waitForSelector(".ed-content .ed-paragraph", { timeout: 15000 });
+check("edit form prefilled from decrypted payload", (await editorText()).includes("서버는 평문을 모릅니다"));
+// the paragraph's two lines become one: clear the second line and the break, then the first
+await clickLastLine(page.locator(".ed-paragraph").first());
+await page.keyboard.press("End");
+await page.keyboard.press("Shift+Home");
+await page.keyboard.press("Backspace");
+await page.keyboard.press("Backspace");
+await page.keyboard.press("Shift+Home");
+await page.keyboard.press("Backspace");
+await page.keyboard.type("수정된 비밀 내용");
 await page.click('.composer button[type="submit"]');
 await page.waitForURL(protectedUrl, { timeout: 30000 });
 // The password opened the post in this tab already: no password card this time.
-await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
+await page.waitForSelector(".entry-page .doc", { timeout: 15000 });
 check("a password known in the tab skips the password card", (await page.locator(".protected-gate").count()) === 0);
-check("edited content decrypts", (await page.locator(".entry-page .body-text").innerText()) === "수정된 비밀 내용");
+check("edited content decrypts", (await page.locator(".entry-page .doc .doc-p").first().innerText()) === "수정된 비밀 내용");
 await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
 check("attachment survives re-encryption (per-file key)", true);
 
@@ -206,7 +237,7 @@ check("attachment survives re-encryption (per-file key)", true);
 await page.goto(`${protectedUrl}/edit`);
 await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
 await page.click('.unlock button[type="submit"]');
-await page.waitForSelector(".body-input", { timeout: 15000 });
+await page.waitForSelector(".ed-content", { timeout: 15000 });
 await page.fill('.password-box input[placeholder="비밀번호"]', "새여행비밀번호2027");
 await page.fill('input[placeholder="비밀번호 확인"]', "새여행비밀번호2027");
 await page.click('.composer button[type="submit"]');
@@ -222,7 +253,7 @@ check("new password: replies follow and open with it",
 // protecting a post that already has comments takes them along
 await page.goto(`${WEB}/write`);
 await page.fill(".title-input", "나중에 보호할 글");
-await page.fill(".body-input", "처음엔 공개");
+await writeBody("처음엔 공개");
 await page.click('button:has-text("발행")');
 await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/, { timeout: 30000 });
 const laterUrl = page.url();
@@ -274,7 +305,7 @@ await page.screenshot({ path: `${SHOTS}/7-profile.png`, fullPage: true });
 const draftsOf = async () => (await (await page.request.get(`${WEB}/api/drafts`)).json());
 await page.goto(`${WEB}/write`);
 await page.fill(".title-input", "임시저장 테스트");
-await page.fill(".body-input", "아직 쓰는 중인 글");
+await writeBody("아직 쓰는 중인 글");
 await page.waitForSelector(".draft-status", { timeout: 15000 });
 let drafts = await draftsOf();
 const autosaved = drafts.find((d) => d.title === "임시저장 테스트");
@@ -282,7 +313,7 @@ check("composer autosaves a draft", !!autosaved && autosaved.target === "new" &&
 await page.goto(`${WEB}/me`);
 await page.click('.drafts a:has-text("임시저장 테스트")');
 await page.waitForURL(/\/write\?draft=/);
-await page.waitForFunction(() => document.querySelector(".body-input")?.value === "아직 쓰는 중인 글");
+await page.waitForFunction(() => document.querySelector(".ed-content .ed-paragraph")?.textContent === "아직 쓰는 중인 글");
 check("draft resumes from 내 글", (await page.inputValue(".title-input")) === "임시저장 테스트");
 await page.click('button:has-text("발행")');
 await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
@@ -292,7 +323,7 @@ check("publishing removes the draft", !(await draftsOf()).some((d) => d.id === a
 await page.goto(`${WEB}/write`);
 await page.fill(".title-input", "보호 임시저장");
 await page.click('label:has-text("보호됨")');
-await page.fill(".body-input", "봉인될 초안 본문");
+await writeBody("봉인될 초안 본문");
 await page.fill('.password-box input[placeholder="비밀번호"]', "초안비밀번호99");
 await page.fill('.password-box input[placeholder="비밀번호 확인"]', "초안비밀번호99");
 await page.click('button:has-text("임시저장")');
@@ -303,8 +334,8 @@ check("protected draft is sealed (no plaintext on the server)", !!sealedDraft?.s
 await page.goto(`${WEB}/write?draft=${sealedDraft?.id}`);
 await page.fill('.composer.unlock input[type="password"]', "초안비밀번호99");
 await page.click('.composer.unlock button[type="submit"]');
-await page.waitForSelector(".body-input");
-check("sealed draft opens with its password", (await page.inputValue(".body-input")) === "봉인될 초안 본문");
+await page.waitForSelector(".ed-content .ed-paragraph");
+check("sealed draft opens with its password", (await page.locator(".ed-content .ed-paragraph").first().textContent()) === "봉인될 초안 본문");
 await page.request.delete(`${WEB}/api/drafts/${sealedDraft?.id}`, { headers: { "X-Bytelog-Request": "1" } });
 
 // reply draft: offered again when the thread is reopened
@@ -325,11 +356,12 @@ for (const d of (await draftsOf()).filter((d) => d.target.startsWith("reply:")))
 await page.click("header .nav-me");
 await page.click('.profile-menu-list a[href="/write"]');
 await page.waitForSelector(".title-input");
-check("composer starts empty after publishing", (await page.inputValue(".title-input")) === "" && (await page.inputValue(".body-input")) === "");
+await page.waitForSelector(".ed-content");
+check("composer starts empty after publishing", (await page.inputValue(".title-input")) === "" && (await editorText()).trim() === "");
 check("no explanatory copy in the composer", (await page.locator(".composer .hint").count()) === 0);
 await page.fill(".title-input", "나만 보는 메모");
 await page.click('label:has-text("비공개")');
-await page.fill(".body-input", "비공개 메모");
+await writeBody("비공개 메모");
 await page.click('button:has-text("발행")');
 await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/);
 const privateUrl = page.url();

@@ -1,0 +1,27 @@
+/** Code embedding in the editor: the line-range picker and the embedded block's bar. */
+export const editorEmbed = {
+  title: "코드 임베딩",
+  url: "GitHub, GitLab, Gitea 파일 주소",
+  fetch: "가져오기",
+  upload: "파일에서",
+  changeRange: "범위 변경",
+  refetch: "다시 가져오기",
+  detach: "직접 편집으로 전환",
+  detachConfirm: "원본과의 연결이 사라지고 다시 가져올 수 없습니다.",
+  unpinned: "고정 안 됨",
+  whole: "전체",
+  start: "시작 줄",
+  end: "끝 줄",
+  insert: "삽입",
+  apply: "적용",
+  lines: "L{start}–L{end}",
+  errors: {
+    "code.url": "가져올 수 있는 파일 주소가 아닙니다.",
+    "code.not_found": "파일을 찾지 못했습니다.",
+    "code.too_large": "파일이 너무 큽니다.",
+    "code.binary": "텍스트 파일이 아닙니다.",
+    "code.unsupported": "지원하지 않는 저장소입니다.",
+    "code.rate_limited": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    "code.fetch": "파일을 가져오지 못했습니다.",
+  },
+};

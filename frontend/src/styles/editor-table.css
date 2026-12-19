@@ -1,0 +1,142 @@
+/*
+ * Table editor (components/editor/table). The table itself is the page's: .doc-table from doc.css,
+ * so it looks while editing as it will when published. Only the editing aids live here.
+ */
+
+.ed-table-editor { position: relative; }
+.ed-table-editor .doc-table-wrap { overflow-x: auto; }
+
+/* ---- cells ---------------------------------------------------------------------------------- */
+
+.ed-table-editor .ed-cell { position: relative; cursor: text; }
+.ed-table-editor .ed-cell-text { min-height: 1.55em; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ed-table-editor .ed-cell.ed-calc { cursor: pointer; outline: none; }
+.ed-table-editor .ed-cell.ed-calc:focus { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent); }
+.ed-table-editor .ed-cell.ed-sel { box-shadow: inset 0 0 0 9999px color-mix(in srgb, var(--accent) 12%, transparent); }
+.ed-table-editor .doc-table { user-select: none; -webkit-user-select: none; }
+.ed-table-editor .ed-cell.ed-active { user-select: text; -webkit-user-select: text; }
+.ed-table-editor .ed-cite::after { content: "[" attr(data-n) "]"; font-size: 0.72em; vertical-align: super; line-height: 0; color: var(--accent); }
+
+.ed-calc-mark {
+  position: absolute; top: 1px; right: 3px; font-size: 0.62rem; line-height: 1; color: var(--muted); font-weight: 400;
+  pointer-events: none; font-family: var(--font-ui), sans-serif;
+}
+.ed-cell-menu-button {
+  position: absolute; top: 2px; right: 2px; z-index: 2; display: inline-flex; align-items: center; justify-content: center;
+  width: 1.3rem; height: 1.3rem; padding: 0; font-size: 0.7rem; color: var(--muted); cursor: pointer; outline: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 5px; opacity: 0.85;
+}
+.ed-cell-menu-button:hover, .ed-cell-menu-button:focus-visible { color: var(--text); border-color: var(--accent); opacity: 1; }
+.ed-calc .ed-cell-menu-button { display: none; }
+
+/* ---- toolbar (floats above the table, so showing it never moves the cells) ------------------------ */
+
+.ed-table-tools {
+  position: absolute; z-index: 30; left: 0; bottom: calc(100% + 6px); max-width: 100%;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.4rem; padding: 0.2rem 0.25rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(0 0 0 / 0.1);
+  font-family: var(--font-ui), sans-serif; font-size: 0.88rem; line-height: 1.4;
+}
+.ed-tb-group { position: relative; display: inline-flex; align-items: center; gap: 0.1rem; }
+.ed-tb-group + .ed-tb-group { padding-left: 0.4rem; border-left: 1px solid var(--line); }
+.ed-tb {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 1.85rem; height: 1.85rem; padding: 0 0.35rem;
+  background: none; border: 1px solid transparent; border-radius: calc(var(--radius) - 3px); color: var(--muted);
+  font: inherit; font-size: 0.85rem; cursor: pointer; outline: none;
+}
+.ed-tb-text { font-size: 1rem; font-weight: 600; }
+.ed-tb:hover:not(:disabled), .ed-tb:focus-visible { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.ed-tb.on { color: var(--accent); background: var(--accent-soft); }
+.ed-tb:disabled { opacity: 0.4; cursor: default; }
+
+.ed-table-pop {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 12rem; padding: 0.5rem;
+  display: flex; flex-direction: column; gap: 0.5rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  color: var(--text);
+}
+.ed-table-pop hr { border: 0; border-top: 1px solid var(--line); margin: 0.15rem 0; width: 100%; }
+.ed-table-menu { gap: 0; padding: 0.3rem; }
+.ed-table-menu button {
+  text-align: left; background: none; border: 0; border-radius: calc(var(--radius) - 3px); padding: 0.4rem 0.6rem;
+  color: var(--text); font: inherit; cursor: pointer; white-space: nowrap; outline: none;
+}
+.ed-table-menu button:hover:not(:disabled), .ed-table-menu button:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.ed-table-menu button.danger { color: var(--danger); }
+.ed-table-menu button:disabled { opacity: 0.4; cursor: default; }
+
+/* colours */
+.ed-swatches { display: flex; flex-direction: column; gap: 0.5rem; }
+.ed-swatch-row { display: grid; grid-template-columns: repeat(5, 1.75rem); gap: 0.3rem; }
+.ed-swatch {
+  width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 6px; cursor: pointer; outline: none;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: var(--surface);
+}
+.ed-swatch:hover, .ed-swatch:focus-visible { border-color: var(--accent); }
+.ed-swatch.on { border: 2px solid var(--accent); }
+.ed-swatch-hex { display: flex; align-items: center; gap: 0.35rem; }
+.ed-swatch-hex input { flex: 1; min-width: 0; width: 6.5rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; padding: 0.3rem 0.45rem; }
+.ed-swatch-hex button { flex: none; white-space: nowrap; padding: 0.3rem 0.6rem; font-size: 0.82rem; }
+.ed-swatch-sample { width: 1.2rem; height: 1.2rem; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+
+/* borders */
+.ed-table-borders { min-width: 15rem; }
+.ed-border-presets { display: grid; grid-template-columns: repeat(4, 2.2rem); gap: 0.3rem; }
+.ed-border-preset {
+  width: 2.2rem; height: 2.2rem; padding: 0.35rem; background: none; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; outline: none;
+}
+.ed-border-preset:hover, .ed-border-preset:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ed-border-glyph {
+  --g: color-mix(in srgb, var(--muted) 55%, transparent);
+  display: block; width: 100%; height: 100%; border: 1px dashed var(--g);
+  background: linear-gradient(var(--g), var(--g)) center / 1px 100% no-repeat, linear-gradient(var(--g), var(--g)) center / 100% 1px no-repeat;
+}
+.ed-border-all .ed-border-glyph {
+  border: 2px solid var(--text);
+  background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat;
+}
+.ed-border-outer .ed-border-glyph { border: 2px solid var(--text); }
+.ed-border-inner .ed-border-glyph {
+  background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat;
+}
+.ed-border-none .ed-border-glyph { opacity: 0.6; }
+.ed-border-line { display: grid; grid-template-columns: 1fr 5rem; gap: 0.35rem; }
+.ed-border-line .select { display: block; }
+
+/* ---- column widths ------------------------------------------------------------------------------ */
+
+.ed-col-resize { position: absolute; z-index: 3; width: 7px; margin-left: -4px; cursor: col-resize; touch-action: none; }
+.ed-col-resize:hover, .ed-col-resize:active { background: linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat; }
+
+/* ---- cell menu and 계산 ------------------------------------------------------------------------------ */
+
+.ed-table-editor .ed-menu { z-index: 45; }
+.ed-calc-popover { flex-direction: column; align-items: stretch; gap: 0.6rem; width: auto; min-width: 19rem; max-width: calc(100vw - 2rem); }
+.ed-calc-grid { border-collapse: collapse; font-size: 0.85rem; }
+.ed-calc-grid th { font-weight: 600; color: var(--muted); padding: 0.2rem 0.3rem; text-align: center; white-space: nowrap; }
+.ed-calc-grid th[scope="row"] { text-align: left; }
+.ed-calc-grid td { padding: 0.1rem; text-align: center; }
+.ed-calc-item {
+  width: 100%; min-width: 2.6rem; height: 1.9rem; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
+  color: var(--muted); cursor: pointer; outline: none; font-size: 0.9rem;
+}
+.ed-calc-item:hover, .ed-calc-item:focus-visible { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.ed-calc-item.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 700; }
+.ed-calc-custom { display: flex; align-items: flex-end; gap: 0.4rem; }
+.ed-calc-custom label { flex: 1; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.78rem; color: var(--muted); }
+.ed-calc-custom input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86rem; padding: 0.35rem 0.5rem; }
+.ed-calc-format { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.ed-calc-format .select { min-width: 7.5rem; }
+.ed-calc-format .check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; white-space: nowrap; cursor: pointer; }
+
+/* ---- size picker -------------------------------------------------------------------------------------- */
+
+.ed-popover.ed-table-size { flex-direction: column; align-items: center; width: auto; gap: 0.35rem; padding: 0.5rem 0.6rem; outline: none; }
+.ed-table-size-grid { display: flex; flex-direction: column; gap: 3px; }
+.ed-table-size-row { display: flex; gap: 3px; }
+.ed-table-size-cell {
+  width: 1.1rem; height: 1.1rem; padding: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--surface); cursor: pointer; outline: none;
+}
+.ed-table-size-cell.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.ed-table-size-label { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
