@@ -54,7 +54,7 @@ a:hover { text-decoration: underline; }
 
 /* Desktop view area: at most 1500px wide. */
 /* Side margins grow with the window, so content never hugs the edges of a laptop screen. */
-.container { max-width: var(--page-max); margin: 0 auto; padding: 0 clamp(1.25rem, 4.5vw, 4rem); }
+.container { max-width: var(--page-max); margin: 0 auto; padding-inline: clamp(1.25rem, 4.5vw, 4rem); }
 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.5rem; padding-top: 2.75rem; padding-bottom: 5rem; }
 .content { min-width: 0; }
@@ -357,7 +357,8 @@ button.secondary { background: transparent; color: var(--text); border-color: va
   .entry-page .entry-title { font-size: 1.6rem; }
   .row { flex-wrap: wrap; }
   .reply-tree .reply-tree { margin-left: 0.4rem; padding-left: 0.75rem; }
-  .container { padding: 0 1.1rem; }
+  .container { padding-inline: 1.1rem; }
+  .layout, .admin-layout { padding-top: 1.75rem; }
 }
 
 /* ---- admin: categories ----------------------------------------------------------------------- */
