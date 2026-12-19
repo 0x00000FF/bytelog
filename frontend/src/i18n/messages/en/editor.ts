@@ -86,6 +86,8 @@ export const editor: Messages["editor"] = {
     useFrame: "Use this frame",
     posterImage: "Upload an image",
     scrub: "Frame",
+    allow: "Allow {name} playback",
+    allowed: "{name} playback allowed",
   },
   cite: {
     title: "References",

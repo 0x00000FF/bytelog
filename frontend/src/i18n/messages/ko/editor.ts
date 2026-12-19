@@ -86,6 +86,8 @@ export const editor = {
     useFrame: "이 장면으로",
     posterImage: "이미지 올리기",
     scrub: "장면",
+    allow: "{name} 재생 허용",
+    allowed: "{name} 재생 허용됨",
   },
   cite: {
     title: "레퍼런스",

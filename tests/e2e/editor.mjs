@@ -309,8 +309,10 @@ if (run("blocks")) {
     dt.setData("text/plain", "https://youtu.be/dQw4w9WgXcQ");
     document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
   });
-  await page.waitForSelector(".ed-video .ed-embed-card");
-  check("a pasted YouTube URL becomes a video embed", (await page.locator(".ed-video .doc-video-link").innerText()).includes("dQw4w9WgXcQ"));
+  // the player where the site's CSP allows it (no URL under it), else a card linking to the video
+  await page.waitForSelector(".ed-video .ed-embed-card, .ed-video .ed-embed-player");
+  check("a pasted YouTube URL becomes a video embed", (await page.locator('.ed-video iframe[src*="dQw4w9WgXcQ"], .ed-video .ed-embed-card .doc-video-link[href*="dQw4w9WgXcQ"]').count()) === 1
+    && (await page.locator(".ed-video .ed-embed-player .doc-video-link").count()) === 0);
 
   // a zip: SHA-256 shown, listing in the browser
   await page.locator(".ed-video .ed-caption").click();
@@ -668,6 +670,53 @@ if (run("table")) {
   await page.waitForSelector(".ed-table-editor");
   check("the table comes back with its totals", (await (await page.locator('.ed-table-editor [data-rc="5,1"]').innerText()).includes("42"))
     && (await (await page.locator('.ed-table-editor [data-rc="3,2"]').innerText()).replace("∑", "").trim()) === "30");
+}
+
+// ---- video players the CSP blocks: the admin allows one from the editor ------------------------------------
+if (run("allow")) {
+  const CSP = `${WEB}/api/admin/settings/csp`;
+  const original = await (await page.request.get(CSP)).json();
+  const YT = { "frame-src": ["https://www.youtube-nocookie.com", "https://www.youtube.com"], "img-src": ["https://i.ytimg.com"] };
+  const without = Object.fromEntries(Object.entries(original.sources ?? {}).map(([d, list]) => [d, (list ?? []).filter((v) => !(YT[d] ?? []).includes(v))]));
+  const putCsp = (sources) => page.request.put(CSP, { headers: H, data: { mode: original.mode, sources } });
+  const pasteYoutube = () => page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  try {
+    check("test setup: YouTube taken out of the CSP", (await putCsp(without)).ok());
+    // The pages' proxy keeps the policy for a few seconds.
+    await page.waitForTimeout(11000);
+    await newPost("유튜브 허용");
+    await ed().click();
+    await page.keyboard.type("영상 위 문단");
+    await page.keyboard.press("Control+Enter");
+    await pasteYoutube();
+    await page.waitForSelector(".ed-video .ed-embed-card");
+    check("a blocked player shows a card, not an empty frame", (await page.locator(".ed-video iframe").count()) === 0);
+    const allow = page.locator(".ed-video .ed-embed-allow");
+    check("the admin is offered 'YouTube 재생 허용'", (await allow.innerText()).includes("YouTube 재생 허용"));
+    await allow.click();
+    await page.waitForSelector(".ed-video .ed-embed-allowed");
+    const after = await (await page.request.get(CSP)).json();
+    check("allowing adds exactly the YouTube preset's origins", YT["frame-src"].every((v) => after.sources["frame-src"]?.includes(v))
+      && after.sources["img-src"]?.includes("https://i.ytimg.com")
+      && Object.entries(without).every(([d, list]) => list.every((v) => after.sources[d]?.includes(v))), after.sources);
+    await page.waitForTimeout(11000);
+    const id = await publish();
+    await page.waitForSelector(".doc-video-frame iframe", { timeout: 30000 });
+    check("no URL under the published player", (await page.locator(".doc-video-frame ~ a.doc-video-link, .doc-video a.doc-video-link").count()) === 0);
+    check("the published post plays the video in place", (await page.locator('.doc-video-frame iframe[src*="youtube-nocookie.com/embed/dQw4w9WgXcQ"]').count()) === 1);
+    await openEdit(id);
+    await page.waitForSelector(".ed-video .ed-embed-player iframe", { timeout: 30000 });
+    check("…and the editor shows the player too, without a URL under it", (await page.locator(".ed-video .doc-video-link").count()) === 0);
+    check("no allow button once it is allowed", (await page.locator(".ed-embed-allow").count()) === 0);
+  } finally {
+    await putCsp(original.sources ?? {});
+    const restored = await (await page.request.get(CSP)).json();
+    check("the CSP is back as it was", JSON.stringify(restored.sources) === JSON.stringify(original.sources), restored.sources);
+  }
 }
 
 // ---- placeholder text (lorem ipsum) ------------------------------------------------------------------

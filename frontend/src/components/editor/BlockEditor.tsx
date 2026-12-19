@@ -37,6 +37,10 @@ import { isLanguage, languageOfFile } from "../doc/highlight";
 import { ApiError } from "@/lib/api-client";
 import { CitePopover, LinkPopover, Menu, RefPopover, UrlPopover, type Anchor, type MenuItem } from "./popovers";
 import { RefList } from "./RefList";
+import { useEmbedPolicy } from "../doc/EmbedPolicy";
+import { useEditorEnv } from "./EditorEnv";
+import { DIRECTIVES, type Directive } from "@/app/[lang]/admin/csp/shared";
+import { PRESETS, withPreset } from "@/app/[lang]/admin/csp/presets";
 import { newTable } from "./table/model";
 import { TableSizePicker } from "./table/TableSizePicker";
 import { schema, safeHref, TEXT_BLOCKS } from "./schema";
@@ -148,7 +152,7 @@ const markActive = (state: EditorState, type: MarkType) => {
 };
 
 export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }: BlockEditorProps) {
-  const { m, fmt } = useI18n();
+  const { m, fmt, errorText } = useI18n();
   const t = m.editor;
   const confirm = useConfirm();
   const frame = useRef<HTMLDivElement>(null);
@@ -174,8 +178,8 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
   const pickers = {
     image: useRef<HTMLInputElement>(null), video: useRef<HTMLInputElement>(null), file: useRef<HTMLInputElement>(null), code: useRef<HTMLInputElement>(null),
   };
-  const latest = useRef({ onChange, upload, onBusy, m, flagged });
-  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged }; });
+  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText });
+  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText }; });
 
   const labels = useRef<Labels>(null!);
   labels.current = {
@@ -245,6 +249,24 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
       else deleteBlock(v.state, (x) => { tr = x.setMeta("addToHistory", false); }, loc);
     }
     v.dispatch(tr);
+  }, []);
+
+  // ---- video players the page may frame (the CSP); the admin can allow one from here -------------------
+  const pageEmbeds = useEmbedPolicy();
+  const { isAdmin } = useEditorEnv();
+  /** Allowed from this editor: the CSP has it now, the page plays it once it is loaded again. */
+  const [allowedNow, setAllowedNow] = useState<Partial<Record<"youtube" | "vimeo", boolean>>>({});
+  const allowEmbed = useCallback(async (provider: "youtube" | "vimeo") => {
+    const preset = PRESETS.find((p) => p.key === provider);
+    if (!preset) return;
+    try {
+      const s = await api<{ mode: "enforce" | "report"; sources: Partial<Record<Directive, string[]>> }>("/api/admin/settings/csp");
+      const sources = Object.fromEntries(DIRECTIVES.map((d) => [d, s.sources?.[d] ?? []])) as Record<Directive, string[]>;
+      await api("/api/admin/settings/csp", { method: "PUT", json: { mode: s.mode, sources: withPreset(preset, sources) } });
+      setAllowedNow((a) => ({ ...a, [provider]: true }));
+    } catch (err) {
+      setErrors((e) => [...e, ...latest.current.errorText(err, latest.current.m.common.saveFailed)]);
+    }
   }, []);
 
   // ---- video posters ------------------------------------------------------------------------------------
@@ -1123,12 +1145,13 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
         void fetchPreview(id, loc.block.attrs.url as string);
       },
       uploadPoster: (id, image) => uploadPoster(id, image),
+      embeds: pageEmbeds, allowedNow, isAdmin, allowEmbed,
       embed: embedActions,
       infoVersion,
     };
     // `infoVersion` makes a new host when numbers change, so the views show them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [infoVersion, openFile, fileUrl, setAttrs, fetchPreview, uploadPoster, embedActions]);
+  }, [infoVersion, openFile, fileUrl, setAttrs, fetchPreview, uploadPoster, embedActions, pageEmbeds, allowedNow, isAdmin, allowEmbed]);
 
   const inlineHost = useMemo<InlineHost>(() => ({
     setActive: (v) => setInlineView(v),

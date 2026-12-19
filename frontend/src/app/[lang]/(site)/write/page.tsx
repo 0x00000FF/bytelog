@@ -5,6 +5,9 @@ import { getI18n } from "@/i18n/server";
 import { SignedIn } from "@/lib/guards";
 import { getAuthState } from "@/lib/session";
 import { NewPost } from "./NewPost";
+import { EmbedPolicyProvider } from "@/components/doc/EmbedPolicy";
+import { EditorEnvProvider } from "@/components/editor/EditorEnv";
+import { requestEmbedPolicy } from "@/lib/doc/embeds-server";
 
 export async function generateMetadata() {
   const { m } = await getI18n();
@@ -17,7 +20,14 @@ async function Write({ searchParams }: { searchParams: PageProps<"/[lang]/write"
   if (!user.isAdmin) redirect("/");
   const draft = (await searchParams).draft;
   const draftId = typeof draft === "string" && /^[0-9a-f-]{36}$/i.test(draft) ? draft : undefined;
-  return <NewPost draftId={draftId} />;
+  // The editor shows video players the page's CSP allows, and offers the admin to allow the others.
+  return (
+    <EmbedPolicyProvider value={await requestEmbedPolicy()}>
+      <EditorEnvProvider isAdmin={user.isAdmin}>
+        <NewPost draftId={draftId} />
+      </EditorEnvProvider>
+    </EmbedPolicyProvider>
+  );
 }
 
 async function Heading() {

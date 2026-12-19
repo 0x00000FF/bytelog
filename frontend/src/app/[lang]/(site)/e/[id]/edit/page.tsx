@@ -6,6 +6,9 @@ import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Thread } from "@/lib/types";
 import { EditEntry } from "./EditEntry";
+import { EmbedPolicyProvider } from "@/components/doc/EmbedPolicy";
+import { EditorEnvProvider } from "@/components/editor/EditorEnv";
+import { requestEmbedPolicy } from "@/lib/doc/embeds-server";
 
 export async function generateMetadata() {
   const { m } = await getI18n();
@@ -23,7 +26,11 @@ async function Edit({ params }: { params: PageProps<"/[lang]/e/[id]/edit">["para
   return (
     <>
       <h1 className="page-title">{thread.entry.parentId ? m.pages.edit.reply : m.pages.edit.post}</h1>
-      <EditEntry entry={thread.entry} postProtection={postProtection} />
+      <EmbedPolicyProvider value={await requestEmbedPolicy()}>
+        <EditorEnvProvider isAdmin={auth.user.isAdmin}>
+          <EditEntry entry={thread.entry} postProtection={postProtection} />
+        </EditorEnvProvider>
+      </EmbedPolicyProvider>
     </>
   );
 }

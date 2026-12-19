@@ -293,3 +293,9 @@ a.ed-embed-source:hover { text-decoration: underline; }
 .ed-content.ProseMirror-hideselection [contenteditable="true"],
 .ed-frame input, .ed-frame textarea,
 .ed-table-editor .ed-cell-text { caret-color: var(--text); }
+
+/* video embeds: the player where the CSP allows it; otherwise a card (and, for the admin, a button to allow it) */
+.ed-embed-player .doc-video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 4px; overflow: hidden; }
+.ed-embed-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.ed-embed-allow { align-self: flex-start; margin-top: 0.45rem; font-size: 0.82rem; padding: 0.25rem 0.7rem; }
+.ed-embed-allowed { display: inline-flex; align-items: center; gap: 0.35rem; margin-top: 0.45rem; font-size: 0.82rem; color: var(--added); }

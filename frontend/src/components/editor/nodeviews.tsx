@@ -10,7 +10,9 @@ import type { CodeSource, FileRef, ImageExif, VideoPoster, VideoSource } from "@
 import { FileCard } from "../doc/FileCard";
 import { VideoPlayer } from "../doc/VideoPlayer";
 import { LANGUAGES, languageName } from "../doc/highlight";
-import { Icon, faArrowsRotate, faCamera, faImage, faLink, faPen, faTrash, faUpDown, faVimeo, faXmark, faYoutube } from "../icons";
+import { embedUrl } from "../doc/DocView";
+import type { EmbedPolicy } from "@/lib/doc/embeds";
+import { Icon, faArrowsRotate, faCamera, faCheck, faImage, faLink, faPen, faTrash, faUpDown, faVimeo, faXmark, faYoutube } from "../icons";
 import { frameOf } from "./poster";
 import { Select } from "../Select";
 import { MathEditor } from "./MathEditor";
@@ -47,6 +49,11 @@ export interface BlockHost {
   uploadPoster: (blockId: string, image: Blob) => Promise<void>;
   /** Embedded code: pick other lines, fetch again (from a new URL), or turn into ordinary code. */
   embed: { changeRange: (blockId: string) => void; refetch: (blockId: string) => void; detach: (blockId: string) => void };
+  /** The players the page may frame, those the admin allowed from here, and allowing one. */
+  embeds: EmbedPolicy;
+  allowedNow: Partial<Record<"youtube" | "vimeo", boolean>>;
+  isAdmin: boolean;
+  allowEmbed: (provider: "youtube" | "vimeo") => Promise<void>;
   /** Bumped when citation/equation numbers change. */
   infoVersion: number;
 }
@@ -251,7 +258,7 @@ function fieldKeys(e: React.KeyboardEvent, host: BlockHost, id: string) {
 
 function VideoControls({ node }: { node: PMNode }) {
   const host = useHost();
-  const { m } = useI18n();
+  const { m, fmt } = useI18n();
   const id = blockId(node);
   const source = node.attrs.source as VideoSource;
   const poster = node.attrs.poster as VideoPoster | null;
@@ -264,8 +271,21 @@ function VideoControls({ node }: { node: PMNode }) {
   const [busy, setBusy] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [allowing, setAllowing] = useState(false);
   if ("embed" in source) {
     const href = videoEmbedUrl(source.embed);
+    const provider = source.embed.provider;
+    const name = provider === "youtube" ? "YouTube" : "Vimeo";
+    if (host.embeds[provider]) {
+      return (
+        <div className="ed-embed-player">
+          <div className="doc-video-frame">
+            <iframe src={embedUrl(provider, source.embed.id)} title={name} loading="lazy"
+              allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="ed-embed-card">
         {poster?.preview
@@ -275,6 +295,14 @@ function VideoControls({ node }: { node: PMNode }) {
         <div className="ed-embed-body">
           <strong><Icon icon={source.embed.provider === "youtube" ? faYoutube : faVimeo} /> {source.embed.provider === "youtube" ? "YouTube" : "Vimeo"}</strong>
           <a className="doc-video-link" href={href} target="_blank" rel="noopener noreferrer">{href}</a>
+          {host.isAdmin && (host.allowedNow[provider]
+            ? <span className="ed-embed-allowed"><Icon icon={faCheck} /> {fmt(m.editor.video.allowed, { name })}</span>
+            : (
+              <button type="button" className="secondary ed-embed-allow" disabled={allowing}
+                onClick={() => { setAllowing(true); void host.allowEmbed(provider).finally(() => setAllowing(false)); }}>
+                {fmt(m.editor.video.allow, { name })}
+              </button>
+            ))}
         </div>
       </div>
     );

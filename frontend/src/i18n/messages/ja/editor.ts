@@ -86,6 +86,8 @@ export const editor: Messages["editor"] = {
     useFrame: "この場面にする",
     posterImage: "画像をアップロード",
     scrub: "場面",
+    allow: "{name} の再生を許可",
+    allowed: "{name} の再生を許可しました",
   },
   cite: {
     title: "参考文献",
