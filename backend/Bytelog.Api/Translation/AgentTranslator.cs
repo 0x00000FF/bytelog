@@ -110,8 +110,10 @@ public sealed partial class AgentTranslator(AgentCatalog catalog, ILogger<AgentT
         {
             "-p", ClaudePrompt,
             "--system-prompt-file", System.IO.Path.Combine(root, "system.txt"),
+            // No built-in tools at all. Not "--disallowedTools *": that also takes away the tool
+            // --json-schema answers through, and every run then ends at --max-turns, unanswered.
             "--tools", "",
-            "--disallowedTools", "*", "mcp__*",
+            "--disallowedTools", "mcp__*",
             "--permission-mode", "dontAsk",
             "--strict-mcp-config",
             "--disable-slash-commands",

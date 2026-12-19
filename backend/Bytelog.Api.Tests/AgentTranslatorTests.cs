@@ -12,6 +12,10 @@ namespace Bytelog.Api.Tests;
 /// </summary>
 public sealed class AgentTranslatorTests : IDisposable
 {
+    /// <summary>USER and LOGNAME are passed on when the test's own environment has them (macOS keychain logins).</summary>
+    private static IEnumerable<string> AccountNames =>
+        new[] { "USER", "LOGNAME" }.Where(n => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(n)));
+
     private const string Key = "sk-ant-agent-test-key";
     private readonly string _dir = Directory.CreateTempSubdirectory("bytelog-fake-agent-").FullName;
     private string Fake => Path.Combine(_dir, "fake-agent");
@@ -92,7 +96,7 @@ public sealed class AgentTranslatorTests : IDisposable
             "-p", "Translate the post given on stdin as the system prompt instructs. Output only the JSON object.",
             "--system-prompt-file", system,
             "--tools", "",
-            "--disallowedTools", "*", "mcp__*",
+            "--disallowedTools", "mcp__*",
             "--permission-mode", "dontAsk",
             "--strict-mcp-config",
             "--disable-slash-commands",
@@ -106,8 +110,9 @@ public sealed class AgentTranslatorTests : IDisposable
         Assert.Equal(TranslationRules.UserMessage("ko", "en", "제목", "본문"), Stdin);
 
         var env = Env;
-        Assert.Equal(new[] { "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_SKIP_PROMPT_HISTORY", "DISABLE_TELEMETRY", "DISABLE_UPDATES", "HOME", "PATH" },
-            env.Keys.Order());
+        Assert.Equal(new[] { "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_SKIP_PROMPT_HISTORY", "DISABLE_TELEMETRY", "DISABLE_UPDATES", "HOME", "PATH" }
+                .Concat(AccountNames).Order(StringComparer.Ordinal),
+            env.Keys.Order(StringComparer.Ordinal));
         Assert.All(new[] { "DISABLE_UPDATES", "DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "CLAUDE_CODE_SKIP_PROMPT_HISTORY" },
             k => Assert.Equal("1", env[k]));
         Assert.Equal(Environment.GetEnvironmentVariable("PATH"), env["PATH"]);
@@ -204,8 +209,8 @@ public sealed class AgentTranslatorTests : IDisposable
         Assert.Equal(AgentTranslator.SchemaJson(), File.ReadAllText(Path.Combine(_dir, "schema.copy")));
         Assert.StartsWith(TranslationRules.SystemPrompt, Stdin);
         Assert.EndsWith(TranslationRules.UserMessage("ko", "en", "제목", "본문"), Stdin);
-        // Codex never gets the Anthropic key, nor anything but PATH and HOME.
-        Assert.Equal(["HOME", "PATH"], Env.Keys.Order());
+        // Codex never gets the Anthropic key, nor anything but PATH, HOME and the account's name.
+        Assert.Equal(new[] { "HOME", "PATH" }.Concat(AccountNames).Order(StringComparer.Ordinal), Env.Keys.Order(StringComparer.Ordinal));
         Assert.False(Directory.Exists(root));
     }
 
