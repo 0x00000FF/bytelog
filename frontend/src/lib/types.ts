@@ -94,6 +94,20 @@ export interface Entry {
   canDelete: boolean;
   createdAt: string;
   updatedAt: string;
+  revision: number;
+}
+
+/** The key replies in a protected post's thread are encrypted with: the post's password, salt and iterations. */
+export interface ThreadKey {
+  password: string;
+  salt: string;
+  iterations: number;
+}
+
+/** One reply re-encoded by the post's author when the post's protection changes. */
+export interface ReplyRewriteInput extends Omit<EntryInput, "parentId" | "category"> {
+  id: string;
+  revision: number;
 }
 
 export interface EntrySummary {
@@ -162,6 +176,7 @@ export interface Thread {
   ancestors: Entry[];
   replies: Entry[];
   referencedBy: Backlink[];
+  /** The thread's post is protected: replies are encrypted with its key. */
   replyMustBeProtected: boolean;
 }
 

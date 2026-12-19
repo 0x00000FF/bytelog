@@ -4,41 +4,51 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Composer, type ComposerInitial } from "@/components/Composer";
 import { ProtectedContent, UnlockProvider } from "@/components/Protected";
+import { referenceInputs } from "@/lib/entry-input";
 import type { EntryPayload } from "@/lib/protected-crypto";
-import type { Entry, ReferenceInput } from "@/lib/types";
+import { rewriteReplies } from "@/lib/rekey";
+import type { Entry, Protection } from "@/lib/types";
 
-export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedThread: boolean }) {
+/**
+ * Edits a post or a reply. Encrypted content needs the password first. A reply in a protected
+ * post's thread is encrypted with the post's key, so a still-plain reply there asks for the post's
+ * password instead (`postProtection`).
+ */
+export function EditEntry({ entry, postProtection }: { entry: Entry; postProtection: Protection | null }) {
   const router = useRouter();
-  const [unlocked, setUnlocked] = useState<{ payload: EntryPayload; password: string } | null>(null);
+  const [unlocked, setUnlocked] = useState<{ payload: EntryPayload | null; password: string } | null>(null);
   const isRoot = entry.parentId === null;
+  const lock = entry.protection ?? (isRoot ? null : postProtection);
 
   const done = (id: string) => {
     router.push(`/e/${id}`);
     router.refresh();
   };
 
-  if (entry.protection && !unlocked) {
-    // Editing needs the plaintext, which only the password can give back.
+  if (lock && !unlocked) {
     return (
       <UnlockProvider>
-        <ProtectedContent protection={entry.protection} onUnlocked={(payload, password) => setUnlocked({ payload, password })}>
+        <ProtectedContent protection={lock}
+          onUnlocked={(payload, password) => setUnlocked({ payload: entry.protection ? payload : null, password })}>
           {() => null}
         </ProtectedContent>
       </UnlockProvider>
     );
   }
 
-  const initial: ComposerInitial = unlocked
+  const payload = unlocked?.payload ?? null;
+  const initial: ComposerInitial = payload
     ? {
         visibility: entry.visibility,
         category: entry.category?.slug ?? null,
-        title: isRoot ? entry.title ?? "" : unlocked.payload.title ?? "",
-        body: unlocked.payload.body,
+        title: isRoot ? entry.title ?? "" : payload.title ?? "",
+        body: payload.body,
         tags: entry.tags,
-        references: unlocked.payload.references,
+        references: payload.references,
         plainFiles: [],
-        encryptedFiles: unlocked.payload.files,
-        password: unlocked.password,
+        encryptedFiles: payload.files,
+        password: unlocked!.password,
+        protection: isRoot && entry.protection ? { salt: entry.protection.salt, iterations: entry.protection.iterations } : undefined,
       }
     : {
         visibility: entry.visibility,
@@ -46,15 +56,14 @@ export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedT
         title: entry.title ?? "",
         body: entry.body,
         tags: entry.tags,
-        // A reference to an entry the author can no longer see cannot be kept.
-        references: entry.references.flatMap((r): ReferenceInput[] => {
-          if (r.kind === "entry") return r.entryId ? [{ kind: "entry", entryId: r.entryId, label: r.label ?? undefined }] : [];
-          const { kind, authors, title, date, publisher, volume, issue, pageStart, pageEnd, doi, url } = r;
-          return [{ kind, authors, title, date, publisher, volume, issue, pageStart, pageEnd, doi, url }];
-        }),
+        references: referenceInputs(entry),
         plainFiles: entry.files,
         encryptedFiles: [],
       };
+
+  const threadKey = !isRoot && postProtection && unlocked
+    ? { password: unlocked.password, salt: postProtection.salt, iterations: postProtection.iterations }
+    : null;
 
   return (
     <Composer
@@ -62,7 +71,8 @@ export function EditEntry({ entry, protectedThread }: { entry: Entry; protectedT
       entryId={entry.id}
       isRoot={isRoot}
       initial={initial}
-      protectedThread={protectedThread}
+      threadKey={threadKey}
+      rekey={isRoot ? (target) => rewriteReplies(entry.id, unlocked?.password ?? null, target) : undefined}
       onDone={done}
       onCancel={() => router.back()}
     />

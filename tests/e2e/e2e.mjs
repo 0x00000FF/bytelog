@@ -168,14 +168,16 @@ await page.screenshot({ path: `${SHOTS}/2-protected-unlocked.png`, fullPage: tru
 
 // reply inside the protected thread: must be encrypted, password carried over
 const replyBox = page.locator(".replies > .composer");
-check("replies in a protected thread offer no visibility choice", await replyBox.locator(".visibility-picker").count() === 0);
+const replyChoices = await replyBox.locator(".visibility-picker label").allInnerTexts();
+check("replies only choose 공개 or 비공개", replyChoices.length === 2 && replyChoices[0].includes("공개") && replyChoices[1].includes("비공개"), replyChoices);
 await replyBox.locator(".body-input").fill("보호된 글에 단 댓글");
 await replyBox.locator('button:has-text("댓글 달기")').click();
 await page.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
 check("reply encrypted with thread password and auto-unlocked",
   (await page.locator(".reply-tree .body-text").innerText()).includes("보호된 글에 단 댓글"));
 const apiJson2 = await (await page.request.get(`${WEB}/api/entries/${protectedId}`)).json();
-check("reply stored as ciphertext", apiJson2.replies.length === 1 && apiJson2.replies[0].visibility === "protected"
+check("reply stored as ciphertext under the post's key", apiJson2.replies.length === 1 && apiJson2.replies[0].visibility === "public"
+  && apiJson2.replies[0].protection?.salt === apiJson2.entry.protection.salt
   && apiJson2.replies[0].body === "" && !JSON.stringify(apiJson2).includes("단 댓글"));
 
 // edit the protected post (unlock → edit → re-encrypt)
@@ -193,6 +195,54 @@ await page.waitForSelector(".entry-page .body-text", { timeout: 15000 });
 check("edited content decrypts", (await page.locator(".entry-page .body-text").innerText()) === "수정된 비밀 내용");
 await page.waitForSelector('.entry-page img[src^="blob:"]', { timeout: 15000 });
 check("attachment survives re-encryption (per-file key)", true);
+
+// a new password re-encrypts the replies too
+await page.goto(`${protectedUrl}/edit`);
+await page.fill('.unlock input[type="password"]', "여행비밀번호2026");
+await page.click('.unlock button[type="submit"]');
+await page.waitForSelector(".body-input", { timeout: 15000 });
+await page.fill('.password-box input[placeholder="비밀번호"]', "새여행비밀번호2027");
+await page.fill('input[placeholder="비밀번호 확인"]', "새여행비밀번호2027");
+await page.click('.composer button[type="submit"]');
+await page.waitForURL(protectedUrl, { timeout: 60000 });
+await page.fill('.unlock input[type="password"]', "새여행비밀번호2027");
+await page.click('.unlock button[type="submit"]');
+await page.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
+const apiJson3 = await (await page.request.get(`${WEB}/api/entries/${protectedId}`)).json();
+check("new password: replies follow and open with it",
+  (await page.locator(".reply-tree .body-text").innerText()).includes("보호된 글에 단 댓글")
+  && apiJson3.replies[0].protection.salt === apiJson3.entry.protection.salt && apiJson3.entry.protection.salt !== apiJson2.entry.protection.salt);
+
+// protecting a post that already has comments takes them along
+await page.goto(`${WEB}/write`);
+await page.fill(".title-input", "나중에 보호할 글");
+await page.fill(".body-input", "처음엔 공개");
+await page.click('button:has-text("발행")');
+await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/, { timeout: 30000 });
+const laterUrl = page.url();
+const laterId = laterUrl.split("/").pop();
+const laterBox = page.locator(".replies > .composer");
+await laterBox.locator(".body-input").fill("공개였던 댓글");
+await laterBox.locator('button:has-text("댓글 달기")').click();
+await page.waitForSelector(".reply-tree .body-text");
+await laterBox.locator(".body-input").fill("비공개였던 댓글");
+await laterBox.locator('.visibility-picker label:has-text("비공개")').click();
+await laterBox.locator('button:has-text("댓글 달기")').click();
+await page.waitForFunction(() => document.querySelectorAll(".reply-tree .body-text").length === 2);
+await page.goto(`${laterUrl}/edit`);
+await page.click('label:has-text("보호됨")');
+await page.fill('.password-box input[placeholder="비밀번호"]', "나중비밀번호2026");
+await page.fill('input[placeholder="비밀번호 확인"]', "나중비밀번호2026");
+await page.click('.composer button[type="submit"]');
+await page.waitForURL(laterUrl, { timeout: 60000 });
+const laterApi = await (await page.request.get(`${WEB}/api/entries/${laterId}`)).json();
+check("protecting a post encrypts its existing comments, private ones too",
+  laterApi.replies.length === 2 && laterApi.replies.every((r) => r.protection?.salt === laterApi.entry.protection.salt && r.body === "")
+  && laterApi.replies.some((r) => r.visibility === "private") && !JSON.stringify(laterApi).includes("였던 댓글"));
+await page.fill('.unlock input[type="password"]', "나중비밀번호2026");
+await page.click('.unlock button[type="submit"]');
+await page.waitForFunction(() => document.querySelectorAll(".reply-tree .body-text").length === 2, null, { timeout: 30000 });
+check("its comments open with the post's password", (await page.locator(".reply-tree").innerText()).includes("비공개였던 댓글"));
 
 // profile: picture, name and bio
 await page.goto(`${WEB}/me/profile`);

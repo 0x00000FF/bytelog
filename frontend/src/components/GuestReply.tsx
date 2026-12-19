@@ -4,32 +4,33 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError, api } from "@/lib/api-client";
 import { sealPayload } from "@/lib/protected-crypto";
-import { useUnlock } from "./Protected";
+import type { ThreadKey } from "@/lib/types";
 import { Icon, faCircleExclamation, faSpinner } from "./icons";
 
 /**
- * A reply from someone without an account: name, email and text. In a protected thread the text is
- * encrypted with the thread's password (the thread has to be opened first).
+ * A reply from someone without an account: name, email and text. In a protected post's thread the
+ * text is encrypted with the post's key (the post has to be opened first).
  */
-export function GuestReply({ parentId, protectedThread, onDone }: { parentId: string; protectedThread: boolean; onDone?: () => void }) {
+export function GuestReply({ parentId, replyKey, onDone }: {
+  parentId: string; replyKey: { locked: boolean; key: ThreadKey | null }; onDone?: () => void;
+}) {
   const router = useRouter();
-  const { known } = useUnlock();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
 
-  const locked = protectedThread && known.length === 0;
+  const { locked, key } = replyKey;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setErrors([]);
     try {
-      const content = protectedThread
-        ? { visibility: "protected", protection: await sealPayload(known[0], { v: 1, body, references: [], files: [] }) }
-        : { visibility: "public", body };
+      const content = key
+        ? { protection: await sealPayload(key.password, { v: 1, body, references: [], files: [] }, { salt: key.salt, iterations: key.iterations }) }
+        : { body };
       await api("/api/entries/guest", { method: "POST", json: { parentId, name, email, ...content } });
       setBody("");
       onDone?.();

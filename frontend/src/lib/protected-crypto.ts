@@ -10,6 +10,9 @@ import type { ReferenceInput } from "./types";
  *
  * Attachments are encrypted with their own random AES-256-GCM key, kept inside the payload.
  * Changing the password therefore only re-encrypts the payload, never the files.
+ *
+ * Replies in a protected post's thread use the post's salt and iterations (with their own IV),
+ * so one derived key opens the whole thread.
  */
 
 export const KDF_ITERATIONS = 600_000;
@@ -76,7 +79,21 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
 // ---- keys --------------------------------------------------------------------------------------
 
-export async function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+/** Derived keys for this tab, so a thread sharing one salt costs one PBKDF2 run. */
+const keyCache = new Map<string, Promise<CryptoKey>>();
+
+export function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+  const id = `${iterations}:${toBase64(salt)}:${password}`;
+  let key = keyCache.get(id);
+  if (!key) {
+    key = deriveUncached(password, salt, iterations);
+    keyCache.set(id, key);
+    key.catch(() => keyCache.delete(id));
+  }
+  return key;
+}
+
+async function deriveUncached(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", hash: "SHA-256", salt, iterations },
@@ -89,13 +106,17 @@ export async function deriveEntryKey(password: string, salt: Uint8Array<ArrayBuf
 
 // ---- entry payload -----------------------------------------------------------------------------
 
-async function sealJson(password: string, value: unknown, aad: Uint8Array<ArrayBuffer>): Promise<Sealed> {
-  const salt = random(SALT_BYTES);
+/** Salt and iterations to encrypt under; a fresh salt when absent. */
+export interface KeyParams { salt: string; iterations: number }
+
+async function sealJson(password: string, value: unknown, aad: Uint8Array<ArrayBuffer>, params?: KeyParams): Promise<Sealed> {
+  const salt = params ? fromBase64(params.salt) : random(SALT_BYTES);
+  const iterations = params?.iterations ?? KDF_ITERATIONS;
   const iv = random(IV_BYTES);
-  const key = await deriveEntryKey(password, salt, KDF_ITERATIONS);
+  const key = await deriveEntryKey(password, salt, iterations);
   const plaintext = new TextEncoder().encode(JSON.stringify(value));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, plaintext);
-  return { iterations: KDF_ITERATIONS, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(ciphertext) };
+  return { iterations, salt: toBase64(salt), iv: toBase64(iv), ciphertext: toBase64(ciphertext) };
 }
 
 async function openJson(password: string, sealed: Sealed, aad: Uint8Array<ArrayBuffer>): Promise<unknown> {
@@ -113,8 +134,9 @@ async function openJson(password: string, sealed: Sealed, aad: Uint8Array<ArrayB
   return JSON.parse(new TextDecoder().decode(plaintext));
 }
 
-/** Encrypts a payload under a password with a fresh salt and IV. */
-export const sealPayload = (password: string, payload: EntryPayload) => sealJson(password, payload, ENTRY_AAD);
+/** Encrypts a payload under a password with a fresh IV, and a fresh salt unless `params` names one. */
+export const sealPayload = (password: string, payload: EntryPayload, params?: KeyParams) =>
+  sealJson(password, payload, ENTRY_AAD, params);
 
 /** Decrypts a protected entry. Throws WrongPasswordError when the GCM tag does not verify. */
 export async function openPayload(password: string, sealed: Sealed): Promise<EntryPayload> {
@@ -122,7 +144,7 @@ export async function openPayload(password: string, sealed: Sealed): Promise<Ent
 }
 
 /** Drafts of protected entries are sealed the same way, under their own AAD. */
-export const sealDraft = (password: string, state: unknown) => sealJson(password, state, DRAFT_AAD);
+export const sealDraft = (password: string, state: unknown, params?: KeyParams) => sealJson(password, state, DRAFT_AAD, params);
 export const openDraft = (password: string, sealed: Sealed) => openJson(password, sealed, DRAFT_AAD);
 
 /**
@@ -190,13 +212,13 @@ export async function encryptFile(file: File): Promise<{ blob: Blob; key: string
 }
 
 /** Fetches and decrypts an attachment of a protected entry. */
-export async function decryptFile(ref: EncryptedFileRef): Promise<Blob> {
+export async function decryptFile(ref: EncryptedFileRef, keepType = false): Promise<Blob> {
   const res = await fetch(`/api/files/${encodeURIComponent(ref.id)}`, { credentials: "same-origin" });
   if (!res.ok) throw new Error(`파일을 받지 못했습니다 (${res.status}).`);
   const key = await crypto.subtle.importKey("raw", fromBase64(ref.key), "AES-GCM", false, ["decrypt"]);
   const plaintext = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromBase64(ref.iv), additionalData: FILE_AAD }, key, await res.arrayBuffer());
-  return new Blob([plaintext], { type: SAFE_INLINE_TYPES.has(ref.type) ? ref.type : "application/octet-stream" });
+  return new Blob([plaintext], { type: keepType || SAFE_INLINE_TYPES.has(ref.type) ? ref.type : "application/octet-stream" });
 }
 
 /** Types we are willing to render inline after decryption (mirrors the server's rule). */

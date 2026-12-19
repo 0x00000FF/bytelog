@@ -10,7 +10,7 @@ import {
   encryptFile, openDraft, sealDraft, sealPayload, WrongPasswordError,
   type EncryptedFileRef, type EntryPayload, type Sealed,
 } from "@/lib/protected-crypto";
-import type { Category, EntryInput, FileInfo, ReferenceInput, Visibility } from "@/lib/types";
+import type { Category, EntryInput, FileInfo, ReferenceInput, ReplyRewriteInput, ThreadKey, Visibility } from "@/lib/types";
 import { ReferenceEditor, toInput, toRow, type ReferenceRow } from "./ReferenceEditor";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
@@ -26,6 +26,8 @@ export interface ComposerInitial {
   plainFiles: FileInfo[];
   encryptedFiles: EncryptedFileRef[];
   password?: string;
+  /** A protected post's current salt and iterations: kept while its password stays the same. */
+  protection?: { salt: string; iterations: number };
 }
 
 const EMPTY: ComposerInitial = {
@@ -35,12 +37,13 @@ const EMPTY: ComposerInitial = {
 const AUTOSAVE_MS = 5000;
 
 /**
- * One editor for posts and replies alike. A protected entry is encrypted here, in the browser:
+ * One editor for posts and replies alike. Encrypted content is encrypted here, in the browser:
  * attachments with their own random keys, then title/body/references/file keys under the password.
- * Work in progress is kept as a draft (autosaved); drafts of protected entries are sealed the same way.
+ * A post is encrypted when protected; a reply when its post is (with the post's key, `threadKey`).
+ * Work in progress is kept as a draft (autosaved); drafts of encrypted entries are sealed the same way.
  */
 export function Composer({
-  mode, entryId, parentId, isRoot, initial = EMPTY, protectedThread = false, defaultPassword, onDone, onCancel,
+  mode, entryId, parentId, isRoot, initial = EMPTY, threadKey = null, rekey, onDone, onCancel,
   compact = false, draftId: initialDraftId,
 }: {
   mode: "create" | "edit";
@@ -48,16 +51,17 @@ export function Composer({
   parentId?: string;
   isRoot: boolean;
   initial?: ComposerInitial;
-  /** Replying inside a protected thread: the reply is protected, nothing else. */
-  protectedThread?: boolean;
-  defaultPassword?: string;
+  /** Replies in a protected post's thread: the post's key. Replies are then always encrypted. */
+  threadKey?: ThreadKey | null;
+  /** Editing a post: re-encodes its replies when its protection changes (null target = plain). */
+  rekey?: (target: ThreadKey | null) => Promise<ReplyRewriteInput[]>;
   onDone: (id: string) => void;
   onCancel?: () => void;
   compact?: boolean;
   /** Resume this draft (new posts). Reply and edit drafts are found by their target. */
   draftId?: string;
 }) {
-  const allowed: Visibility[] = protectedThread ? ["protected"] : ["public", "unlisted", "protected", "private"];
+  const allowed: Visibility[] = isRoot ? ["public", "unlisted", "protected", "private"] : ["public", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
     allowed.includes(initial.visibility) ? initial.visibility : allowed[0]);
   const [category, setCategory] = useState(initial.category ?? "");
@@ -75,16 +79,19 @@ export function Composer({
   const [plainFiles, setPlainFiles] = useState(initial.plainFiles);
   const [encryptedFiles, setEncryptedFiles] = useState(initial.encryptedFiles);
   const [newFiles, setNewFiles] = useState<File[]>([]);
-  // Until the user types one, follow the thread's password: the reply box mounts before the
-  // thread is unlocked, so the default can arrive later.
+  // A post's password is typed here; a reply uses its post's.
   const [typedPassword, setTypedPassword] = useState<{ pw: string; pw2: string } | null>(
     initial.password ? { pw: initial.password, pw2: initial.password } : null);
-  const password = typedPassword?.pw ?? defaultPassword ?? "";
-  const password2 = typedPassword?.pw2 ?? defaultPassword ?? "";
+  const password = isRoot ? typedPassword?.pw ?? "" : threadKey?.password ?? "";
+  const password2 = isRoot ? typedPassword?.pw2 ?? "" : threadKey?.password ?? "";
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
 
-  const isProtected = visibility === "protected";
+  const isProtected = isRoot ? visibility === "protected" : threadKey !== null;
+  /** Encrypt under the post's salt when replying, or keep a post's salt while its password is unchanged. */
+  const keyParams = isRoot
+    ? (initial.protection && password === initial.password ? initial.protection : undefined)
+    : threadKey ? { salt: threadKey.salt, iterations: threadKey.iterations } : undefined;
   // Already-uploaded files are either plain or encrypted; they cannot switch sides.
   const droppedFiles = isProtected ? plainFiles.length : encryptedFiles.length;
 
@@ -118,8 +125,8 @@ export function Composer({
     setPlainFiles(s.plainFiles ?? []);
     setEncryptedFiles(s.encryptedFiles ?? []);
     savedJson.current = JSON.stringify({ ...s, v: 1 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- allowed depends only on protectedThread
-  }, [protectedThread]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- allowed depends only on isRoot
+  }, [isRoot]);
 
   const openSealed = useCallback(async (sealed: Sealed, pw: string) => {
     const s = (await openDraft(pw, sealed)) as ComposerState;
@@ -134,12 +141,12 @@ export function Composer({
     setSavedAt(d.updatedAt);
     setOffer(null);
     if (!d.sealed) { applyState(d.data as ComposerState); return; }
-    const known = initial.password ?? defaultPassword;
+    const known = initial.password ?? threadKey?.password;
     if (known) {
       try { await openSealed(d.data as Sealed, known); return; } catch { /* ask */ }
     }
     setLocked(d.data as Sealed);
-  }, [applyState, openSealed, initial.password, defaultPassword]);
+  }, [applyState, openSealed, initial.password, threadKey?.password]);
 
   useEffect(() => {
     let live = true;
@@ -187,7 +194,7 @@ export function Composer({
       if (manual) setErrors([]);
       const { plain, encrypted } = await uploadPending();
       const snapshot: ComposerState = { ...state, plainFiles: plain, encryptedFiles: encrypted };
-      const data = isProtected ? await sealDraft(password, snapshot) : snapshot;
+      const data = isProtected ? await sealDraft(password, snapshot, keyParams) : snapshot;
       const saved = await storeDraft(draftId, target, title, isProtected, data);
       setDraftId(saved.id);
       setSavedAt(saved.updatedAt);
@@ -218,7 +225,7 @@ export function Composer({
     setErrors([]);
     const references = refs.map(toInput).filter((r): r is ReferenceInput => r !== null);
 
-    if (isProtected) {
+    if (isProtected && isRoot) {
       if (password.length < 8) return setErrors(["비밀번호는 8자 이상이어야 합니다."]);
       if (password !== password2) return setErrors(["비밀번호 확인이 일치하지 않습니다."]);
     }
@@ -240,18 +247,28 @@ export function Composer({
           ...(isRoot ? { title, ...(category ? { category } : {}) } : {}),
           tags,
           fileIds: encrypted.map((f) => f.id),
-          protection: await sealPayload(password, payload),
+          protection: await sealPayload(password, payload, keyParams),
         };
       } else {
         input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags, fileIds: plain.map((f) => f.id), references };
       }
 
       setBusy("저장하는 중…");
+      // A post whose protection changes (on, off, or a new password) takes its replies along.
+      let replies: ReplyRewriteInput[] | undefined;
+      if (mode === "edit" && isRoot && rekey) {
+        const before = initial.protection ?? null;
+        const after = input.protection ?? null;
+        const sameKey = before === null
+          ? after === null
+          : after !== null && after.salt === before.salt && after.iterations === before.iterations;
+        if (!sameKey) replies = await rekey(after ? { password, salt: after.salt, iterations: after.iterations } : null);
+      }
       let id: string;
       if (mode === "create") {
         id = (await api<{ id: string }>("/api/entries", { method: "POST", json: { ...input, parentId } })).id;
       } else {
-        await api(`/api/entries/${entryId}`, { method: "PUT", json: input });
+        await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...(replies ? { replies } : {}) } });
         id = entryId!;
       }
       if (draftId) await deleteDraft(draftId).catch(() => {});
@@ -383,7 +400,7 @@ export function Composer({
         </label>
       </div>
 
-      {isProtected && (
+      {isProtected && isRoot && (
         <div className="password-box">
           <div className="row">
             <input type="password" autoComplete="new-password" placeholder="비밀번호" value={password} onChange={(e) => setTypedPassword({ pw: e.target.value, pw2: password2 })} />

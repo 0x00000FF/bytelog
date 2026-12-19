@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api-client";
 import { categoryHref, entryHref, formatDateTime } from "@/lib/format";
-import type { CommentOptions, Entry, Me, Thread } from "@/lib/types";
+import { openPayload } from "@/lib/protected-crypto";
+import type { CommentOptions, Entry, Me, Protection, Thread, ThreadKey } from "@/lib/types";
 import { GuestReply } from "./GuestReply";
 import { SignInOptions } from "./SignInOptions";
 import { Composer } from "./Composer";
@@ -26,8 +27,41 @@ export function ThreadView({ thread, me, options = NO_OPTIONS }: { thread: Threa
   );
 }
 
+/**
+ * The key replies in this thread are encrypted with, once a password known on the page opens the
+ * post. Null while the post is locked, or when it is not protected (then replies are plain).
+ */
+function useThreadKey(protection: Protection | null): ThreadKey | null {
+  const { known } = useUnlock();
+  const [key, setKey] = useState<ThreadKey | null>(null);
+  useEffect(() => {
+    if (!protection || key) return;
+    let live = true;
+    void (async () => {
+      for (const password of known) {
+        try {
+          await openPayload(password, protection);
+          if (live) setKey({ password, salt: protection.salt, iterations: protection.iterations });
+          return;
+        } catch { /* not this one */ }
+      }
+    })();
+    return () => { live = false; };
+  }, [protection, known, key]);
+  return key;
+}
+
+interface ReplyKey {
+  /** The post is protected but not opened yet: no replying until it is. */
+  locked: boolean;
+  key: ThreadKey | null;
+}
+
 function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; options: CommentOptions }) {
   const { entry, ancestors, replies, referencedBy, replyMustBeProtected } = thread;
+  const post = entry.parentId === null ? entry : ancestors[0];
+  const threadKey = useThreadKey(replyMustBeProtected ? post?.protection ?? null : null);
+  const replyKey: ReplyKey = { locked: replyMustBeProtected && threadKey === null, key: threadKey };
   const children = new Map<string, Entry[]>();
   for (const r of replies) {
     const list = children.get(r.parentId!) ?? [];
@@ -63,21 +97,21 @@ function ThreadInner({ thread, me, options }: { thread: Thread; me: Me | null; o
       <section className="replies">
         <h2>댓글 {replies.filter((r) => !r.deleted).length > 0 && <span className="muted">{replies.filter((r) => !r.deleted).length}</span>}</h2>
         {!entry.deleted && (me
-          ? <ReplyBox parent={entry} protectedThread={replyMustBeProtected} startOpen />
+          ? <ReplyBox parent={entry} replyKey={replyKey} startOpen />
           : (
             <>
               <SignInOptions options={options} returnUrl={`/e/${entry.id}`} />
-              {options.guests && <GuestReply parentId={entry.id} protectedThread={replyMustBeProtected} />}
+              {options.guests && <GuestReply parentId={entry.id} replyKey={replyKey} />}
             </>
           ))}
-        <ReplyTree parentId={entry.id} children_={children} me={me} protectedThread={replyMustBeProtected} guests={options.guests} />
+        <ReplyTree parentId={entry.id} children_={children} me={me} replyKey={replyKey} guests={options.guests} />
       </section>
     </>
   );
 }
 
-function ReplyTree({ parentId, children_, me, protectedThread, guests }: {
-  parentId: string; children_: Map<string, Entry[]>; me: Me | null; protectedThread: boolean; guests: boolean;
+function ReplyTree({ parentId, children_, me, replyKey, guests }: {
+  parentId: string; children_: Map<string, Entry[]>; me: Me | null; replyKey: ReplyKey; guests: boolean;
 }) {
   const list = children_.get(parentId);
   if (!list) return null;
@@ -85,31 +119,29 @@ function ReplyTree({ parentId, children_, me, protectedThread, guests }: {
     <ol className="reply-tree">
       {list.map((r) => (
         <li key={r.id} id={`e-${r.id}`}>
-          <EntryArticle entry={r} me={me} guests={guests} protectedThread={protectedThread || r.visibility === "protected"} />
-          <ReplyTree parentId={r.id} children_={children_} me={me} guests={guests} protectedThread={protectedThread || r.visibility === "protected"} />
+          <EntryArticle entry={r} me={me} guests={guests} replyKey={replyKey} />
+          <ReplyTree parentId={r.id} children_={children_} me={me} guests={guests} replyKey={replyKey} />
         </li>
       ))}
     </ol>
   );
 }
 
-function ReplyBox({ parent, protectedThread, startOpen = false, onClose }: {
-  parent: Entry; protectedThread: boolean; startOpen?: boolean; onClose?: () => void;
+function ReplyBox({ parent, replyKey, startOpen = false, onClose }: {
+  parent: Entry; replyKey: ReplyKey; startOpen?: boolean; onClose?: () => void;
 }) {
   const router = useRouter();
-  const { known } = useUnlock();
   const [open, setOpen] = useState(startOpen);
   const [key, setKey] = useState(0);
-  if (!open) return null;
+  if (!open || replyKey.locked) return null;
   return (
     <Composer
-      key={key}
+      key={`${key}-${replyKey.key ? "sealed" : "plain"}`}
       mode="create"
       parentId={parent.id}
       isRoot={false}
       compact
-      protectedThread={protectedThread}
-      defaultPassword={protectedThread ? known[0] : undefined}
+      threadKey={replyKey.key}
       onCancel={onClose ? () => { setOpen(false); onClose(); } : undefined}
       onDone={() => {
         setKey((k) => k + 1);
@@ -121,8 +153,8 @@ function ReplyBox({ parent, protectedThread, startOpen = false, onClose }: {
 }
 
 /** One entry — a post or a reply; they are the same thing and render the same way. */
-function EntryArticle({ entry, isPage = false, me, protectedThread = false, guests = false }: {
-  entry: Entry; isPage?: boolean; me: Me | null; protectedThread?: boolean; guests?: boolean;
+function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
+  entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean;
 }) {
   const router = useRouter();
   const [replying, setReplying] = useState(false);
@@ -159,7 +191,7 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false, gues
           <time dateTime={entry.createdAt}>{formatDateTime(entry.createdAt)}</time>
         </Link>
         {entry.updatedAt !== entry.createdAt && <span className="muted">(수정됨)</span>}
-        <VisibilityBadge visibility={entry.visibility} />
+        <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility} />
       </div>
     </header>
   );
@@ -191,7 +223,7 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false, gues
       <TagList tags={entry.tags} />
 
       <footer className="entry-actions">
-        {(me || guests) && !isPage && (
+        {(me || guests) && !isPage && replyKey && !replyKey.locked && (
           <button type="button" className="link-button" onClick={() => setReplying((r) => !r)}>
             <Icon icon={faReply} /> 답글
           </button>
@@ -207,9 +239,9 @@ function EntryArticle({ entry, isPage = false, me, protectedThread = false, gues
         )}
         {error && <span className="error">{error}</span>}
       </footer>
-      {replying && (me
-        ? <ReplyBox parent={entry} protectedThread={protectedThread} startOpen onClose={() => setReplying(false)} />
-        : <GuestReply parentId={entry.id} protectedThread={protectedThread} onDone={() => setReplying(false)} />)}
+      {replying && replyKey && (me
+        ? <ReplyBox parent={entry} replyKey={replyKey} startOpen onClose={() => setReplying(false)} />
+        : <GuestReply parentId={entry.id} replyKey={replyKey} onDone={() => setReplying(false)} />)}
     </article>
   );
 }

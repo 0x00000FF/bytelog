@@ -13,12 +13,13 @@ async function Edit({ params }: { params: PageProps<"/e/[id]/edit">["params"] })
   const [thread, auth] = await Promise.all([apiGet<Thread>(`/api/entries/${encodeURIComponent(id)}`), getAuthState()]);
   if (!auth.user) redirect(`/login?next=/e/${id}/edit`);
   if (!thread || !thread.entry.canEdit) notFound();
-  // In a protected thread an entry may only be protected or private. Ancestors decide that.
-  const parentProtected = thread.ancestors.some((a) => a.visibility === "protected");
+  // A reply in a protected post's thread is encrypted with the post's key.
+  const post = thread.ancestors[0];
+  const postProtection = thread.replyMustBeProtected && post ? post.protection : null;
   return (
     <>
       <h1 className="page-title">{thread.entry.parentId ? "댓글 수정" : "글 수정"}</h1>
-      <EditEntry entry={thread.entry} protectedThread={parentProtected} />
+      <EditEntry entry={thread.entry} postProtection={postProtection} />
     </>
   );
 }
