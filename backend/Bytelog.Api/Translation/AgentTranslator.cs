@@ -153,11 +153,15 @@ public sealed partial class AgentTranslator(AgentCatalog catalog, ILogger<AgentT
         return args;
     }
 
-    /// <summary>PATH and HOME (the CLIs keep their login under HOME), plus what turns off updates and telemetry.</summary>
+    /// <summary>
+    /// PATH, HOME (the CLIs keep their login under HOME) and USER/LOGNAME (on macOS Claude Code reads
+    /// its subscription login from the user's keychain, which it can't find without them), plus what
+    /// turns off updates and telemetry. Nothing else of the server's environment is passed on.
+    /// </summary>
     internal static Dictionary<string, string> EnvironmentFor(string kind, string? anthropicKey)
     {
         var env = new Dictionary<string, string>();
-        foreach (var name in new[] { "PATH", "HOME" })
+        foreach (var name in new[] { "PATH", "HOME", "USER", "LOGNAME" })
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } v) env[name] = v;
         if (kind == AgentCatalog.Claude)
         {
