@@ -1,31 +1,14 @@
-import type { Metadata } from "next";
-import Link from "next/link";
-import { Suspense } from "react";
-import { Loading } from "@/components/Loading";
-import { Icon, faChevronLeft } from "@/components/icons";
-import { getI18n } from "@/i18n/server";
-import { UserDetail } from "./UserDetail";
+import { UserOverview } from "./UserOverview";
+import { UserPage, userMetadata } from "./UserPage";
 
-type Params = PageProps<"/[lang]/admin/users/[username]">["params"];
-
-export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
-  return { title: decodeURIComponent((await params).username) };
+export function generateMetadata({ params }: PageProps<"/[lang]/admin/users/[username]">) {
+  return userMetadata(params);
 }
 
-async function Detail({ params }: { params: Params }) {
-  return <UserDetail username={decodeURIComponent((await params).username)} />;
-}
-
-export default async function Page({ params }: PageProps<"/[lang]/admin/users/[username]">) {
-  const { m } = await getI18n();
+export default function Page({ params }: PageProps<"/[lang]/admin/users/[username]">) {
   return (
-    <>
-      <nav className="admin-back">
-        <Link href="/admin/users"><Icon icon={faChevronLeft} /> {m.admin.tabs.users}</Link>
-      </nav>
-      <Suspense fallback={<Loading />}>
-        <Detail params={params} />
-      </Suspense>
-    </>
+    <UserPage params={params} active="overview">
+      <UserOverview />
+    </UserPage>
   );
 }

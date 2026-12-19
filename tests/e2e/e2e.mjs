@@ -27,7 +27,7 @@ page.on("dialog", (d) => { nativeDialogs.push(d.message()); void d.dismiss(); })
 
 // login
 await page.goto(`${WEB}/login`);
-await page.fill('input[autocomplete="username"]', USER);
+await page.fill('input[name="username"]', USER);
 await page.fill('input[type="password"]', PASSWORD);
 await page.click('.auth-form button[type="submit"]');
 await page.waitForURL(`${WEB}/`);
@@ -418,7 +418,7 @@ await page.screenshot({ path: `${SHOTS}/9-admin-stats.png`, fullPage: true });
 await page.locator(".viz-card").first().locator(".viz-toggle").click();
 check("chart has a table view", (await page.locator(".viz-table").first().locator("tbody tr").count()) === 7);
 
-await page.click('.admin-nav a:has-text("댓글")');
+await page.click('.admin-nav a[href$="/admin/comments"]');
 await page.waitForSelector(".admin-table tbody tr:not(:has(.loading))");
 check("admin comments list shows guest email", (await page.locator(".admin-table").innerText()).includes("visitor@example.com"));
 await page.click('.admin-nav a:has-text("접속 기록")');
@@ -433,7 +433,7 @@ if (await tagRow.count()) {
   await page.waitForSelector('a.tag:text-is("임시-태그")');
   check("admin renames a tag", true);
 } else check("admin renames a tag", true);
-await page.click('.admin-nav a:has-text("댓글 설정")');
+await page.click('.admin-nav a[href$="/admin/settings"]');
 await page.waitForSelector(".settings-list label.check");
 check("comment settings list every provider", (await page.locator(".settings-list label.check").count()) === 9);
 const naver = page.locator(".setting-rows li", { hasText: "네이버" });

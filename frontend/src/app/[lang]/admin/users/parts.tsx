@@ -22,6 +22,9 @@ export interface UserAdmin {
   comments: number;
   you: boolean;
   avatarUrl?: string | null;
+  emailVerified?: boolean;
+  pendingEmail?: string | null;
+  passkeys?: number;
 }
 
 export interface UserSession {
@@ -40,17 +43,29 @@ export interface LoginEvent {
   result: string;
 }
 
+/** An account at another service linked to the user. */
+export interface UserIdentity {
+  id: number;
+  provider: string;
+  email: string | null;
+  displayName: string | null;
+  linkedAt: string;
+  lastUsedAt: string | null;
+}
+
 /** GET /api/admin/users/{username}. */
 export interface UserAdminDetail extends UserAdmin {
   sessions: UserSession[];
   logins: LoginEvent[];
+  identities?: UserIdentity[];
 }
 
-/** The contract's flat shape, or the user nested under `user` next to its sessions and sign-ins. */
-export type UserAdminDetailResponse = UserAdminDetail | { user: UserAdmin; sessions: UserSession[]; logins: LoginEvent[] };
+/** The contract's flat shape, or the user nested under `user` next to its sessions, sign-ins and identities. */
+export type UserAdminDetailResponse = UserAdminDetail
+  | { user: UserAdmin; sessions: UserSession[]; logins: LoginEvent[]; identities?: UserIdentity[] };
 
 export const detailOf = (d: UserAdminDetailResponse): UserAdminDetail =>
-  "user" in d ? { ...d.user, sessions: d.sessions, logins: d.logins } : d;
+  "user" in d ? { ...d.user, sessions: d.sessions, logins: d.logins, identities: d.identities } : d;
 
 export const userHref = (username: string) => `/admin/users/${encodeURIComponent(username)}`;
 
@@ -58,7 +73,8 @@ export const userHref = (username: string) => `/admin/users/${encodeURIComponent
 export function KindBadge({ user }: { user: UserAdmin }) {
   const { m } = useI18n();
   if (user.kind === "external" && user.provider) {
-    const name = (m.common.providers as Record<string, string>)[user.provider] ?? user.provider;
+    const name = (m.common.providers as Record<string, string>)[user.provider]
+      ?? (user.provider === "oidc" ? m.admin.settings.oidc : user.provider);
     return <span className="badge badge-kind"><ProviderIcon provider={user.provider} /> {name}</span>;
   }
   return <span className="badge badge-kind">{m.users.kinds[user.kind]}</span>;

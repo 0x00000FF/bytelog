@@ -8,6 +8,23 @@ export interface Security {
   provider: string | null;
   hasPassword: boolean;
   twoFactor: TwoFactorState;
+  passkeys?: number;
+}
+
+/** GET /api/me/email: the confirmed address and one waiting for its link. */
+export interface EmailState {
+  email: string | null;
+  verified: boolean;
+  pending: string | null;
+}
+
+/** GET /api/me/passkeys items. */
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  backedUp: boolean;
 }
 
 export interface Session {
@@ -25,4 +42,14 @@ export interface LoginEvent {
   userAgent: string | null;
   method: "password" | "sns" | "2fa";
   result: "success" | "wrong_password" | "two_factor_failed" | "suspended";
+}
+
+/** GET /api/me/identities items: accounts at other services linked to this one. */
+export interface Identity {
+  id: number;
+  provider: string;
+  email: string | null;
+  displayName: string | null;
+  linkedAt: string;
+  lastUsedAt: string | null;
 }

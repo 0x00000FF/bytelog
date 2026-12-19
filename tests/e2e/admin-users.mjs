@@ -76,8 +76,26 @@ const accept = async (page) => {
   await page.click('dialog.confirm-dialog[open] button[type="submit"]');
   await page.waitForSelector("dialog.confirm-dialog[open]", { state: "detached" }).catch(() => {});
 };
-const actionButton = (page, label) => page.locator(".user-actions button", { hasText: label });
+// Client navigation keeps the page it left mounted but hidden, so only visible parts count.
+const actionButton = (page, label) => page.locator(".user-actions button >> visible=true", { hasText: label });
 const waitIdle = (page) => page.waitForFunction(() => !document.querySelector(".user-actions .fa-spinner, .user-detail .loading"));
+const userTabs = (page) => page.locator(".page-tabs a >> visible=true").allInnerTexts();
+const activeUserTab = (page) => page.locator('.page-tabs a[aria-current="page"] >> visible=true').allInnerTexts();
+const userTab = (page, label) => page.locator(".page-tabs a >> visible=true", { hasText: label });
+const table = (page) => page.locator(".user-detail .admin-table >> visible=true");
+/** Clicks a tab in the visible tab bar; returns the tab that bar marks a frame later (before the next page arrives). */
+const clickTab = (page, label) => page.evaluate(async (label) => {
+  const bar = [...document.querySelectorAll(".page-tabs")].find((n) => n.checkVisibility());
+  [...bar.querySelectorAll("a")].find((a) => a.textContent === label).click();
+  await new Promise(requestAnimationFrame);
+  return bar.querySelector('a[aria-current="page"]')?.textContent;
+}, label);
+/** The active user tab as the server sends it, before any script runs. */
+const htmlActiveTab = async (path) => {
+  const html = await (await fetch(`${WEB}${path}`, { headers: { cookie: owner.cookie } })).text();
+  const bar = /<nav class="page-tabs"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
+  return [...bar.matchAll(/<a [^>]*aria-current="page"[^>]*href="([^"]+)"[^>]*>([^<]*)</g)].map((x) => `${x[1]} ${x[2]}`).join();
+};
 
 let restored = false;
 try {
@@ -88,7 +106,7 @@ try {
   await p.goto(`${WEB}/admin/users`);
   check("ko: users heading", (await p.locator("h1.admin-title").innerText()) === "사용자");
   check("ko: sidebar has users and site tabs",
-    (await p.locator(".admin-nav").innerText()).includes("사용자") && (await p.locator(".admin-nav").innerText()).includes("사이트 설정"));
+    (await p.locator(".admin-nav").innerText()).includes("사용자") && (await p.locator(".admin-nav").innerText()).includes("사이트"));
   await p.waitForSelector(".user-table tbody tr .user-cell");
   check("ko: count shown", /\d+명/.test(await p.locator(".admin-toolbar .muted").innerText()));
   check("ko: owner listed as admin and you",
@@ -122,12 +140,41 @@ try {
   await waitIdle(p);
   check("ko: detail header shows the user", (await p.locator(".user-head").innerText()).includes(`@${tmpName}`));
   check("ko: title is the username", (await p.title()).startsWith(tmpName));
-  const labels = async () => (await p.locator(".user-actions button").allInnerTexts()).map((s) => s.trim());
+  check("ko: user tabs", (await userTabs(p)).join("|") === "개요|세션|로그인 기록", (await userTabs(p)).join("|"));
+  check("ko: overview tab active", (await activeUserTab(p)).join("|") === "개요");
+  check("ko: overview has the facts and no tables", (await p.locator(".user-facts").count()) === 1 && (await p.locator(".user-detail .admin-table").count()) === 0);
+  const labels = async () => (await p.locator(".user-actions button >> visible=true").allInnerTexts()).map((s) => s.trim());
   let l = await labels();
   check("ko: member actions shown", ["관리자 지정", "정지", "모든 세션 로그아웃", "비밀번호 재설정"].every((x) => l.includes(x)), l.join(", "));
   check("ko: 2FA off → no turn-off action", !l.includes("2단계 인증 해제"));
-  check("ko: register session listed", (await p.locator(".user-section").first().locator("tbody tr td.ua").count()) >= 1);
   await shot(p, "admin-user-detail-ko");
+  for (const [path, label] of [["", "개요"], ["/sessions", "세션"], ["/logins", "로그인 기록"]]) {
+    const href = `/admin/users/${tmpName}${path}`;
+    const active = await htmlActiveTab(href);
+    check(`html: ${path || "overview"} has its tab active`, active === `${href} ${label}`, active);
+  }
+
+  // tab bar → sessions → sign-ins → overview
+  check("ko: a clicked user tab is marked at once", (await clickTab(p, "세션")) === "세션");
+  await p.waitForURL(`**/admin/users/${tmpName}/sessions`);
+  await waitIdle(p);
+  check("ko: sessions tab active", (await activeUserTab(p)).join("|") === "세션");
+  check("ko: sessions page shows the same head", (await p.locator(".user-head >> visible=true").innerText()).includes(`@${tmpName}`));
+  check("ko: register session listed", (await table(p).locator("tbody tr td.ua").count()) >= 1);
+  check("ko: sessions page has no facts", (await p.locator(".user-facts").filter({ visible: true }).count()) === 0);
+  check("ko: sessions title", (await p.title()).startsWith(`${tmpName} · 세션`), await p.title());
+  await shot(p, "admin-user-sessions-ko");
+  await userTab(p, "로그인 기록").click();
+  await p.waitForURL(`**/admin/users/${tmpName}/logins`);
+  await waitIdle(p);
+  check("ko: sign-ins tab active", (await activeUserTab(p)).join("|") === "로그인 기록");
+  check("ko: sign-ins page has the history table", (await table(p).locator("thead").innerText()).includes("결과"));
+  check("ko: sign-ins title", (await p.title()).startsWith(`${tmpName} · 로그인 기록`), await p.title());
+  await userTab(p, "개요").click();
+  await p.waitForURL(`**/admin/users/${tmpName}`);
+  await waitIdle(p);
+  check("ko: back on the overview", (await activeUserTab(p)).join("|") === "개요" && (await labels()).includes("비밀번호 재설정"));
+  check("ko: sidebar keeps users highlighted", (await p.locator(".admin-nav a.active").innerText()).includes("사용자"));
 
   // role
   await actionButton(p, "관리자 지정").click();
@@ -183,20 +230,26 @@ try {
   tmpCookie = (await login(tmpName, tmpPassword2)).cookie;
   check("api: new password works", !!tmpCookie);
 
-  // revoke sessions
-  await p.reload();
+  // revoke sessions, from the sessions page
+  await p.goto(`${WEB}/admin/users/${tmpName}/sessions`);
   await p.waitForSelector(".user-head");
   await waitIdle(p);
-  check("ko: new session listed", (await p.locator(".user-section").first().locator("tbody td.ua").count()) >= 1);
+  check("ko: new session listed", (await table(p).locator("tbody td.ua").count()) >= 1);
   await actionButton(p, "모든 세션 로그아웃").click();
   await accept(p);
   await p.waitForSelector(".user-detail > .saved-note");
   await waitIdle(p);
-  check("ko: sessions table empty", (await p.locator(".user-section").first().locator("tbody").innerText()).includes("세션 없음"));
+  check("ko: sessions table empty", (await table(p).locator("tbody").innerText()).includes("세션 없음"));
   check("ko: revoke action hidden without sessions", !(await labels()).includes("모든 세션 로그아웃"));
   check("api: revoked session signed out", (await stateOf(tmpCookie))?.user === null);
-  check("ko: sign-ins listed", (await p.locator(".user-section").nth(1).locator("tbody .badge").count()) >= 2);
   await shot(p, "admin-user-actions-ko");
+  await p.goto(`${WEB}/admin/users/${tmpName}/logins`);
+  await waitIdle(p);
+  check("ko: sign-ins listed", (await table(p).locator("tbody .badge").count()) >= 2);
+  await shot(p, "admin-user-logins-ko");
+  await p.goto(`${WEB}/admin/users/${tmpName}`);
+  await waitIdle(p);
+  check("ko: overview hides revoke without sessions", !(await labels()).includes("모든 세션 로그아웃"));
 
   // yourself: no role/suspend
   await p.goto(`${WEB}/admin/users/${USER}`);
@@ -266,8 +319,15 @@ try {
   await e.waitForSelector(".user-head");
   await e.waitForFunction(() => !document.querySelector(".user-detail .loading"));
   check("en: actions in English", (await e.locator(".user-actions").innerText()).includes("Make admin"));
+  check("en: tabs in English", (await userTabs(e)).join("|") === "Overview|Sessions|Sign-in history", (await userTabs(e)).join("|"));
   check("en: no Korean UI on detail", (await hangul()).length === 0, (await hangul()).join(" | "));
   await shot(e, "admin-user-detail-en");
+  for (const path of ["sessions", "logins"]) {
+    await e.goto(`${WEB}/admin/users/${tmpName}/${path}`);
+    await e.waitForSelector(".user-head");
+    await e.waitForFunction(() => !document.querySelector(".user-detail .loading"));
+    check(`en: no Korean UI on ${path}`, (await hangul()).length === 0, (await hangul()).join(" | "));
+  }
   await e.goto(`${WEB}/admin/site`);
   await e.waitForSelector('.site-settings input[name="name"]');
   check("en: site heading", (await e.locator("h1.admin-title").innerText()) === "Site settings");

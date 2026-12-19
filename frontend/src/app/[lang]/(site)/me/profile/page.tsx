@@ -5,6 +5,7 @@ import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Profile } from "@/lib/types";
+import { AccountHead } from "../_account/AccountTabs";
 import { ProfileForm } from "./ProfileForm";
 
 export async function generateMetadata() {
@@ -19,11 +20,10 @@ async function Load() {
   return profile && <ProfileForm profile={profile} />;
 }
 
-export default async function Page() {
-  const { m } = await getI18n();
+export default function Page() {
   return (
     <>
-      <h1 className="page-title">{m.profile.form.title}</h1>
+      <AccountHead active="profile" />
       <Suspense fallback={<Loading />}>
         <Load />
       </Suspense>
