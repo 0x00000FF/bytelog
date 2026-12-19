@@ -160,7 +160,15 @@ cd frontend && npm install && npm run dev                        # http://localh
 설정은 `backend/Bytelog.Api/appsettings.json`에 있다. 운영 값은 환경변수로 넣는다
 (`ConnectionStrings__Bytelog`, `ConnectionStrings__Redis`,
 `ReverseProxy__KnownProxies__0` 등). Next.js의 `API_INTERNAL_URL`은 **빌드 시점**에
-rewrite로 고정된다.
+rewrite로 고정된다. `SITE_URL`(예: `https://blog.example.com`)도 빌드 전에 정한다. 공유
+미리보기(Open Graph, 트위터 카드)와 canonical 주소가 이 값으로 절대 URL이 된다.
+
+### 공유 미리보기
+
+글 페이지는 `og:*`(article: 작성·수정 시각, 글쓴이, 태그, 카테고리), `twitter:*`, canonical을
+낸다. 평문 글에 이미지가 첨부되어 있으면 첫 이미지로 큰 카드(`summary_large_image`)를 쓴다.
+보호된 글은 제목과 "비밀번호로 보호된 글"만 내보낸다. 링크공개 글도 미리보기는 나오지만
+`noindex`다.
 
 ## 다국어 (한국어 · English · 日本語)
 

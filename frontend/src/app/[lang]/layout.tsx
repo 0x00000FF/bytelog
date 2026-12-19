@@ -12,16 +12,23 @@ import { I18nProvider } from "@/i18n/client";
 import { LOCALES } from "@/i18n/config";
 import { MESSAGES } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
+import { SITE_NAME, SITE_URL, ogBase } from "@/lib/site";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 
 export function generateStaticParams() {
   return LOCALES.map((lang) => ({ lang }));
 }
 
-export const metadata: Metadata = {
-  title: { default: "bytelog", template: "%s · bytelog" },
-  description: "bytelog",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocale();
+  return {
+    metadataBase: SITE_URL,
+    title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
+    description: SITE_NAME,
+    openGraph: { ...ogBase(locale), type: "website" },
+    twitter: { card: "summary" },
+  };
+}
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
   const locale = await getLocale();

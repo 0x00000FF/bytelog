@@ -7,6 +7,9 @@ export const LOCALE_COOKIE = "bytelog-lang";
 
 export const LOCALE_NAMES: Record<Locale, string> = { ko: "한국어", en: "English", ja: "日本語" };
 
+/** Open Graph locales (og:locale). */
+export const OG_LOCALE: Record<Locale, string> = { ko: "ko_KR", en: "en_US", ja: "ja_JP" };
+
 /** BCP 47 tags for Intl (dates, numbers, plural rules). */
 export const INTL_LOCALE: Record<Locale, string> = { ko: "ko-KR", en: "en-US", ja: "ja-JP" };
 

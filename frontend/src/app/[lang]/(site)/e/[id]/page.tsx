@@ -6,20 +6,43 @@ import { ThreadView } from "@/components/ThreadView";
 import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
+import { ogBase, summary } from "@/lib/site";
 import type { CommentOptions, Thread } from "@/lib/types";
 
 const getThread = (id: string) => apiGet<Thread>(`/api/entries/${encodeURIComponent(id)}`);
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/e/[id]">): Promise<Metadata> {
   const { id } = await params;
-  const [thread, { m }] = await Promise.all([getThread(id), getI18n()]);
+  const [thread, { m, locale }] = await Promise.all([getThread(id), getI18n()]);
   if (!thread || thread.entry.deleted) return { title: m.pages.entry.notFound, robots: { index: false } };
   const e = thread.entry;
+  const post = e.parentId === null ? e : thread.ancestors[0];
+  const title = e.title ?? post?.title ?? m.pages.entry.replyTitle;
+  const description = e.protection ? m.pages.entry.protectedDescription : summary(e.body) || undefined;
+  const url = `/e/${e.id}`;
+  // A shared link previews with the first attached picture, when the entry shows it in the clear.
+  const image = e.protection ? undefined : e.files.find((f) => /^image\/(png|jpeg|gif|webp)$/.test(f.contentType));
+  const images = image ? [{ url: image.url, alt: image.name }] : undefined;
   return {
-    title: e.title ?? thread.ancestors[0]?.title ?? m.pages.entry.replyTitle,
-    description: e.protection ? m.pages.entry.protectedDescription : e.body.slice(0, 160),
-    // Only public entries are meant to be found.
+    title,
+    description,
+    alternates: { canonical: url },
+    // Only public entries are meant to be found; an unlisted link still previews when shared.
     robots: e.visibility === "public" ? undefined : { index: false, follow: false },
+    openGraph: {
+      ...ogBase(locale),
+      type: "article",
+      url,
+      title,
+      description,
+      publishedTime: e.createdAt,
+      modifiedTime: e.updatedAt,
+      authors: e.author ? [e.author.name] : undefined,
+      section: post?.category?.name,
+      tags: e.tags,
+      images,
+    },
+    twitter: { card: images ? "summary_large_image" : "summary", title, description, images },
   };
 }
 
