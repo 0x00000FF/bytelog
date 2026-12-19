@@ -3,7 +3,7 @@ import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { categoryHref } from "@/lib/format";
 import type { Category } from "@/lib/types";
-import { Icon, faFolder, faTag } from "./icons";
+import { Icon, faFolder, faRss, faTag } from "./icons";
 
 interface TagCount { name: string; count: number }
 
@@ -41,6 +41,10 @@ export async function Sidebar() {
           </ul>
         </section>
       )}
+      <section className="side-section">
+        {/* A file, not a page: a plain link, no client-side navigation. */}
+        <a href="/rss.xml" className="side-feed" type="application/rss+xml"><Icon icon={faRss} /> {m.entry.sidebar.rss}</a>
+      </section>
     </>
   );
 }

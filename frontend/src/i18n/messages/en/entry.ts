@@ -15,6 +15,7 @@ export const entry: Messages["entry"] = {
   confirmDeleteReply: "Delete this comment?",
   references: "References",
   sidebar: {
+    rss: "Subscribe via RSS",
     categories: "Categories",
     tags: "Tags",
   },

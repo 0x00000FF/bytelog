@@ -28,6 +28,12 @@ export async function generateMetadata(): Promise<Metadata> {
     description: site.description || site.name,
     openGraph: { ...og, type: "website" },
     twitter: { card: "summary" },
+    alternates: {
+      types: {
+        "application/rss+xml": [{ url: "/rss.xml", title: site.name }],
+        "application/atom+xml": [{ url: "/atom.xml", title: site.name }],
+      },
+    },
   };
 }
 

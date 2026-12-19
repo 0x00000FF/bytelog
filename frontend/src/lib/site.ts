@@ -11,6 +11,8 @@ export interface SiteInfo {
   siteUrl: string | null;
   registrationOpen: boolean;
   postPolicy: "admins" | "members";
+  /** New accounts must confirm an email address before posting or commenting. */
+  requireEmailVerification?: boolean;
 }
 
 /** Used until the API answers (e.g. a build with the API down). */

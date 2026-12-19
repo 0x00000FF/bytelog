@@ -6,7 +6,7 @@ import { ThreadView } from "@/components/ThreadView";
 import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
-import { ogBase, summary } from "@/lib/site";
+import { getSite, ogBase, summary } from "@/lib/site";
 import type { CommentOptions, Thread } from "@/lib/types";
 
 const getThread = (id: string) => apiGet<Thread>(`/api/entries/${encodeURIComponent(id)}`);
@@ -26,7 +26,14 @@ export async function generateMetadata({ params }: PageProps<"/[lang]/e/[id]">):
   return {
     title,
     description,
-    alternates: { canonical: url },
+    // Next.js replaces `alternates` as a whole, so the feed link is repeated here.
+    alternates: {
+      canonical: url,
+      types: {
+        "application/rss+xml": [{ url: "/rss.xml", title: (await getSite()).name }],
+        "application/atom+xml": [{ url: "/atom.xml", title: (await getSite()).name }],
+      },
+    },
     // Only public entries are meant to be found; an unlisted link still previews when shared.
     robots: e.visibility === "public" ? undefined : { index: false, follow: false },
     openGraph: {

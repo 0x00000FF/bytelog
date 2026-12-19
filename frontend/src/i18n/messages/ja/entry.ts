@@ -15,6 +15,7 @@ export const entry: Messages["entry"] = {
   confirmDeleteReply: "このコメントを削除しますか？",
   references: "参考文献",
   sidebar: {
+    rss: "RSS で購読",
     categories: "カテゴリー",
     tags: "タグ",
   },

@@ -14,6 +14,7 @@ export const entry = {
   confirmDeleteReply: "이 댓글을 삭제할까요?",
   references: "레퍼런스",
   sidebar: {
+    rss: "RSS 구독",
     categories: "카테고리",
     tags: "태그",
   },
