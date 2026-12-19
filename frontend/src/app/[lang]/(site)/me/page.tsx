@@ -37,7 +37,10 @@ export default async function Page({ searchParams }: PageProps<"/[lang]/me">) {
     <>
       <div className="page-head">
         <h1 className="page-title">{m.profile.me.title}</h1>
-        <Link href="/me/profile" className="link-button">{m.profile.me.editProfile}</Link>
+        <span className="page-head-links">
+          <Link href="/me/profile" className="link-button">{m.profile.me.editProfile}</Link>
+          <Link href="/me/security" className="link-button">{m.account.title}</Link>
+        </span>
       </div>
       <Suspense fallback={null}>
         <Drafts />

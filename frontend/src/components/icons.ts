@@ -6,6 +6,7 @@ config.autoAddCss = false;
 export { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 export {
   faArrowUpRightFromSquare,
+  faBan,
   faChartLine,
   faCheck,
   faChevronDown,
@@ -40,6 +41,7 @@ export {
   faRightFromBracket,
   faRightToBracket,
   faRotateLeft,
+  faShieldHalved,
   faSliders,
   faSpinner,
   faTag,
@@ -47,7 +49,10 @@ export {
   faTrash,
   faUnlock,
   faUser,
+  faUserCheck,
   faUserPlus,
+  faUsers,
+  faUserShield,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 

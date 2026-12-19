@@ -3,15 +3,17 @@ import { plural } from "@/i18n/format";
 /** The admin area: sidebar, statistics, entry/tag/category/visit lists, comment settings. */
 export const admin = {
   title: "관리",
-  titleTemplate: "%s · 관리 · bytelog",
+  titleTemplate: "%s · 관리 · {site}",
   tabs: {
     stats: "통계",
     posts: "글",
     comments: "댓글",
     tags: "태그",
     categories: "카테고리",
+    users: "사용자",
     visits: "접속 기록",
     settings: "댓글 설정",
+    site: "사이트 설정",
   },
   saveOf: "{name} 저장",
   deleteOf: "{name} 삭제",

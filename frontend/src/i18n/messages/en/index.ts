@@ -10,5 +10,8 @@ import { pages } from "./pages";
 import { admin } from "./admin";
 import { charts } from "./charts";
 import { errors } from "./errors";
+import { account } from "./account";
+import { users } from "./users";
+import { site } from "./site";
 
-export const en: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors };
+export const en: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site };

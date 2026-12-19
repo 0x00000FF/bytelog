@@ -3,15 +3,17 @@ import type { Messages } from "../ko";
 
 export const admin: Messages["admin"] = {
   title: "管理",
-  titleTemplate: "%s · 管理 · bytelog",
+  titleTemplate: "%s · 管理 · {site}",
   tabs: {
     stats: "統計",
     posts: "記事",
     comments: "コメント",
     tags: "タグ",
     categories: "カテゴリー",
+    users: "ユーザー",
     visits: "アクセスログ",
     settings: "コメント設定",
+    site: "サイト設定",
   },
   saveOf: "{name}を保存",
   deleteOf: "{name}を削除",

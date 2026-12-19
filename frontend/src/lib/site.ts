@@ -1,22 +1,69 @@
 import "server-only";
 import type { Metadata } from "next";
+import { cacheLife, cacheTag } from "next/cache";
 import { LOCALES, OG_LOCALE, type Locale } from "@/i18n/config";
+import { API_INTERNAL_URL } from "./api-server";
 
-export const SITE_NAME = "bytelog";
+/** What GET /api/site answers: the public part of the site settings. */
+export interface SiteInfo {
+  name: string;
+  description: string;
+  siteUrl: string | null;
+  registrationOpen: boolean;
+  postPolicy: "admins" | "members";
+}
+
+/** Used until the API answers (e.g. a build with the API down). */
+const FALLBACK: SiteInfo = { name: "bytelog", description: "", siteUrl: null, registrationOpen: false, postPolicy: "admins" };
+
+/** Cache tag of the site settings; the admin's save expires it. */
+export const SITE_TAG = "site";
 
 /**
- * The public address of the site. Shared links (Open Graph, Twitter cards, canonical URLs) need
- * absolute URLs; set SITE_URL (e.g. https://blog.example.com) before `next build`.
+ * The site settings, the same for every visitor and language, so they are cached and land in the
+ * static shell (header brand, root metadata). Saving the settings expires the "site" tag.
+ */
+export async function getSite(): Promise<SiteInfo> {
+  "use cache";
+  cacheTag(SITE_TAG);
+  try {
+    const res = await fetch(`${API_INTERNAL_URL}/api/site`);
+    if (!res.ok) throw new Error(`API /api/site -> ${res.status}`);
+    const site = (await res.json()) as SiteInfo;
+    cacheLife("days");
+    return site;
+  } catch {
+    cacheLife("minutes");
+    return FALLBACK;
+  }
+}
+
+/**
+ * The public address of the site, used for absolute URLs in shared links (Open Graph, Twitter
+ * cards, canonical URLs): the site URL from the settings, else SITE_URL (set before `next build`).
  */
 export const SITE_URL = new URL(process.env.SITE_URL ?? "http://localhost:3000");
+
+export async function siteUrl(): Promise<URL> {
+  const { siteUrl } = await getSite();
+  if (siteUrl) {
+    try {
+      return new URL(siteUrl);
+    } catch {
+      /* not a URL: fall back */
+    }
+  }
+  return SITE_URL;
+}
 
 /**
  * Open Graph fields every page shares. Next.js replaces `openGraph` as a whole per segment, so a
  * page that sets its own spreads these in.
  */
-export function ogBase(locale: Locale): NonNullable<Metadata["openGraph"]> {
+export async function ogBase(locale: Locale): Promise<NonNullable<Metadata["openGraph"]>> {
+  const { name } = await getSite();
   return {
-    siteName: SITE_NAME,
+    siteName: name,
     locale: OG_LOCALE[locale],
     alternateLocale: LOCALES.filter((l) => l !== locale).map((l) => OG_LOCALE[l]),
   };

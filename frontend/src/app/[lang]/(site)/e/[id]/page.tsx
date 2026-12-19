@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: PageProps<"/[lang]/e/[id]">):
     // Only public entries are meant to be found; an unlisted link still previews when shared.
     robots: e.visibility === "public" ? undefined : { index: false, follow: false },
     openGraph: {
-      ...ogBase(locale),
+      ...(await ogBase(locale)),
       type: "article",
       url,
       title,

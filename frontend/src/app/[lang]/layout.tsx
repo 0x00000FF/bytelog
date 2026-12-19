@@ -12,7 +12,7 @@ import { I18nProvider } from "@/i18n/client";
 import { LOCALES } from "@/i18n/config";
 import { MESSAGES } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
-import { SITE_NAME, SITE_URL, ogBase } from "@/lib/site";
+import { getSite, ogBase, siteUrl } from "@/lib/site";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 
 export function generateStaticParams() {
@@ -21,17 +21,18 @@ export function generateStaticParams() {
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
+  const [site, base, og] = await Promise.all([getSite(), siteUrl(), ogBase(locale)]);
   return {
-    metadataBase: SITE_URL,
-    title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
-    description: SITE_NAME,
-    openGraph: { ...ogBase(locale), type: "website" },
+    metadataBase: base,
+    title: { default: site.name, template: `%s · ${site.name}` },
+    description: site.description || site.name,
+    openGraph: { ...og, type: "website" },
     twitter: { card: "summary" },
   };
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
-  const locale = await getLocale();
+  const [locale, site] = await Promise.all([getLocale(), getSite()]);
   return (
     <html lang={locale} className={`${dotum.variable} ${batang.variable}`}>
       <body>
@@ -43,7 +44,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
             <header className="site-header">
               <div className="container header-inner">
                 <Link href="/" className="brand">
-                  <Icon icon={faFeather} /> bytelog
+                  <Icon icon={faFeather} /> {site.name}
                 </Link>
                 <Suspense fallback={<SearchBoxFallback />}>
                   <SearchBox />

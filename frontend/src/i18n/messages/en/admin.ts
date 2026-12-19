@@ -3,15 +3,17 @@ import type { Messages } from "../ko";
 
 export const admin: Messages["admin"] = {
   title: "Admin",
-  titleTemplate: "%s · Admin · bytelog",
+  titleTemplate: "%s · Admin · {site}",
   tabs: {
     stats: "Statistics",
     posts: "Posts",
     comments: "Comments",
     tags: "Tags",
     categories: "Categories",
+    users: "Users",
     visits: "Access log",
     settings: "Comment settings",
+    site: "Site settings",
   },
   saveOf: "Save {name}",
   deleteOf: "Delete {name}",
