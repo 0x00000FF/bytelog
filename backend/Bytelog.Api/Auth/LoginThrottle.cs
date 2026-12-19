@@ -28,8 +28,10 @@ public readonly record struct LoginAttempt(bool Blocked, TimeSpan RetryAfter, Ti
 /// <para>
 /// An attempt is counted when it starts, not when it fails: concurrent attempts each get their
 /// own number, so firing requests in parallel cannot slip past the delay or the limit. A
-/// successful login clears the count. The n-th attempt in the window waits (n-1) × step before
-/// the password is checked; the MaxFailures-th failure blocks the client for BlockMinutes.
+/// successful attempt takes back its own count and nothing else: the failures before it stay, so
+/// signing in to one's own account between guesses at another does not start the count over.
+/// The n-th attempt in the window waits (n-1) × step before the password is checked; the
+/// MaxFailures-th failure blocks the client for BlockMinutes.
 /// </para>
 /// </summary>
 public sealed class LoginThrottle(IConnectionMultiplexer redis, IOptions<LoginThrottleOptions> options)
@@ -58,6 +60,13 @@ public sealed class LoginThrottle(IConnectionMultiplexer redis, IOptions<LoginTh
         return 0
         """;
 
+    // KEYS[1] attempts counter: this attempt did not fail, so it is not counted.
+    private const string ForgiveScript = """
+        local n = tonumber(redis.call('GET', KEYS[1]))
+        if n and n > 0 then redis.call('DECR', KEYS[1]) end
+        return 0
+        """;
+
     private readonly LoginThrottleOptions _o = options.Value;
 
     public async Task<LoginAttempt> BeginAsync(string clientKey)
@@ -78,7 +87,15 @@ public sealed class LoginThrottle(IConnectionMultiplexer redis, IOptions<LoginTh
         return (long)r == 1;
     }
 
-    public Task SucceedAsync(string clientKey) => redis.GetDatabase().KeyDeleteAsync(Keys(clientKey)[0]);
+    /// <summary>The attempt succeeded: it stops counting, the failures around it do not.</summary>
+    public Task SucceedAsync(string clientKey) =>
+        redis.GetDatabase().ScriptEvaluateAsync(ForgiveScript, [Keys(clientKey)[0]]);
+
+    /// <summary>
+    /// Forgets the failures under a key only its owner can succeed at (an account's second step, a
+    /// signed-in user's password confirmation). Never for a client address.
+    /// </summary>
+    public Task ClearAsync(string accountKey) => redis.GetDatabase().KeyDeleteAsync(Keys(accountKey)[0]);
 
     private long BlockMs => (long)TimeSpan.FromMinutes(_o.BlockMinutes).TotalMilliseconds;
 

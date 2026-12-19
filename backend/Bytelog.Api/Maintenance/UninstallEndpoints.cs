@@ -139,7 +139,7 @@ public static class UninstallEndpoints
             : user.TwoFactor && !string.IsNullOrWhiteSpace(input.Code) && await twoFactor.CheckAsync(user.Id, input.Code.Trim());
         if (!second) return await Fail("code", "auth.2fa_invalid");
         await throttle.SucceedAsync(client);
-        await throttle.SucceedAsync(account);
+        await throttle.ClearAsync(account);
         return Results.Ok(new UninstallTokenDto(tokens.Issue(user.Id, site), (int)UninstallTokens.Lifetime.TotalSeconds));
     }
 

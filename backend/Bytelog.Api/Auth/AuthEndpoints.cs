@@ -214,7 +214,7 @@ public static partial class AuthEndpoints
             return TypedResults.Problem("auth.2fa_invalid", statusCode: StatusCodes.Status401Unauthorized);
         }
         await throttle.SucceedAsync(client);
-        await throttle.SucceedAsync(account);
+        await throttle.ClearAsync(account);
         tickets.Clear(ctx);
         if (user.Suspended)
         {
@@ -287,7 +287,7 @@ public static partial class AuthEndpoints
             await throttle.FailAsync(account, attempt);
             return TypedResults.Problem("passkey.failed", statusCode: StatusCodes.Status401Unauthorized);
         }
-        await throttle.SucceedAsync(account);
+        await throttle.ClearAsync(account);
         tickets.Clear(ctx);
         if (user!.Suspended)
         {
