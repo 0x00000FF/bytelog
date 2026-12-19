@@ -797,6 +797,94 @@ if (run("youtube")) {
   }
 }
 
+// ---- the link bar: a link in the text becomes a card, a video or code; edit, remove, copy ---------------------
+if (run("linkbar")) {
+  const OG = `http://127.0.0.1:${STAND_IN}/og.html?bar=${Date.now()}`;
+  const bar = page.locator(".ed-linkbar");
+  /** Types text and makes it a link (select it, Ctrl+K, the address). */
+  async function typeLink(text, url) {
+    await page.keyboard.type(text);
+    for (let i = 0; i < text.length; i++) await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Control+k");
+    await page.waitForSelector(".ed-popover input");
+    await page.locator(".ed-popover input").fill(url);
+    await page.locator(".ed-popover button[data-submit]").click();
+    await page.keyboard.press("End");
+  }
+  await newPost("링크 막대");
+  await ed().click();
+  await page.keyboard.type("앞 문장 ");
+  await typeLink("스탠드인 페이지", OG);
+  await page.keyboard.type(" 뒤 문장");
+  check("no link bar while the caret is outside a link", (await bar.count()) === 0);
+  await page.locator(".ed-paragraph a").first().click();
+  await bar.waitFor();
+  check("clicking a link shows its bar with the address", (await page.locator(".ed-linkbar-url").innerText()).includes(`127.0.0.1:${STAND_IN}/og.html`)
+    && (await page.locator(".ed-linkbar-url").getAttribute("rel")) === "noopener noreferrer");
+  check("a plain page offers a card, not a video or code", (await bar.locator('[data-action="card"]').count()) === 1
+    && (await bar.locator('[data-action="video"], [data-action="code"]').count()) === 0);
+  await page.keyboard.press("Escape");
+  check("Esc closes the bar", (await bar.count()) === 0);
+  // keyboard: the caret moving into the link shows it; Tab goes into it, Shift+Tab back
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await page.locator(".ed-paragraph").first().click({ position: { x: 3, y: 10 } });
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowRight");
+  await bar.waitFor();
+  check("the caret moving into a link shows the bar without taking the focus", await page.evaluate(() => document.activeElement?.classList.contains("ed-content")));
+  await page.keyboard.press("Tab");
+  check("Tab goes into the bar", await page.evaluate(() => !!document.activeElement?.closest(".ed-linkbar")));
+  await page.keyboard.press("Shift+Tab");
+  check("Shift+Tab goes back to the text", await page.evaluate(() => document.activeElement?.classList.contains("ed-content")));
+  // a sentence's link: the card goes below, the link stays
+  await bar.locator('[data-action="card"]').click();
+  await page.waitForSelector(".ed-row > .ed-link-card .doc-link-title", { timeout: 30000 });
+  check("a link in a sentence: the card goes in a row below, the link stays", (await page.locator(".ed-row > .ed-link-card").count()) === 1
+    && (await page.locator(".ed-paragraph a").count()) === 1 && (await page.locator(".ed-row").count()) === 2);
+  await page.locator(".ed-paragraph").first().click();
+  await page.keyboard.press("Control+z");
+  check("one undo takes the card away", (await page.locator(".ed-row > .ed-link-card").count()) === 0);
+  await page.keyboard.press("Control+Shift+z");
+  check("redo brings it back", (await page.locator(".ed-row > .ed-link-card").count()) === 1);
+  // a paragraph that is only a YouTube link becomes the video
+  await page.locator(".ed-row > .ed-link-card").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+Enter");
+  await typeLink("유튜브 영상", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  await page.locator(".ed-paragraph a", { hasText: "유튜브 영상" }).click();
+  await bar.waitFor();
+  await bar.locator('[data-action="video"]').click();
+  await page.waitForSelector(".ed-row > .ed-video");
+  check("a paragraph that is only a video link becomes the video", (await page.locator(".ed-paragraph", { hasText: "유튜브 영상" }).count()) === 0);
+  // a paragraph that is only a link becomes the card
+  await page.locator(".ed-row > .ed-video .ed-caption").click();
+  await page.keyboard.press("Control+Enter");
+  await typeLink("카드가 될 링크", `${OG}&only=1`);
+  await page.locator(".ed-paragraph a", { hasText: "카드가 될 링크" }).click();
+  await bar.waitFor();
+  await bar.locator('[data-action="card"]').click();
+  await page.waitForFunction(() => document.querySelectorAll(".ed-row > .ed-link-card").length === 2, null, { timeout: 30000 });
+  check("a paragraph that is only a link becomes the card", (await page.locator(".ed-paragraph", { hasText: "카드가 될 링크" }).count()) === 0);
+  // edit and remove
+  await page.locator(".ed-paragraph a").first().click();
+  await bar.waitFor();
+  await bar.locator('button[aria-label="링크 편집"]').click();
+  await page.locator(".ed-popover input").fill("https://example.org/edited");
+  await page.locator(".ed-popover button[data-submit]").click();
+  check("editing the link from the bar", (await page.locator(".ed-paragraph a").first().getAttribute("href")) === "https://example.org/edited");
+  await page.locator(".ed-paragraph a").first().click();
+  await bar.waitFor();
+  await bar.locator('button[aria-label="링크 제거"]').click();
+  check("removing the link from the bar", (await page.locator(".ed-paragraph").first().locator("a").count()) === 0
+    && (await page.locator(".ed-paragraph").first().innerText()).includes("스탠드인 페이지"));
+  const id = await publish();
+  const doc = await docOf(id);
+  check("saved: the sentence, its card below, the video and the card that replaced its paragraph",
+    JSON.stringify(doc.rows.map((r) => r.blocks.map((b) => b.type))) === JSON.stringify([["paragraph"], ["link"], ["video"], ["link"]])
+    && doc.rows[1].blocks[0].title === "편집기 시험 페이지" && doc.rows[2].blocks[0].source.embed.id === "dQw4w9WgXcQ",
+    doc.rows.map((r) => r.blocks.map((b) => b.type)));
+}
+
 // ---- placeholder text (lorem ipsum) ------------------------------------------------------------------
 if (run("lorem")) {
   await newPost("로렘");

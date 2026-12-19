@@ -101,6 +101,16 @@ export const editor: Messages["editor"] = {
     views: "{n} views",
     noResults: "No results",
   },
+  linkbar: {
+    label: "Link",
+    card: "Make a link card",
+    video: "Insert as video",
+    code: "Insert as code",
+    edit: "Edit link",
+    remove: "Remove link",
+    copy: "Copy address",
+    copied: "Copied",
+  },
   cite: {
     title: "References",
     heading: "References",

@@ -101,6 +101,16 @@ export const editor = {
     views: "조회수 {n}회",
     noResults: "결과 없음",
   },
+  linkbar: {
+    label: "링크",
+    card: "링크 카드로 만들기",
+    video: "영상으로 넣기",
+    code: "코드로 넣기",
+    edit: "링크 편집",
+    remove: "링크 제거",
+    copy: "주소 복사",
+    copied: "복사함",
+  },
   cite: {
     title: "레퍼런스",
     heading: "레퍼런스",

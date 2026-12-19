@@ -28,6 +28,8 @@ export interface InlineHost {
   editRef: (view: EditorView, pos: number) => void;
   undo: () => void;
   redo: () => void;
+  /** After each change in an inline editor (the link bar follows its caret). */
+  changed?: (docChanged: boolean) => void;
 }
 export const InlineHostContext = createContext<InlineHost | null>(null);
 
@@ -172,6 +174,7 @@ export function InlineEditor({
         view.updateState(next);
         view.dom.classList.toggle("ed-empty", next.doc.content.size === 0);
         if (tr.docChanged) latest.current.onChange(nodeInlines(next.doc));
+        latest.current.host?.changed?.(tr.docChanged);
       },
     });
     view.dom.classList.toggle("ed-empty", view.state.doc.content.size === 0);

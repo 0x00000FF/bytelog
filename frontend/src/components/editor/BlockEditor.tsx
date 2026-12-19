@@ -17,7 +17,7 @@ import {
 } from "../icons";
 import { Select } from "../Select";
 import {
-  allBlocks, besidePrevious, blockById, currentBlock, deleteBlock, duplicateBlock, focusSibling, insertBlock,
+  allBlocks, besidePrevious, blockById, currentBlock, deleteBlock, duplicateBlock, focusSibling, insertBlock, insertedRows,
   kindOf, layoutValid, moveBlock, movedRows, moveVertical, newBlock, newBlockBelow, ownRow, selectBlockById, setRows,
   spanChange, spanOf, turnInto, type BlockLoc, type InsertKind, type Target, type TurnKind,
 } from "./commands";
@@ -38,6 +38,7 @@ import { ApiError } from "@/lib/api-client";
 import { CitePopover, LinkPopover, Menu, RefPopover, UrlPopover, type Anchor, type MenuItem } from "./popovers";
 import { RefList } from "./RefList";
 import { VideoInsert } from "./VideoInsert";
+import { LinkBar, type LinkAction } from "./LinkBar";
 import { useEmbedPolicy } from "../doc/EmbedPolicy";
 import { useEditorEnv } from "./EditorEnv";
 import { DIRECTIVES, type Directive } from "@/app/[lang]/admin/csp/shared";
@@ -173,6 +174,13 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
   const [slashPick, setSlashPick] = useState<{ query: string; index: number }>({ query: "", index: 0 });
   const [slashClosed, setSlashClosed] = useState<{ id: string; query: string } | null>(null);
   const [infoVersion, setInfoVersion] = useState(0);
+  // The link bar under a link at the caret: hidden after typing or Esc, back on the next caret move.
+  const [linkHidden, setLinkHidden] = useState(false);
+  const [linkBusy, setLinkBusy] = useState<LinkAction | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [inlineTick, setInlineTick] = useState(0);
+  const linkBar = useRef<HTMLDivElement>(null);
+  const linkVisible = useRef(false);
   const localFiles = useRef(new Map<string, File>());
   const urls = useRef(new Map<string, Promise<string>>());
   const pickTarget = useRef<{ kind: UploadKind | "code"; target?: Target; replace?: string }>({ kind: "file" });
@@ -645,6 +653,8 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
         const next = v.state.apply(tr);
         v.updateState(next);
         setState(next);
+        if (tr.docChanged) setLinkHidden(true);
+        else if (tr.selectionSet) { setLinkHidden(false); setLinkError(null); }
         if (tr.docChanged) {
           const info = docInfo(next);
           latest.current.onChange(info.doc, tr.getMeta("silent") ? { silent: true } : undefined);
@@ -653,6 +663,11 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
         }
       },
       handleKeyDown: (view, e) => {
+        if (linkVisible.current && e.key === "Escape") { setLinkHidden(true); return true; }
+        if (linkVisible.current && e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          const first = linkBar.current?.querySelector<HTMLElement>("a, button:not(:disabled)");
+          if (first) { first.focus(); return true; }
+        }
         const sel = view.state.selection;
         if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && sel instanceof NodeSelection && sel.node.type === n.citation) {
           openRefRef.current(view, sel.from);
@@ -1164,6 +1179,10 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
     editRef: (v, pos) => openRefRef.current(v, pos),
     undo: () => host.undo(),
     redo: () => host.redo(),
+    changed: (docChanged) => {
+      setInlineTick((x) => x + 1);
+      if (docChanged) setLinkHidden(true); else { setLinkHidden(false); setLinkError(null); }
+    },
   }), [host]);
 
   // ---- toolbar -------------------------------------------------------------------------------------------
@@ -1177,6 +1196,85 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
     v.focus();
   };
   const cur = state ? currentBlock(state) : null;
+
+  // ---- the link at the caret: where it goes, and what it can become ---------------------------------------
+  void inlineTick;
+  const focusedHere = !!state && !!activeKey.getState(state)?.focused;
+  const link = (() => {
+    const lv = tv;
+    if (!lv || !focusedHere || linkHidden || popover) return null;
+    const ls = lv.state;
+    if (!(ls.selection instanceof TextSelection) || ls.selection.from !== ls.selection.to) return null;
+    const { $from } = ls.selection;
+    const mark = schema.marks.link.isInSet($from.marks()) ?? schema.marks.link.isInSet($from.nodeAfter?.marks ?? []);
+    if (!mark) return null;
+    const range = linkRange(ls, $from.pos);
+    if (!range) return null;
+    let anchor: Anchor;
+    try {
+      const a = lv.coordsAtPos(range.from), b = lv.coordsAtPos(range.to, -1);
+      anchor = anchorAt({ left: a.left, bottom: Math.max(a.bottom, b.bottom) });
+    } catch { return null; }
+    return { view: lv, range, href: mark.attrs.href as string, anchor };
+  })();
+  linkVisible.current = !!link;
+
+  /** Where a block made from the link goes: in place of a paragraph that is only the link, else in a row below. */
+  function linkPlace(l: NonNullable<typeof link>): { replace?: string; target: Target } | null {
+    const v = viewRef.current;
+    if (!v) return null;
+    const loc = currentBlock(v.state);
+    if (!loc) return null;
+    const g = groupsOf(rowShapes(v.state.doc)).find((x) => loc.rowIndex >= x.start && loc.rowIndex < x.end)!;
+    const target: Target = { kind: "row", index: g.end };
+    if (l.view === v && loc.block.type === n.paragraph && loc.block.textContent.trim() === v.state.doc.textBetween(l.range.from, l.range.to).trim()) {
+      return { replace: loc.block.attrs.id as string, target };
+    }
+    return { target };
+  }
+
+  async function linkAction(a: LinkAction) {
+    const l = link;
+    const v = viewRef.current;
+    const place = l && linkPlace(l);
+    if (!l || !v || !place) return;
+    const put = (node: PMNode) => {
+      const loc = place.replace ? blockById(v.state.doc, place.replace) : null;
+      let tr = v.state.tr;
+      if (loc) tr.replaceWith(loc.blockPos, loc.blockPos + loc.block.nodeSize, node);
+      else {
+        const rows = insertedRows(v.state.doc, place.target, node);
+        if (!rows) return;
+        tr = setRows(tr, rows);
+      }
+      v.dispatch(selectBlockById(tr, node.attrs.id as string));
+      v.focus();
+    };
+    if (a === "code") { void embedFromUrl(l.href, place.target, place.replace); return; }
+    if (a === "video") {
+      const embed = parseVideoUrl(l.href);
+      if (!embed) return;
+      const node = n.video.create({ id: newId(), source: { embed } }, n.caption.create());
+      put(node);
+      void fetchVideoPoster(node.attrs.id as string, embed);
+      return;
+    }
+    // A link card: read the page first (the button shows it), then put the card in one step.
+    setLinkBusy("card");
+    setLinkError(null);
+    try {
+      const p = await api<{ url: string; title?: string | null; description?: string | null; siteName?: string | null; image?: { id: string; width: number; height: number } | null; fetchedAt?: string }>(
+        "/api/link-previews", { method: "POST", json: { url: l.href } });
+      put(n.link_card.create({
+        id: newId(), url: safeHref(p.url) ?? l.href, title: p.title ?? null, description: p.description ?? null, siteName: p.siteName ?? null,
+        image: p.image ?? null, fetchedAt: p.fetchedAt ?? null,
+      }));
+    } catch (err) {
+      setLinkError(errorText(err, m.common.requestFailed)[0]);
+    } finally {
+      setLinkBusy(null);
+    }
+  }
   const curKind = cur ? kindOf(cur.block) : null;
   const info = state ? docInfo(state) : null;
   const siteCounts = useMemo(() => {
@@ -1250,6 +1348,15 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
 
           <div ref={frame} className="ed-frame" onMouseMove={onMouseMove} onMouseLeave={() => !dragging && setHover(null)}>
             <div ref={mount} className="ed-mount" />
+            {link && (
+              <LinkBar ref={linkBar} anchor={link.anchor} href={link.href} busy={linkBusy} error={linkError}
+                canVideo={!!parseVideoUrl(link.href)} canCode={isGitFileUrl(link.href)}
+                onAction={(a) => void linkAction(a)}
+                onEdit={() => openLink(link.view)}
+                onRemove={() => { const lv = link.view; lv.dispatch(lv.state.tr.removeMark(link.range.from, link.range.to, schema.marks.link)); lv.focus(); }}
+                onBack={() => link.view.focus()}
+                onClose={() => { setLinkHidden(true); link.view.focus(); }} />
+            )}
             <BlockViews store={store} />
 
             {chrome && chromeLoc && !dragging && (

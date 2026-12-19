@@ -101,6 +101,16 @@ export const editor: Messages["editor"] = {
     views: "{n} 回視聴",
     noResults: "結果なし",
   },
+  linkbar: {
+    label: "リンク",
+    card: "リンクカードにする",
+    video: "動画として挿入",
+    code: "コードとして挿入",
+    edit: "リンクを編集",
+    remove: "リンクを解除",
+    copy: "アドレスをコピー",
+    copied: "コピーしました",
+  },
   cite: {
     title: "参考文献",
     heading: "参考文献",

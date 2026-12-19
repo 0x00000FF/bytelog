@@ -364,3 +364,24 @@ a.ed-embed-source:hover { text-decoration: underline; }
   .ed-yt-thumb { flex: 0 0 8rem; }
 }
 .ed-yt-bar input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+
+/* ---- the link bar under a link at the caret -------------------------------------------------------------- */
+
+.ed-linkbar {
+  position: absolute; z-index: 35; display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.3rem; max-width: min(36rem, calc(100% - 1rem));
+  padding: 0.25rem 0.35rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); font-family: var(--font-ui), sans-serif; font-size: 0.84rem;
+}
+.ed-linkbar-url { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.2rem 0.35rem; border-radius: 4px; }
+.ed-linkbar-url:hover, .ed-linkbar-url:focus-visible { background: var(--accent-soft); text-decoration: none; }
+.ed-linkbar-sep { width: 1px; height: 1.1rem; background: var(--line); margin: 0 0.15rem; }
+.ed-linkbar-action {
+  display: inline-flex; align-items: center; gap: 0.3rem; background: none; border: 1px solid transparent; border-radius: 4px;
+  color: var(--text); padding: 0.2rem 0.45rem; font-size: inherit; cursor: pointer; white-space: nowrap;
+}
+.ed-linkbar-action:hover:not(:disabled), .ed-linkbar-action:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); border-color: var(--line); }
+.ed-linkbar .icon-button:hover, .ed-linkbar .icon-button:focus-visible { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 4px; }
+.ed-linkbar-error { flex-basis: 100%; margin: 0.1rem 0.35rem; font-size: 0.8rem; }
+@media (max-width: 720px) {
+  .ed-linkbar { left: 0.25rem !important; right: 0.25rem; max-width: none; }
+}
