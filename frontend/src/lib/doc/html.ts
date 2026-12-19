@@ -43,7 +43,8 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
   const caption = (block: Block, tag = "figcaption") => {
     const c = captions.get(block.id);
     const text = "caption" in block ? block.caption : undefined;
-    return c && text ? `<${tag}><strong>${esc(label(c.kind))} ${c.n}.</strong> ${runs(text)}</${tag}>` : "";
+    // Centred in feed readers too; tables put it above themselves (see the table below).
+    return c && text ? `<${tag} style="text-align:center"><strong>${esc(label(c.kind))} ${c.n}.</strong> ${runs(text)}</${tag}>` : "";
   };
 
   const style = (css: React.CSSProperties) => {
@@ -73,9 +74,9 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
       const css = { border: b.style?.border ? borderCss(b.style.border) : "1px solid #ccc", padding: "4px 8px", ...cellStyle(cell) };
       return `<${tag}${scope}${span}${style(css)}>${content}</${tag}>`;
     }).join("")}</tr>`;
-    return `<figure><table class="doc-table" style="border-collapse:collapse">`
+    return `<figure>${caption(b)}<table class="doc-table" style="border-collapse:collapse">`
       + (hr > 0 ? `<thead>${b.cells.slice(0, hr).map((cells, r) => row(cells, r)).join("")}</thead>` : "")
-      + `<tbody>${b.cells.slice(hr).map((cells, i) => row(cells, i + hr)).join("")}</tbody></table>${caption(b)}</figure>`;
+      + `<tbody>${b.cells.slice(hr).map((cells, i) => row(cells, i + hr)).join("")}</tbody></table></figure>`;
   };
 
   const block = (b: Block): string => {

@@ -264,6 +264,18 @@ try {
   const captions = await lp.locator(".doc .doc-caption-label").allInnerTexts();
   check("captions: numbered per kind", ["그림 1.", "표 1.", "코드 1.", "영상 1."].every((c) => captions.includes(c)), captions.join(" | "));
   check("captions: figure/figcaption", await lp.locator('figure#b-img1 > figcaption .doc-caption-label').count() === 1);
+  const capPos = await lp.evaluate(() => {
+    const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+    const align = (sel) => getComputedStyle(document.querySelector(sel)).textAlign;
+    return {
+      tableCaptionAbove: box("#b-tbl > figcaption").bottom <= box("#b-tbl table").top + 1,
+      codeCaptionBelow: box("#b-code1 figcaption").top >= box("#b-code1 pre, #b-code1 .doc-code").bottom - 1,
+      imageCaptionBelow: box("#b-img1 > figcaption").top >= box("#b-img1 img").bottom - 1,
+      centred: [align("#b-tbl > figcaption"), align("#b-code1 figcaption"), align("#b-img1 > figcaption")],
+    };
+  });
+  check("captions: table on top, others below, all centred",
+    capPos.tableCaptionAbove && capPos.codeCaptionBelow && capPos.imageCaptionBelow && capPos.centred.every((x) => x === "center"), JSON.stringify(capPos));
   const exif = await lp.locator("#b-img1 .doc-exif").innerText();
   check("exif: camera, lens, settings, date", /Canon EOS R5/.test(exif) && /RF 50mm/.test(exif) && /50mm · f\/2\.8 · 1\/250s · ISO 200/.test(exif) && /2026/.test(exif), exif);
 

@@ -87,6 +87,8 @@ export function DocTable({ block, model }: { block: TableBlock; model: DocModel 
   const classes = ["doc-table", style.striped ? "striped" : "", style.compact ? "compact" : ""].filter(Boolean).join(" ");
   return (
     <figure className="doc-table-figure" id={`b-${block.id}`}>
+      {/* A table's caption goes above it, centred; other figures have theirs below. */}
+      {block.caption && caption && <Caption as="figcaption" className="doc-caption-top" kind="table" n={caption.n} runs={block.caption} model={model} />}
       <div className="doc-table-wrap">
         <table className={classes} style={tableStyle}>
           {block.colWidths && block.colWidths.length === (block.cells[0]?.length ?? 0) && (
@@ -96,7 +98,6 @@ export function DocTable({ block, model }: { block: TableBlock; model: DocModel 
           <tbody>{block.cells.slice(headerRows).map((cells, i) => row(cells, i + headerRows))}</tbody>
         </table>
       </div>
-      {block.caption && caption && <Caption as="figcaption" kind="table" n={caption.n} runs={block.caption} model={model} />}
     </figure>
   );
 }
