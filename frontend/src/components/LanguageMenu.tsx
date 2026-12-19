@@ -1,15 +1,14 @@
 "use client";
 
 import { chooseLocale, useI18n } from "@/i18n/client";
-import { LOCALES, LOCALE_NAMES, type Locale } from "@/i18n/config";
 import { Select } from "./Select";
 import { Icon, faGlobe } from "./icons";
 
-/** The UI language. Each option names itself in its own language. */
+/** The UI language: the packs switched on. Each option names itself in its own language. */
 export function LanguageMenu() {
-  const { locale, m } = useI18n();
+  const { locale, m, packs } = useI18n();
   return (
-    <Select<Locale>
+    <Select<string>
       className="language-menu"
       variant="plain"
       chevron={false}
@@ -17,7 +16,7 @@ export function LanguageMenu() {
       value={locale}
       onChange={chooseLocale}
       prefix={<Icon icon={faGlobe} />}
-      options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l], lang: l }))}
+      options={packs.map((p) => ({ value: p.code, label: <span dir={p.dir}>{p.name}</span>, text: p.name, lang: p.code }))}
     />
   );
 }

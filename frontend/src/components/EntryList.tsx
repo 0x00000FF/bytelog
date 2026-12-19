@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useI18n } from "@/i18n/client";
-import { LOCALE_NAMES } from "@/i18n/config";
 import { categoryHref } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
 import { AuthorLink } from "./Avatar";
@@ -26,13 +25,22 @@ export function TagList({ tags }: { tags: string[] }) {
   );
 }
 
+/** A language's name in the page's language ("Translated from Korean"). */
+function languageIn(locale: string, lang: string): string | undefined {
+  try {
+    return new Intl.DisplayNames([locale], { type: "language" }).of(lang);
+  } catch {
+    return undefined;
+  }
+}
+
 export function EntryList({ page, basePath, query = {}, showAllBadges = false }: {
   page: Page<EntrySummary>;
   basePath: string;
   query?: Record<string, string>;
   showAllBadges?: boolean;
 }) {
-  const { m, fmt, dateTime, locale } = useI18n();
+  const { m, fmt, dateTime, locale, langName } = useI18n();
   if (page.items.length === 0) return <p className="empty">{m.entry.noPosts}</p>;
   const pages = Math.max(1, Math.ceil(page.total / page.pageSize));
   const href = (p: number) => `${basePath}?${new URLSearchParams({ ...query, page: String(p) })}`;
@@ -42,7 +50,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
       <ol className="entry-list">
         {page.items.map((e) => {
           // In a sentence the original's language is named in the page's language ("Translated from Korean").
-          const from = e.lang ? fmt(m.translate.translatedFrom, { lang: new Intl.DisplayNames([locale], { type: "language" }).of(e.lang) ?? LOCALE_NAMES[e.lang] }) : m.translate.translated;
+          const from = e.lang ? fmt(m.translate.translatedFrom, { lang: languageIn(locale, e.lang) ?? langName(e.lang) }) : m.translate.translated;
           return (
           <li key={e.id} className={`entry-card${e.thumbnail ? " has-thumb" : ""}`}>
             <div className="entry-card-text">
@@ -85,7 +93,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
       {pages > 1 && (
         <nav className="pager">
           {page.page > 1 ? <Link href={href(page.page - 1)}><Icon icon={faChevronLeft} /> {m.common.previous}</Link> : <span />}
-          <span className="muted">{page.page} / {pages}</span>
+          <span className="muted" dir="ltr">{page.page} / {pages}</span>
           {page.page < pages ? <Link href={href(page.page + 1)}>{m.common.next} <Icon icon={faChevronRight} /></Link> : <span />}
         </nav>
       )}

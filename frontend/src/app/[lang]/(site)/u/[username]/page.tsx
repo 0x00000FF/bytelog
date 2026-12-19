@@ -4,7 +4,7 @@ import { cache, Suspense } from "react";
 import { Avatar } from "@/components/Avatar";
 import { EntryList } from "@/components/EntryList";
 import { Loading } from "@/components/Loading";
-import { INTL_LOCALE } from "@/i18n/config";
+import { intlLocale } from "@/i18n/config";
 import { getI18n, getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { EntrySummary, Page, Profile } from "@/lib/types";
@@ -21,7 +21,7 @@ type Params = PageProps<"/[lang]/u/[username]">["params"];
 async function ProfileHead({ params }: { params: Params }) {
   const [profile, { locale }] = await Promise.all([getProfile(decodeURIComponent((await params).username)), getI18n()]);
   if (!profile) notFound();
-  const joined = new Intl.DateTimeFormat(INTL_LOCALE[locale], { dateStyle: "medium", timeZone: "Asia/Seoul" }).format(new Date(profile.joinedAt));
+  const joined = new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeZone: "Asia/Seoul" }).format(new Date(profile.joinedAt));
   return (
     <>
       <header className="profile-head">

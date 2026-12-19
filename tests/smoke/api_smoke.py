@@ -786,6 +786,7 @@ import json as _json, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 STANDIN_KEY = "local-standin-key"
 seen = []
+prompts = []
 class StandIn(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def answer(self, status, body):
@@ -804,9 +805,21 @@ class StandIn(BaseHTTPRequestHandler):
         seen.append(("POST", self.path, self.headers.get("Authorization"), fmt))
         if fmt == "json_schema": return self.answer(400, {"error": {"message": "json_schema is not supported"}})
         user = body["messages"][-1]["content"]
+        prompts.append(user)
         title = None if '"title":null' in user else "Translated title"
+        reply = "Translated body"
+        src = _json.loads(user[user.index("{"):])["body"]
+        if src.startswith('<seg id="'):
+            # A language pack's texts: each segment answered with its code tags kept, but the second
+            # with its tags dropped (a placeholder lost) and the third with markup added.
+            def seg(m):
+                n, text = int(m.group(1)), m.group(2)
+                if n == 2: text = re.sub(r'<code id="\d+"/>', "", text)
+                if n == 3: text = "<b>" + text + "</b>"
+                return f'<seg id="{n}">FR {text}</seg>'
+            reply = re.sub(r'<seg id="(\d+)">(.*?)</seg>', seg, src, flags=re.S)
         self.answer(200, {"choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant",
-                    "content": _json.dumps({"title": title, "body": "Translated body"})}}]})
+                    "content": _json.dumps({"title": title, "body": reply})}}]})
 standin = ThreadingHTTPServer(("127.0.0.1", 0), StandIn)
 threading.Thread(target=standin.serve_forever, daemon=True).start()
 SURL = f"http://127.0.0.1:{standin.server_address[1]}/v1"
@@ -845,10 +858,134 @@ check("the worker translates with the chosen provider",
       tr and tr[0]["status"] == "done" and tr[0]["title"] == "Translated title" and tr[0]["body"] == "Translated body", tr)
 check("readers get the finished translation", [t["lang"] for t in anon.get(f"{API}/api/entries/{auto_post}").json()["entry"]["translations"]] == ["en"])
 admin.delete(f"{API}/api/entries/{auto_post}")
+
+# ---- language packs ----------------------------------------------------------------------------
+LP = f"{API}/api/admin/langpacks"
+r = anon.get(f"{API}/api/langpacks")
+check("langpacks: the built-in packs are listed, Korean first", r.status_code == 200
+      and [p["code"] for p in r.json()["packs"]] == ["ko", "en", "ja"] and r.json()["default"] == "ko", r.text)
+check("langpacks: admin list is for admins", anon.get(LP).status_code == 401 and alice.get(LP).status_code == 403)
+check("langpacks: members can't create", alice.post(LP, json={"code": "fr", "name": "Français", "base": "en"}).status_code == 403)
+def lp_err(body, field="code"):
+    r = admin.post(LP, json=body)
+    return (r.json().get("errors") or {}).get(field) if r.status_code == 400 else r.status_code
+check("langpacks: codes are checked", lp_err({"code": "xx", "name": "X", "base": "en"}) == ["langpack.code_invalid"]
+      and lp_err({"code": "en-x-private", "name": "X", "base": "en"}) == ["langpack.code_invalid"]
+      and lp_err({"code": "und", "name": "X", "base": "en"}) == ["langpack.code_reserved"]
+      and lp_err({"code": "me", "name": "X", "base": "en"}) == ["langpack.code_reserved"]
+      and lp_err({"code": "KO", "name": "X", "base": "en"}) == ["langpack.code_taken"])
+check("langpacks: name and base are checked", lp_err({"code": "de", "name": "<b>x</b>", "base": "en"}, "name") == ["langpack.name"]
+      and lp_err({"code": "de", "name": "Deutsch", "base": "fr"}, "base") == ["langpack.base"])
+r = admin.post(LP, json={"code": "FR", "name": "Français", "base": "en", "enabled": False})
+check("langpacks: created with its code made canonical", r.status_code == 201 and r.json()["code"] == "fr" and r.json()["dir"] == "ltr"
+      and r.json()["filled"] == 0 and r.json()["total"] > 1000, r.text)
+check("langpacks: a duplicate is refused", lp_err({"code": "fr", "name": "Français", "base": "en"}) == ["langpack.code_taken"])
+check("langpacks: off, so not public", anon.get(f"{API}/api/langpacks/fr").status_code == 404
+      and "fr" not in [p["code"] for p in anon.get(f"{API}/api/langpacks").json()["packs"]])
+r = admin.put(f"{LP}/fr", json={"messages": {"common": {"save": "Enregistrer", "nope": "?"}, "nav": {"login": "<i>Connexion</i>"},
+                                             "errors": {"entry.title_too_long": "Trop long"}, "admin": {"count": 3}}})
+issues = {(".".join(i["key"]), i["code"]) for i in r.json().get("issues", [])}
+check("langpacks: unknown keys, markup, placeholders and non-text values refuse the save",
+      r.status_code == 400 and issues == {("common.nope", "unknown"), ("nav.login", "markup"), ("errors.entry.title_too_long", "placeholders"),
+                                          ("admin.count", "type")}, r.text)
+r = admin.put(f"{LP}/fr", json={"enabled": True, "messages": {"common": {"save": " Enregistrer\u202e ", "cancel": ""},
+              "nav": {"login": "Connexion"}, "errors": {"entry.title_too_long": "Le titre doit faire au plus {0} caractères."}}})
+check("langpacks: saved and switched on", r.status_code == 200 and r.json()["enabled"] is True and r.json()["filled"] == 3, r.text)
+r = anon.get(f"{API}/api/langpacks/fr")
+j = r.json()
+check("langpacks: on, its texts are public, cleaned, with the packs it falls back to",
+      r.status_code == 200 and j["messages"]["common"] == {"save": "Enregistrer"} and [f["code"] for f in j["fallbacks"]] == ["en", "ko"], r.text)
+check("langpacks: on, listed", "fr" in [p["code"] for p in anon.get(f"{API}/api/langpacks").json()["packs"]])
+r = admin.put(f"{LP}/fr", data=b'{"messages":{"common":{"save":"' + b"x" * (1100 * 1024) + b'"}}}', headers={"Content-Type": "application/json"})
+check("langpacks: a body over the size limit is refused", r.status_code == 413, r.status_code)
+r = admin.put(f"{LP}/fr", json={"messages": {"common": {"save": "x" * 2001}}})
+check("langpacks: a text over 2,000 characters is refused", r.status_code == 400 and r.json()["issues"][0]["code"] == "too_long", r.text[:300])
+
+r = admin.get(f"{LP}/fr/export")
+check("langpacks: export is a file", r.status_code == 200 and "bytelog-langpack-fr.json" in r.headers.get("Content-Disposition", "")
+      and r.json()["format"] == "bytelog-langpack" and r.json()["messages"]["nav"]["login"] == "Connexion", r.text[:300])
+f = r.json()
+f["messages"]["common"]["close"] = "Fermer"; f["messages"]["common"]["bogus"] = "?"; f["messages"]["nav"]["login"] = "Connexion {x}"
+del f["messages"]["errors"]
+r = admin.post(f"{LP}/fr/import", json={"content": _json.dumps(f), "apply": False})
+j = r.json()
+check("langpacks: an import is checked first", r.status_code == 200 and (j["added"], j["changed"], j["removed"], j["unchanged"]) == (1, 0, 1, 1)
+      and {(".".join(i["key"]), i["code"]) for i in j["issues"]} == {("common.bogus", "unknown"), ("nav.login", "placeholders")}
+      and j["fileCode"] == "fr" and j["applied"] is False, r.text)
+check("langpacks: ...and changes nothing", anon.get(f"{API}/api/langpacks/fr").json()["messages"]["common"] == {"save": "Enregistrer"})
+r = admin.post(f"{LP}/fr/import", json={"content": _json.dumps(f), "apply": True})
+m = anon.get(f"{API}/api/langpacks/fr").json()["messages"]
+check("langpacks: applied, wrong texts keep the pack's own", r.status_code == 200 and m["common"]["close"] == "Fermer"
+      and m["nav"]["login"] == "Connexion" and "errors" not in m and "bogus" not in m["common"], m)
+for bad in ["{nope", "[]", _json.dumps({"format": "other", "messages": {}}), "x" * (1024 * 1024 + 1)]:
+    r = admin.post(f"{LP}/fr/import", json={"content": bad, "apply": False})
+    check(f"langpacks: not a pack file ({bad[:12]}...) is refused", r.status_code in (400, 413), r.status_code)
+
+r = admin.put(f"{LP}/ko", json={"messages": {"nav": {"login": "들어가기"}}})
+check("langpacks: a built-in text can be changed", r.status_code == 200 and anon.get(f"{API}/api/langpacks/ko").json()["messages"] == {"nav": {"login": "들어가기"}}, r.text)
+check("langpacks: ...and shows through a pack that falls back to it", anon.get(f"{API}/api/langpacks/en").json()["fallbacks"][0]["messages"] == {"nav": {"login": "들어가기"}})
+r = admin.put(f"{LP}/ko", json={"messages": {}})
+check("langpacks: reverted, nothing stored", r.status_code == 200 and anon.get(f"{API}/api/langpacks/ko").json()["messages"] == {}, r.text)
+check("langpacks: a built-in pack keeps its name", admin.put(f"{LP}/ko", json={"name": "Korean"}).json()["name"] == "한국어")
+check("langpacks: built-in packs can't be deleted", admin.delete(f"{LP}/ko").status_code == 409)
+check("langpacks: two built-in packs can be off", admin.put(f"{LP}/ko", json={"enabled": False}).status_code == 200
+      and admin.put(f"{LP}/en", json={"enabled": False}).status_code == 200)
+r = admin.put(f"{LP}/ja", json={"enabled": False})
+check("langpacks: the last built-in pack switched on stays on", r.status_code == 409 and r.json()["detail"] == "langpack.last_builtin", r.text)
+check("langpacks: the default is the first built-in pack on", anon.get(f"{API}/api/langpacks").json()["default"] == "ja")
+admin.put(f"{LP}/ko", json={"enabled": True}); admin.put(f"{LP}/en", json={"enabled": True})
+check("langpacks: back on", [p["code"] for p in anon.get(f"{API}/api/langpacks").json()["packs"]] == ["ko", "en", "ja", "fr"])
+r = admin.post(LP, json={"code": "ar", "name": "العربية", "base": "en", "enabled": True})
+check("langpacks: Arabic is right to left", r.status_code == 201 and r.json()["dir"] == "rtl"
+      and next(p for p in anon.get(f"{API}/api/langpacks").json()["packs"] if p["code"] == "ar")["dir"] == "rtl", r.text)
+
+# Missing texts from the LLM (the stand-in): placeholders kept, the rest dropped; nothing saved.
+keys = [["errors", "entry.title_too_long"], ["errors", "entry.body_too_long"], ["common", "delete"], ["common", "edit"]]
+prompts.clear()
+r = admin.post(f"{LP}/fr/fill", json={"keys": keys})
+j = r.json()
+sug = {".".join(x["key"]): x["value"] for x in j.get("suggestions", [])}
+rej = {(".".join(x["key"]), x["code"]) for x in j.get("rejected", [])}
+check("langpacks fill: suggestions keep their placeholders", r.status_code == 200 and sug.get("errors.entry.title_too_long", "").startswith("FR ")
+      and "{0}" in sug["errors.entry.title_too_long"] and "common.edit" in sug, r.text)
+check("langpacks fill: a lost placeholder or markup is not suggested",
+      rej == {("errors.entry.body_too_long", "placeholders"), ("common.delete", "markup")}, r.text)
+check("langpacks fill: the prompt names the languages in English", prompts and "from English (en) into French (fr)" in prompts[0], prompts[:1])
+check("langpacks fill: nothing saved", "delete" not in anon.get(f"{API}/api/langpacks/fr").json()["messages"]["common"])
+check("langpacks fill: unknown keys and built-in packs refused", admin.post(f"{LP}/fr/fill", json={"keys": [["common", "nope"]]}).status_code == 400
+      and admin.post(f"{LP}/ko/fill", json={"keys": [["common", "save"]]}).status_code == 400)
+
+# Posts in, and translated into, a pack's language.
+prompts.clear()
+r = create(admin, title="팩 언어로 번역될 글", body="본문", lang="ko", translateTo=["fr", "ar", "en"])
+pack_post = r.json()["id"] if r.status_code == 201 else None
+check("translation: a pack's language is a target", r.status_code == 201, r.text)
+tr = []
+for _ in range(60):
+    tr = admin.get(f"{API}/api/entries/{pack_post}").json()["entry"]["translations"] if pack_post else []
+    if tr and all(t["status"] != "pending" for t in tr): break
+    time.sleep(0.5)
+check("translation: translated into the packs' languages", sorted((t["lang"], t["status"]) for t in tr) == [("ar", "done"), ("en", "done"), ("fr", "done")], tr)
+check("translation: the prompt names a pack's language in English", any("into French (fr)" in p for p in prompts) and any("into Arabic (ar)" in p for p in prompts), prompts)
+r = create(admin, title="Écrit en français", body="Texte", lang="fr", translateTo=["ko"])
+check("translation: a post written in a pack's language", r.status_code == 201, r.text)
+fr_post = r.json().get("id")
+check("translation: list in a pack's language", anon.get(f"{API}/api/entries?lang=fr").status_code == 200)
+check("translation: a language that isn't on is refused", (create(admin, title="x", body="y", lang="de").json().get("errors") or {}).get("lang") == ["translate.lang"]
+      and (create(admin, title="x", body="y", lang="ko", translateTo=["de"]).json().get("errors") or {}).get("translateTo") == ["translate.lang"])
+for e in (pack_post, fr_post):
+    if e: admin.delete(f"{API}/api/entries/{e}")
+check("langpacks: removed", admin.delete(f"{LP}/fr").status_code == 204 and admin.delete(f"{LP}/ar").status_code == 204
+      and [p["code"] for p in anon.get(f"{API}/api/langpacks").json()["packs"]] == ["ko", "en", "ja"])
+
 r = admin.put(LLM, json={"enabled": False, "provider": "openai_compatible", "model": "stand-in-model", "baseUrl": SURL + "/moved"})
 check("a new address drops the self-hosted key; the others stay",
       r.json()["providers"]["openai_compatible"]["apiKeySet"] is False and r.json()["providers"]["openai"]["apiKeySet"] is True, r.text)
 standin.shutdown()
+r = admin.post(LP, json={"code": "de", "name": "Deutsch", "base": "en"})
+check("langpacks fill: not offered without a working LLM", admin.post(f"{LP}/de/fill", json={"keys": [["common", "save"]]}).status_code == 409
+      and admin.get(LP).json()["llm"] is False)
+admin.delete(f"{LP}/de")
 
 # Server agents: only ids from the server's configuration; never switched on here with a real CLI.
 check("an agent that isn't configured is refused",

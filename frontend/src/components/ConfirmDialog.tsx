@@ -5,6 +5,8 @@ import { useI18n } from "@/i18n/client";
 
 export interface ConfirmOptions {
   message: string;
+  /** What the action involves, under the message (a summary, a list). */
+  details?: React.ReactNode;
   /** Label of the button that goes ahead; defaults to "OK" in the page's language. */
   confirmLabel?: string;
   /** A destructive action: the button turns red and Cancel gets the focus. */
@@ -51,6 +53,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
         {ask && (
           <form noValidate method="dialog" onSubmit={(e) => { e.preventDefault(); finish(true); }}>
             <p id="confirm-dialog-message">{ask.message}</p>
+            {ask.details && <div className="confirm-details">{ask.details}</div>}
             <div className="actions">
               <button ref={cancelButton} type="button" className="secondary" onClick={() => finish(false)}>{m.common.cancel}</button>
               <button ref={okButton} type="submit" className={ask.danger ? "danger" : undefined}>

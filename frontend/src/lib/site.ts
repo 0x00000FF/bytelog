@@ -1,7 +1,8 @@
 import "server-only";
 import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
-import { LOCALES, OG_LOCALE, type Locale } from "@/i18n/config";
+import { ogLocale, type Locale } from "@/i18n/config";
+import { getPacks } from "@/i18n/load";
 import { API_INTERNAL_URL } from "./api-server";
 
 /** What GET /api/site answers: the public part of the site settings. */
@@ -73,11 +74,11 @@ export async function siteUrl(): Promise<URL> {
  * page that sets its own spreads these in.
  */
 export async function ogBase(locale: Locale): Promise<NonNullable<Metadata["openGraph"]>> {
-  const { name } = await getSite();
+  const [{ name }, { packs }] = await Promise.all([getSite(), getPacks()]);
   return {
     siteName: name,
-    locale: OG_LOCALE[locale],
-    alternateLocale: LOCALES.filter((l) => l !== locale).map((l) => OG_LOCALE[l]),
+    locale: ogLocale(locale),
+    alternateLocale: packs.filter((p) => p.code !== locale).map((p) => ogLocale(p.code)),
   };
 }
 

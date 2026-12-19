@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
-import { LOCALE_NAMES, type Locale } from "@/i18n/config";
+import type { Locale } from "@/i18n/config";
 import { api } from "@/lib/api-client";
 import { categoryHref, entryHref } from "@/lib/format";
 import { accessHeaders } from "@/lib/access";
@@ -363,7 +363,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
 function TranslationBar({ entry, done, shown, onShow }: {
   entry: Entry; done: EntryTranslation[]; shown: Locale | null; onShow: (lang: Locale | null) => void;
 }) {
-  const { m, error: errorMessage, errorText } = useI18n();
+  const { m, error: errorMessage, errorText, langName } = useI18n();
   const router = useRouter();
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -399,12 +399,12 @@ function TranslationBar({ entry, done, shown, onShow }: {
       {done.length > 0 && (
         <div className="segmented lang-switch" role="group" aria-label={m.translate.switcher}>
           <button type="button" className={shown === null ? "selected" : undefined} aria-pressed={shown === null} onClick={() => onShow(null)}>
-            {entry.lang ? <><span lang={entry.lang}>{LOCALE_NAMES[entry.lang]}</span> <span className="original-mark">{m.translate.original}</span></> : m.translate.original}
+            {entry.lang ? <><span lang={entry.lang}>{langName(entry.lang)}</span> <span className="original-mark">{m.translate.original}</span></> : m.translate.original}
           </button>
           {done.map((t) => (
             <button key={t.lang} type="button" lang={t.lang} className={shown === t.lang ? "selected" : undefined}
               aria-pressed={shown === t.lang} onClick={() => onShow(t.lang)}>
-              {LOCALE_NAMES[t.lang]}
+              {langName(t.lang)}
             </button>
           ))}
         </div>
@@ -412,7 +412,7 @@ function TranslationBar({ entry, done, shown, onShow }: {
       {waiting.map((t) => (
         <span key={t.lang} className={`translation-status ${t.status}`} title={t.error ? errorMessage(t.error) : undefined}>
           <Icon icon={t.status === "pending" ? faSpinner : faCircleExclamation} spin={t.status === "pending"} />
-          <span lang={t.lang}>{LOCALE_NAMES[t.lang]}</span> · {m.translate.status[t.status as "pending" | "failed"]}
+          <span lang={t.lang}>{langName(t.lang)}</span> · {m.translate.status[t.status as "pending" | "failed"]}
         </span>
       ))}
       {waiting.some((t) => t.status === "failed") && (

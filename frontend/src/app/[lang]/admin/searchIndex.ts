@@ -26,6 +26,8 @@ const llm = (label: (m: Messages) => string, section: (m: Messages) => string, k
   ({ segment: "llm", label, section, keywords: ["llm", "ai", ...keywords] });
 const integrations = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "integrations", label, section, keywords: ["integration", "api", "연동", "연결", ...keywords] });
+const langpacks = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "langpacks", label, section, keywords: ["language pack", "language", "i18n", "locale", "translation", "언어", "다국어", "번역", "言語", ...keywords] });
 const csp = (href: string, label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "csp", href, label, section, keywords: ["csp", "content security policy", "보안", ...keywords] });
 
@@ -73,6 +75,11 @@ export const SETTINGS: SettingEntry[] = [
   llm((m) => m.translate.settings.region, (m) => m.translate.settings.provider, ["glm", "china"]),
   llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
   llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
+  langpacks((m) => m.langpacks.title, (m) => m.langpacks.title, ["ui text", "문구"]),
+  langpacks((m) => m.langpacks.create, (m) => m.langpacks.create, ["new", "add", "추가", "만들기"]),
+  langpacks((m) => m.langpacks.code, (m) => m.langpacks.create, ["bcp 47", "code", "코드"]),
+  langpacks((m) => m.langpacks.base, (m) => m.langpacks.create, ["fallback", "기준"]),
+  langpacks((m) => m.langpacks.export, (m) => m.langpacks.title, ["json", "export", "download"]),
   integrations((m) => m.integrations.youtube.youtube, (m) => m.integrations.youtube.youtube, ["youtube", "video", "search", "유튜브", "영상", "검색"]),
   integrations((m) => m.integrations.youtube.apiKey, (m) => m.integrations.youtube.youtube, ["youtube", "api key", "key", "키", "data api"]),
 

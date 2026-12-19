@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
-import { LOCALE_NAMES, LOCALES, isLocale, type Locale } from "@/i18n/config";
+import { BUILTIN_LOCALES, type Locale, type PackInfo } from "@/i18n/config";
 import { ApiError, api, uploadFile } from "@/lib/api-client";
 import {
   deleteDraft, draftTarget, findDraft, loadDraft, storeDraft, type ComposerState, type DraftSummary,
@@ -47,10 +47,13 @@ export interface ComposerInitial {
   doc?: Doc | null;
 }
 
+/** The languages a post can be written in and translated into: the built-in ones and the packs switched on. */
+const postLanguages = (packs: readonly PackInfo[]): Locale[] =>
+  [...BUILTIN_LOCALES, ...packs.filter((p) => !p.builtin).map((p) => p.code)];
 /** The languages a post in `lang` can be translated into. */
-const othersOf = (lang: Locale) => LOCALES.filter((l) => l !== lang);
-const targetsFor = (lang: Locale, list: readonly string[] | null | undefined) =>
-  othersOf(lang).filter((l) => list?.includes(l));
+const othersOf = (langs: readonly Locale[], lang: Locale) => langs.filter((l) => l !== lang);
+const targetsFor = (langs: readonly Locale[], lang: Locale, list: readonly string[] | null | undefined) =>
+  othersOf(langs, lang).filter((l) => list?.includes(l));
 
 const EMPTY: ComposerInitial = {
   visibility: "public", title: "", body: "", tags: [], references: [], plainFiles: [], encryptedFiles: [],
@@ -102,7 +105,9 @@ export function Composer({
   /** Resume this draft (new posts). Reply and edit drafts are found by their target. */
   draftId?: string;
 }) {
-  const { m, fmt, plur, dateTime, errorText, locale, error: i18nError } = useI18n();
+  const { m, fmt, plur, dateTime, errorText, locale, error: i18nError, packs, langName } = useI18n();
+  const langs = useMemo(() => postLanguages(packs), [packs]);
+  const isLang = (l: string | null | undefined): l is Locale => !!l && langs.includes(l);
   const cryptoErrorText = useCryptoErrorText();
   const allowed: Visibility[] = isRoot ? ["public", "unlisted", "protected", "private"] : ["public", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
@@ -115,9 +120,9 @@ export function Composer({
     api<Category[]>("/api/categories").then((c) => { if (live) setCategories(c); }).catch(() => {});
     return () => { live = false; };
   }, [isRoot]);
-  const [lang, setLang] = useState<Locale>(isLocale(initial.lang) ? initial.lang : locale);
+  const [lang, setLang] = useState<Locale>(isLang(initial.lang) ? initial.lang : isLang(locale) ? locale : langs[0]);
   /** Empty: no automatic translation. */
-  const [translateTo, setTranslateTo] = useState<Locale[]>(() => targetsFor(lang, initial.translateTo));
+  const [translateTo, setTranslateTo] = useState<Locale[]>(() => targetsFor(langs, lang, initial.translateTo));
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
   const [tags, setTags] = useState<string[]>(initial.tags);
@@ -193,9 +198,9 @@ export function Composer({
         references: (s.refs ?? []).map(toInput).filter((r): r is ReferenceInput => r !== null),
       }));
       setDocKey((k) => k + 1);
-      const l = isLocale(s.lang) ? s.lang : isLocale(initial.lang) ? initial.lang : locale;
+      const l = isLang(s.lang) ? s.lang : isLang(initial.lang) ? initial.lang : isLang(locale) ? locale : langs[0];
       setLang(l);
-      setTranslateTo(targetsFor(l, s.translateTo ?? initial.translateTo));
+      setTranslateTo(targetsFor(langs, l, s.translateTo ?? initial.translateTo));
     }
     savedJson.current = JSON.stringify({ ...s, v: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- allowed depends only on isRoot
@@ -467,28 +472,28 @@ export function Composer({
             value={lang}
             onChange={(l) => {
               setLang(l);
-              if (translateTo.length > 0) setTranslateTo(othersOf(l));
+              if (translateTo.length > 0) setTranslateTo(othersOf(langs, l));
             }}
             prefix={<Icon icon={faGlobe} className="muted" />}
-            options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l], lang: l }))}
+            options={langs.map((l) => ({ value: l, label: langName(l), lang: l }))}
           />
           {!isProtected && (
             <>
               <label className="check">
                 <input type="checkbox" checked={translateTo.length > 0}
-                  onChange={(e) => setTranslateTo(e.target.checked ? othersOf(lang) : [])} />
+                  onChange={(e) => setTranslateTo(e.target.checked ? othersOf(langs, lang) : [])} />
                 <Icon icon={faLanguage} className="muted" /> {m.translate.auto}
               </label>
               {translateTo.length > 0 && (
                 <fieldset className="visibility-picker translate-targets">
                   <legend className="sr-only">{m.translate.targets}</legend>
-                  {othersOf(lang).map((l) => {
+                  {othersOf(langs, lang).map((l) => {
                     const on = translateTo.includes(l);
                     return (
                       <label key={l} className={on ? "selected" : ""} lang={l}>
                         <input type="checkbox" checked={on}
-                          onChange={() => setTranslateTo(on ? translateTo.filter((x) => x !== l) : othersOf(lang).filter((x) => x === l || translateTo.includes(x)))} />
-                        {LOCALE_NAMES[l]}
+                          onChange={() => setTranslateTo(on ? translateTo.filter((x) => x !== l) : othersOf(langs, lang).filter((x) => x === l || translateTo.includes(x)))} />
+                        {langName(l)}
                       </label>
                     );
                   })}

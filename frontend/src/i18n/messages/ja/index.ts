@@ -25,5 +25,6 @@ import { doc } from "./doc";
 import { storage } from "./storage";
 import { setup } from "./setup";
 import { integrations } from "./integrations";
+import { langpacks } from "./langpacks";
 
-export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage, setup, integrations };
+export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage, setup, integrations, langpacks };

@@ -49,7 +49,7 @@ public static class EntryEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["category.invalid"] });
         if (author is { Length: > 32 })
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["author"] = ["author.invalid"] });
-        if (!string.IsNullOrEmpty(lang) && !Translation.TranslationRules.IsLang(lang))
+        if (!string.IsNullOrEmpty(lang) && !(Langpacks.LangCode.TryNormalize(lang, out var listLang, out _) && listLang == lang))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["lang"] = ["translate.lang"] });
         return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null, authorName: author,
             lang: string.IsNullOrEmpty(lang) ? null : lang, viewer: ToViewer(user)));
@@ -138,7 +138,8 @@ public static class EntryEndpoints
         if (kind == EntryKinds.Guestbook && !await GuestbookEndpoints.IsOpenAsync(settings)) return GuestbookEndpoints.Closed();
 
         if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
-                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, kind, GuestbookEndpoints.MayAttach(user)))
+                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, kind, GuestbookEndpoints.MayAttach(user),
+                langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx)))
             return TypedResults.ValidationProblem(errors);
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
@@ -167,7 +168,7 @@ public static class EntryEndpoints
 
         if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds,
                 req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format,
-                existing.Kind, GuestbookEndpoints.MayAttach(user)))
+                existing.Kind, GuestbookEndpoints.MayAttach(user), langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx)))
             return TypedResults.ValidationProblem(errors);
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, existing.AuthorId, existing.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });

@@ -316,4 +316,17 @@ export const errors: Messages["errors"] = {
   "uninstall.site_name": "The site name doesn't match.",
   "uninstall.token_invalid": "The confirmation expired. Confirm again.",
   "uninstall.failed": "Removing stopped part way. Run it again to finish.",
+
+  // language packs
+  "langpack.code_invalid": "That isn't a valid language code.",
+  "langpack.code_reserved": "That language code can't be used.",
+  "langpack.code_taken": "A pack with that language code already exists.",
+  "langpack.name": "Enter a name of 1–60 characters.",
+  "langpack.base": "Choose a valid base pack.",
+  "langpack.messages": "Some texts need fixing.",
+  "langpack.format": "The language pack isn't in a valid format.",
+  "langpack.import_format": "That isn't a language pack file.",
+  "langpack.last_builtin": "At least one built-in language pack must stay on.",
+  "langpack.builtin": "Built-in language packs can't be deleted.",
+  "langpack.fill_keys": "The texts to fill aren't valid.",
 };

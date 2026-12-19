@@ -108,7 +108,8 @@ public static class RevisionEndpoints
         // whose only files are its pictures, is restored from its body alone, held to the guestbook's rules.
         if (!EntryRules.TryValidate(e.ParentId is null, c.Visibility, c.Category, c.Title, c.Body, c.Tags.ToArray(),
                 e.IsGuestbook && c.Format == Docs.BodyFormats.Doc ? null : c.FileIds.ToArray(), refs, protection, out var draft, out var errors,
-                e.Lang, translateTo, c.Format, e.Kind, GuestbookEndpoints.MayAttach(user)))
+                e.Lang, translateTo, c.Format, e.Kind, GuestbookEndpoints.MayAttach(user),
+                langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx, e.Lang)))
             return TypedResults.ValidationProblem(errors);
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });

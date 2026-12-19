@@ -156,6 +156,11 @@ builder.Services.AddRateLimiter(o =>
     // Admin actions that ask for the password again (backups, removing the install).
     o.AddPolicy("reauth", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));
+    // Language packs: saving, importing, creating and removing; asking the LLM for missing texts.
+    o.AddPolicy("langpack", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(10) }));
+    o.AddPolicy("langpack-fill", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
 });
 
 static RateLimitPartition<string> PerMember(HttpContext ctx, int permits, TimeSpan window) =>
@@ -197,6 +202,7 @@ Bytelog.Api.LinkPreviews.LinkPreviewEndpoints.AddLinkPreviews(builder.Services, 
 Bytelog.Api.Docs.EntryThumbnailEndpoints.AddEntryThumbnails(builder.Services); // document posts' list thumbnails
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.AddCodeEmbeds(builder.Services, config); // code embeds: source files from git hosts
 Bytelog.Api.YouTube.YouTubeEndpoints.AddYouTube(builder.Services, config); // the editor's YouTube video search
+Bytelog.Api.Langpacks.LangpackEndpoints.AddLangpacks(builder.Services); // language packs: the admin's own UI languages
 
 var app = builder.Build();
 
@@ -242,6 +248,7 @@ Bytelog.Api.LinkPreviews.LinkPreviewEndpoints.MapLinkPreviewEndpoints(app);
 Bytelog.Api.Docs.EntryThumbnailEndpoints.MapEntryThumbnails(app);
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.MapCodeEmbedEndpoints(app);
 Bytelog.Api.YouTube.YouTubeEndpoints.MapYouTubeEndpoints(app, adminApi);
+Bytelog.Api.Langpacks.LangpackEndpoints.MapLangpackEndpoints(app, adminApi);
 
 await app.RunAsync();
 // The install was removed: back to the setup wizard, in the same process, with nothing of the old site kept.

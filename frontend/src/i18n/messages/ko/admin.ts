@@ -36,6 +36,7 @@ export const admin = {
     csp: "보안 정책",
     storage: "저장 공간",
     integrations: "외부 연동",
+    langpacks: "언어팩",
   },
   saveOf: "{name} 저장",
   deleteOf: "{name} 삭제",

@@ -98,9 +98,9 @@ export interface Entry {
   updatedAt: string;
   revision: number;
   /** Posts: the language written in (null for older posts and replies). */
-  lang: "ko" | "en" | "ja" | null;
+  lang: string | null;
   /** Posts: languages the author asked to translate into. */
-  translateTo: ("ko" | "en" | "ja")[] | null;
+  translateTo: string[] | null;
   /** Posts: translations; readers get finished ones, the author also pending/failed ones. */
   translations: EntryTranslation[] | null;
   /** "doc": the body is a post document's JSON (lib/doc/schema.ts); "text" (the default): plain text. */
@@ -127,7 +127,7 @@ export interface GuestbookItem {
 }
 
 export interface EntryTranslation {
-  lang: "ko" | "en" | "ja";
+  lang: string;
   title: string | null;
   body: string;
   status: "pending" | "done" | "failed";
@@ -162,7 +162,7 @@ export interface EntrySummary {
   createdAt: string;
   updatedAt: string;
   /** The language the post was written in. */
-  lang?: "ko" | "en" | "ja" | null;
+  lang?: string | null;
   /** Title and excerpt are a translation into the requested language. */
   translated?: boolean;
   format?: BodyFormat;

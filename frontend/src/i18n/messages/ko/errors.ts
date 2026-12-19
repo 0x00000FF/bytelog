@@ -315,4 +315,17 @@ export const errors = {
   "uninstall.site_name": "사이트 이름이 맞지 않습니다.",
   "uninstall.token_invalid": "확인이 만료되었습니다. 다시 확인해 주세요.",
   "uninstall.failed": "제거가 중간에 멈췄습니다. 다시 실행하면 이어서 지웁니다.",
+
+  // language packs
+  "langpack.code_invalid": "언어 코드가 올바르지 않습니다.",
+  "langpack.code_reserved": "쓸 수 없는 언어 코드입니다.",
+  "langpack.code_taken": "이미 있는 언어 코드입니다.",
+  "langpack.name": "이름을 1~60자로 입력해 주세요.",
+  "langpack.base": "기준 팩이 올바르지 않습니다.",
+  "langpack.messages": "고쳐야 할 문구가 있습니다.",
+  "langpack.format": "언어팩 형식이 올바르지 않습니다.",
+  "langpack.import_format": "언어팩 파일이 아닙니다.",
+  "langpack.last_builtin": "기본 언어팩은 하나 이상 켜 두어야 합니다.",
+  "langpack.builtin": "기본 언어팩은 삭제할 수 없습니다.",
+  "langpack.fill_keys": "채울 문구가 올바르지 않습니다.",
 };

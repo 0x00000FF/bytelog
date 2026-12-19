@@ -1,15 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { LOCALE_COOKIE, isLocale, pickLocale } from "@/i18n/config";
+import { LOCALE_COOKIE, findPack, pickLocale } from "@/i18n/config";
 import { authGate } from "@/lib/auth-gate";
 import { isSetupPath, setupState } from "@/lib/setup-gate";
 import { guestbookClosed, isGuestbookPath } from "@/lib/guestbook-gate";
 import { LOCALE_HEADER } from "@/i18n/locale-header";
 import { loadCsp, newNonce, withNonce } from "@/lib/csp";
+import { loadPacks } from "@/lib/langpacks-proxy";
 
 /**
  * Pages live under /[lang], but addresses carry no language: /e/abc is served from /{lang}/e/abc,
- * picked from the language cookie or Accept-Language. An explicit /en/... (a shared link) sets the
- * cookie and drops the prefix.
+ * picked from the language cookie or Accept-Language among the language packs switched on. An
+ * explicit /en/... (a shared link) sets the cookie and drops the prefix; a pack that is off (or no
+ * pack at all) has no such address: /fr/... is then an address like any other, which no page claims.
  *
  * Every page gets the Content-Security-Policy with a fresh nonce. Next.js reads the nonce from the
  * request's Content-Security-Policy header and puts it on its scripts, so the policy goes on the
@@ -20,13 +22,16 @@ import { loadCsp, newNonce, withNonce } from "@/lib/csp";
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const first = pathname.split("/")[1];
+  const cookieLocale = request.cookies.get(LOCALE_COOKIE)?.value;
+  const packs = await loadPacks(cookieLocale);
 
-  if (isLocale(first)) {
+  const prefixed = findPack(first, packs.packs);
+  if (prefixed) {
     const url = request.nextUrl.clone();
     url.pathname = pathname.slice(first.length + 1) || "/";
     url.search = search;
     const res = NextResponse.redirect(url);
-    res.cookies.set(LOCALE_COOKIE, first, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
+    res.cookies.set(LOCALE_COOKIE, prefixed.code, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
     return res;
   }
 
@@ -55,7 +60,7 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("content-security-policy", withNonce(csp.policy, nonce));
   requestHeaders.set("x-nonce", nonce);
 
-  const locale = pickLocale(request.cookies.get(LOCALE_COOKIE)?.value, request.headers.get("accept-language"));
+  const locale = pickLocale(cookieLocale, request.headers.get("accept-language"), packs.packs, packs.default);
   // For pages outside [lang] (the global 404): the language they are shown in.
   requestHeaders.set(LOCALE_HEADER, locale);
   const url = request.nextUrl.clone();

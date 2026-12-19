@@ -36,6 +36,7 @@ export const admin: Messages["admin"] = {
     csp: "セキュリティポリシー",
     storage: "ストレージ",
     integrations: "外部連携",
+    langpacks: "言語パック",
   },
   saveOf: "{name}を保存",
   deleteOf: "{name}を削除",

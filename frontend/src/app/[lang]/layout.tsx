@@ -12,9 +12,9 @@ import { SearchBox, SearchBoxFallback } from "@/components/SearchBox";
 import { VisitTracker } from "@/components/VisitTracker";
 import { Icon, faFeather } from "@/components/icons";
 import { I18nProvider } from "@/i18n/client";
-import { LOCALES } from "@/i18n/config";
-import { MESSAGES } from "@/i18n/messages";
-import { getLocale } from "@/i18n/server";
+import { BUILTIN_LOCALES } from "@/i18n/config";
+import { getMessages, getPacks } from "@/i18n/load";
+import { getLocale, getPack } from "@/i18n/server";
 import { getSite, ogBase, siteIconUrl, siteUrl } from "@/lib/site";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 
@@ -27,8 +27,9 @@ export const instant = false;
 /** Edge to edge on phones with a notch; the page keeps clear of it with env(safe-area-inset-*). */
 export const viewport: Viewport = { viewportFit: "cover" };
 
+/** The built-in packs; the admin's own are rendered on request like everything else. */
 export function generateStaticParams() {
-  return LOCALES.map((lang) => ({ lang }));
+  return BUILTIN_LOCALES.map((lang) => ({ lang }));
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -61,9 +62,9 @@ export async function generateMetadata(): Promise<Metadata> {
 /** What every page sits in: providers and the header. Also the global 404 page's (app/global-not-found). */
 export async function SiteFrame({ children }: { children: React.ReactNode }) {
   await connection();
-  const [locale, site] = await Promise.all([getLocale(), getSite()]);
+  const [locale, site, { packs }] = await Promise.all([getLocale(), getSite(), getPacks()]);
   return (
-    <I18nProvider locale={locale} messages={MESSAGES[locale]}>
+    <I18nProvider locale={locale} messages={await getMessages(locale)} packs={packs}>
       <ConfirmProvider>
         <Suspense fallback={null}>
           <VisitTracker />
@@ -91,9 +92,9 @@ export async function SiteFrame({ children }: { children: React.ReactNode }) {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
-  const locale = await getLocale();
+  const pack = await getPack();
   return (
-    <html lang={locale} className={`${dotum.variable} ${batang.variable}`}>
+    <html lang={pack.code} dir={pack.dir} className={`${dotum.variable} ${batang.variable}`}>
       <body>
         <SiteFrame>{children}</SiteFrame>
       </body>

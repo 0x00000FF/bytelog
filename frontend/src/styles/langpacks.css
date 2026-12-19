@@ -1,0 +1,60 @@
+/* Language packs in the admin: the list, a new pack, the text editor. */
+
+.langpack-code { font-size: 0.8rem; color: var(--muted); }
+.langpack-row-actions { display: flex; gap: 0.9rem; justify-content: flex-end; align-items: center; white-space: nowrap; }
+.langpack-row-actions a, .langpack-row-actions .link-button { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; }
+.langpack-table .link-button.danger { color: var(--danger); }
+.langpack-new { margin-top: 2.25rem; }
+.langpack-new .setting-rows .error { margin-top: 0.35rem; }
+
+.langpack-meta { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: center; margin-bottom: 1rem; }
+.langpack-meta .setting-field { grid-template-columns: auto minmax(10rem, 16rem); }
+.langpack-toolbar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 0.5rem 0; margin-bottom: 0.25rem; }
+.langpack-progress { display: inline-flex; align-items: center; gap: 0.5rem; font-variant-numeric: tabular-nums; }
+.langpack-progress meter { width: 8rem; height: 0.6rem; }
+.langpack-percent { min-width: 3.2rem; text-align: right; }
+.langpack-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.langpack-actions .spacer { flex: 1; }
+.langpack-editor .note { color: var(--added, var(--accent)); font-size: 0.88rem; margin: 0 0 0.75rem; }
+.langpack-editor > .error { margin-bottom: 0.75rem; }
+
+.langpack-groups { display: flex; flex-direction: column; gap: 0.5rem; }
+.langpack-group { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.langpack-group-head {
+  width: 100%; background: none; border: 0; color: var(--text); padding: 0.6rem 0.9rem; justify-content: flex-start;
+  gap: 0.6rem; border-radius: var(--radius); font-size: 0.92rem;
+}
+.langpack-group-head:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.langpack-group-head .langpack-bad-mark { color: var(--danger); }
+.langpack-rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+/* Long lists stay light: rows off screen are not laid out or painted. */
+.langpack-row {
+  display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) minmax(0, 1fr); gap: 0.4rem 1rem; align-items: start;
+  padding: 0.55rem 0.9rem; content-visibility: auto; contain-intrinsic-size: auto 3.2rem;
+}
+.langpack-row + .langpack-row { border-top: 1px solid var(--line); }
+.langpack-row.invalid { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.langpack-row > .error { grid-column: 2 / -1; }
+.langpack-key { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; min-width: 0; }
+.langpack-key code { font-size: 0.78rem; overflow-wrap: anywhere; }
+.langpack-status.overridden { color: var(--accent); border-color: currentColor; }
+.langpack-status.empty { color: var(--danger); border-color: currentColor; }
+.langpack-ref { margin: 0; font-size: 0.88rem; color: var(--muted); padding-top: 0.45rem; overflow-wrap: anywhere; }
+.langpack-value { display: flex; gap: 0.35rem; align-items: start; }
+.langpack-value textarea { field-sizing: content; min-height: 2.3rem; padding-top: 0.4rem; padding-bottom: 0.4rem; resize: none; font-size: 0.9rem; }
+.langpack-row.invalid textarea { border-color: var(--danger); }
+.langpack-value .link-button { padding-top: 0.55rem; }
+
+.confirm-details { margin: -0.6rem 0 1.2rem; font-size: 0.88rem; }
+.confirm-details p { margin: 0 0 0.5rem; }
+.langpack-issues { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; font-size: 0.82rem; }
+.langpack-issues li { padding: 0.15rem 0; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  .langpack-row { grid-template-columns: minmax(0, 1fr); }
+  .langpack-row > .error { grid-column: 1; }
+  .langpack-ref { padding-top: 0; }
+  .langpack-meta .setting-field { grid-template-columns: minmax(0, 1fr); }
+  .langpack-progress meter { width: 5rem; }
+  .langpack-row-actions { flex-direction: column; align-items: flex-end; gap: 0.4rem; }
+}

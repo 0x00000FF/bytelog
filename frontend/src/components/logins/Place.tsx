@@ -1,7 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/client";
-import { INTL_LOCALE, type Locale } from "@/i18n/config";
+import { intlLocale, type Locale } from "@/i18n/config";
 
 /** 🇺🇸 from "US"; null for anything that isn't two letters. */
 export function flagEmoji(code: string | null | undefined): string | null {
@@ -15,7 +15,7 @@ const regionNames = new Map<Locale, Intl.DisplayNames>();
 export function countryName(locale: Locale, code: string | null | undefined, fallback?: string | null): string | null {
   if (!code) return fallback ?? null;
   let names = regionNames.get(locale);
-  if (!names) regionNames.set(locale, (names = new Intl.DisplayNames(INTL_LOCALE[locale], { type: "region" })));
+  if (!names) regionNames.set(locale, (names = new Intl.DisplayNames(intlLocale(locale), { type: "region" })));
   try {
     return names.of(code.toUpperCase()) ?? fallback ?? code;
   } catch {

@@ -13,31 +13,32 @@ public static class TranslationStatus
 /// <summary>The parts of translation that need no database or network: languages, the model's I/O, the stale rule.</summary>
 public static class TranslationRules
 {
-    /// <summary>The languages of the UI, and so of posts and their translations.</summary>
+    /// <summary>
+    /// The built-in UI languages: posts can always be written in and translated into them. The
+    /// language packs switched on add theirs (Langpacks.LangpackStore.PostLanguagesAsync).
+    /// </summary>
     public static readonly string[] Langs = ["ko", "en", "ja"];
 
-    public static bool IsLang(string? lang) => lang is not null && Langs.Contains(lang);
+    public static bool IsLang(string? lang, IReadOnlyCollection<string>? langs = null) => lang is not null && (langs ?? Langs).Contains(lang);
 
-    public static string LanguageName(string lang) => lang switch
-    {
-        "ko" => "Korean",
-        "en" => "English",
-        "ja" => "Japanese",
-        _ => throw new ArgumentOutOfRangeException(nameof(lang)),
-    };
+    /// <summary>The language's name in English, for the prompt ("Korean", "French", "Chinese (Traditional)").</summary>
+    public static string LanguageName(string lang) => Langpacks.LangCode.EnglishName(lang);
 
     /// <summary>
-    /// Validates a post's language and translation targets. Targets are the other UI languages,
-    /// without duplicates, in <see cref="Langs"/> order; naming the post's own language is ignored.
-    /// Replies and protected posts (whose text the server cannot read) take no targets.
+    /// Validates a post's language and translation targets. Targets are the other post languages
+    /// (<paramref name="langs"/>, by default the built-in ones), without duplicates, in that order;
+    /// naming the post's own language is ignored. Replies and protected posts (whose text the server
+    /// cannot read) take no targets.
     /// </summary>
     public static bool TryValidate(bool isRoot, bool isProtected, string? lang, string[]? translateTo,
-        out string? normLang, out IReadOnlyList<string> targets, Dictionary<string, string[]> errors)
+        out string? normLang, out IReadOnlyList<string> targets, Dictionary<string, string[]> errors,
+        IReadOnlyCollection<string>? langs = null)
     {
+        langs ??= Langs;
         normLang = null;
         targets = [];
         var raw = translateTo ?? [];
-        var given = string.IsNullOrWhiteSpace(lang) ? null : lang.Trim().ToLowerInvariant();
+        var given = string.IsNullOrWhiteSpace(lang) ? null : Canonical(lang.Trim(), langs);
 
         if (!isRoot)
         {
@@ -46,18 +47,22 @@ public static class TranslationRules
         }
 
         var ok = true;
-        if (given is not null && !IsLang(given)) { errors["lang"] = ["translate.lang"]; ok = false; }
-        var wanted = raw.Select(t => t?.Trim().ToLowerInvariant()).ToList();
-        if (wanted.Any(t => !IsLang(t))) { errors["translateTo"] = ["translate.lang"]; ok = false; }
+        if (given is not null && !IsLang(given, langs)) { errors["lang"] = ["translate.lang"]; ok = false; }
+        var wanted = raw.Select(t => t is null ? null : Canonical(t.Trim(), langs)).ToList();
+        if (wanted.Any(t => !IsLang(t, langs))) { errors["translateTo"] = ["translate.lang"]; ok = false; }
         if (!ok) return false;
 
-        var list = Langs.Where(l => l != given && wanted.Contains(l)).ToList();
+        var list = langs.Where(l => l != given && wanted.Contains(l)).ToList();
         if (list.Count > 0 && isProtected) { errors["translateTo"] = ["translate.protected"]; return false; }
         if (list.Count > 0 && given is null) { errors["lang"] = ["translate.lang_required"]; return false; }
         normLang = given;
         targets = list;
         return true;
     }
+
+    /// <summary>A code as the list has it, whatever its case ("ZH-hant" → "zh-Hant"); unknown ones lower-cased.</summary>
+    private static string Canonical(string code, IReadOnlyCollection<string> langs) =>
+        langs.FirstOrDefault(l => string.Equals(l, code, StringComparison.OrdinalIgnoreCase)) ?? code.ToLowerInvariant();
 
     // ---- the model's input and output ---------------------------------------------------------
 

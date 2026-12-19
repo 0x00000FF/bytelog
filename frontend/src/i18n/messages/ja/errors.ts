@@ -316,4 +316,17 @@ export const errors: Messages["errors"] = {
   "uninstall.site_name": "サイト名が一致しません。",
   "uninstall.token_invalid": "確認の有効期限が切れました。もう一度確認してください。",
   "uninstall.failed": "削除が途中で止まりました。もう一度実行すると続きを削除します。",
+
+  // language packs
+  "langpack.code_invalid": "言語コードが正しくありません。",
+  "langpack.code_reserved": "使用できない言語コードです。",
+  "langpack.code_taken": "この言語コードはすでにあります。",
+  "langpack.name": "名前を1〜60文字で入力してください。",
+  "langpack.base": "基準パックが正しくありません。",
+  "langpack.messages": "修正が必要な文言があります。",
+  "langpack.format": "言語パックの形式が正しくありません。",
+  "langpack.import_format": "言語パックのファイルではありません。",
+  "langpack.last_builtin": "標準の言語パックを1つ以上有効にしておく必要があります。",
+  "langpack.builtin": "標準の言語パックは削除できません。",
+  "langpack.fill_keys": "入力する文言が正しくありません。",
 };

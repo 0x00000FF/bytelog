@@ -136,7 +136,7 @@ public static partial class EntryRules
         bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
         EntryReferenceInput[]? references, ProtectionInput? protection,
         out EntryDraft draft, out Dictionary<string, string[]> errors, string? lang = null, string[]? translateTo = null,
-        string? format = null, string kind = EntryKinds.Post, bool allowImages = true)
+        string? format = null, string kind = EntryKinds.Post, bool allowImages = true, IReadOnlyCollection<string>? langs = null)
     {
         errors = [];
         draft = null!;
@@ -249,7 +249,7 @@ public static partial class EntryRules
         if (doc is null && !isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
             errors["body"] = [isDoc ? "doc.empty" : "entry.empty"];
 
-        Translation.TranslationRules.TryValidate(isRoot, isProtected, lang, translateTo, out var normLang, out var targets, errors);
+        Translation.TranslationRules.TryValidate(isRoot, isProtected, lang, translateTo, out var normLang, out var targets, errors, langs);
 
         if (errors.Count > 0) return false;
         draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot, normLang, targets,

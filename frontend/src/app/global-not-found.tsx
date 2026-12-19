@@ -6,7 +6,7 @@ import "@/styles/mobile.css";
 import { batang, dotum } from "./[lang]/fonts";
 import NotFound from "./[lang]/not-found";
 import { SiteFrame } from "./[lang]/layout";
-import { getLocale } from "@/i18n/server";
+import { getPack } from "@/i18n/server";
 
 /**
  * Addresses no route claims, and the setup wizard's once installed (the proxy sends them to one):
@@ -22,9 +22,9 @@ export const metadata: Metadata = { title: "404", robots: { index: false } };
 
 export default async function GlobalNotFound() {
   await connection();
-  const locale = await getLocale();
+  const pack = await getPack();
   return (
-    <html lang={locale} className={`${dotum.variable} ${batang.variable}`}>
+    <html lang={pack.code} dir={pack.dir} className={`${dotum.variable} ${batang.variable}`}>
       <body>
         <SiteFrame>
           <NotFound />

@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { isLocale, type Locale } from "@/i18n/config";
+import { isBuiltinLocale, type Locale } from "@/i18n/config";
 import { API_INTERNAL_URL } from "./api-server";
 import { SITE_TAG, getSite, siteUrl } from "./site";
 import { MESSAGES } from "@/i18n/messages";
@@ -49,14 +49,14 @@ export interface FeedRequest {
 
 export const FEED_ITEMS = 20;
 
-/** ?category=<slug>&tag=<tag>&lang=ko|en|ja, cut to sane lengths. */
+/** ?category=<slug>&tag=<tag>&lang=<a language code: ko, en, ja, or a pack's>, cut to sane lengths. */
 export function feedRequest(url: string): FeedRequest {
   const p = new URL(url).searchParams;
   const lang = p.get("lang");
   return {
     category: p.get("category")?.slice(0, 64) || null,
     tag: p.get("tag")?.slice(0, 64) || null,
-    lang: isLocale(lang) ? lang : null,
+    lang: lang && lang.length <= 35 && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : null,
   };
 }
 
@@ -107,7 +107,7 @@ export async function loadFeed(category: string | null, tag: string | null, lang
     const body = doc ? docText(doc) || [...blocksOf(doc)].find((b) => b.type === "image")?.alt || s.title : raw;
     const thumbnail = !isProtected && s.thumbnail
       ? { url: abs(s.thumbnail.url), width: s.thumbnail.width, height: s.thumbnail.height, alt: s.thumbnail.alt } : null;
-    const rendered = doc ? docHtml(doc, { base: String(base), locale: docLang, t: MESSAGES[docLang].doc }) : raw === null ? null : paragraphsHtml(raw);
+    const rendered = doc ? docHtml(doc, { base: String(base), locale: docLang, t: MESSAGES[isBuiltinLocale(docLang) ? docLang : DEFAULT_LOCALE].doc }) : raw === null ? null : paragraphsHtml(raw);
     // A video post leads with its poster (the player itself is only a link in feeds).
     const html = rendered !== null && thumbnail && s.thumbnail?.video
       ? `<p><a href="${xmlEscape(abs(`/e/${s.id}`))}"><img src="${xmlEscape(thumbnail.url)}" width="${thumbnail.width}" height="${thumbnail.height}" alt="${xmlEscape(thumbnail.alt)}"></a></p>\n${rendered}`
