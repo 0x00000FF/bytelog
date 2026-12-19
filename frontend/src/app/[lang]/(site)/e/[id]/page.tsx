@@ -7,7 +7,8 @@ import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import { getSite, ogBase, summary } from "@/lib/site";
-import type { CommentOptions, Thread } from "@/lib/types";
+import { withPath } from "@/lib/categories";
+import type { Category, CommentOptions, Thread } from "@/lib/types";
 
 const getThread = (id: string) => apiGet<Thread>(`/api/entries/${encodeURIComponent(id)}`);
 
@@ -55,14 +56,21 @@ export async function generateMetadata({ params }: PageProps<"/[lang]/e/[id]">):
 
 async function EntryPage({ params }: { params: PageProps<"/[lang]/e/[id]">["params"] }) {
   const { id } = await params;
-  const [thread, auth, options] = await Promise.all([
+  const [thread, auth, options, categories] = await Promise.all([
     getThread(id), getAuthState(), apiGet<CommentOptions>("/api/auth/comment-options"),
+    apiGet<Category[]>("/api/categories").catch(() => null),
   ]);
   // Whether an entry exists depends on who asks (private entries), so this is a request-time
   // check. With Cache Components it runs after the shell is sent: the status stays 200, and
   // Next.js renders not-found.tsx and injects <meta name="robots" content="noindex">.
   if (!thread) notFound();
-  return <ThreadView thread={thread} me={auth.user} options={options ?? undefined} />;
+  // The post's category is shown with its ancestors.
+  const withAncestors: Thread = {
+    ...thread,
+    entry: { ...thread.entry, category: withPath(categories, thread.entry.category) },
+    ancestors: thread.ancestors.map((a) => ({ ...a, category: withPath(categories, a.category) })),
+  };
+  return <ThreadView thread={withAncestors} me={auth.user} options={options ?? undefined} />;
 }
 
 export default function Page({ params }: PageProps<"/[lang]/e/[id]">) {

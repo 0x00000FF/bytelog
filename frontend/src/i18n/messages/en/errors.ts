@@ -175,4 +175,7 @@ export const errors: Messages["errors"] = {
   "oidc.display_name": "The display name must be 1–{0} characters.",
   "oidc.issuer": "Enter an issuer URL starting with https://.",
   "oidc.scopes": "The scopes must include openid.",
+  "category.parent_not_found": "The parent category doesn't exist.",
+  "category.cycle": "A category can't go under itself or one of its subcategories.",
+  "category.too_deep": "Categories can be nested up to {0} levels.",
 };

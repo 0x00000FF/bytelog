@@ -21,6 +21,8 @@ export const pages: Messages["pages"] = {
   },
   category: {
     fallbackTitle: "カテゴリー",
+    breadcrumb: "上位カテゴリー",
+    subcategories: "サブカテゴリー",
   },
   entry: {
     notFound: "見つかりません",

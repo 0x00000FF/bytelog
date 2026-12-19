@@ -4,8 +4,27 @@ import { apiGet } from "@/lib/api-server";
 import { categoryHref } from "@/lib/format";
 import type { Category } from "@/lib/types";
 import { Icon, faFolder, faRss, faTag } from "./icons";
+import "@/styles/categories.css";
 
 interface TagCount { name: string; count: number }
+
+/** One level of the category tree; counts take in the posts of subcategories. */
+function CategoryBranch({ list, parentId }: { list: Category[]; parentId: number | null }) {
+  const kids = list.filter((c) => c.parentId === parentId);
+  if (kids.length === 0) return null;
+  return (
+    <ul className={parentId === null ? "side-categories" : "side-categories nested"}>
+      {kids.map((c) => (
+        <li key={c.slug}>
+          <span className="side-category">
+            <Link href={categoryHref(c.slug)}>{c.name}</Link> <span className="count">{c.totalPostCount}</span>
+          </span>
+          <CategoryBranch list={list} parentId={c.id} />
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export async function Sidebar() {
   const [categories, tags, { m }] = await Promise.all([
@@ -18,13 +37,7 @@ export async function Sidebar() {
       {categories.length > 0 && (
         <section className="side-section">
           <h2 className="side-title"><Icon icon={faFolder} /> {m.entry.sidebar.categories}</h2>
-          <ul className="side-categories">
-            {categories.map((c) => (
-              <li key={c.slug}>
-                <Link href={categoryHref(c.slug)}>{c.name}</Link> <span className="count">{c.postCount}</span>
-              </li>
-            ))}
-          </ul>
+          <CategoryBranch list={categories} parentId={null} />
         </section>
       )}
       {tags.length > 0 && (

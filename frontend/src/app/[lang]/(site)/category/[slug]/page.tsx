@@ -1,16 +1,20 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import Link from "next/link";
 import { getSite } from "@/lib/site";
+import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
 import { Loading } from "@/components/Loading";
-import { Icon, faFolder } from "@/components/icons";
+import { Icon, faChevronRight, faFolder, faFolderOpen } from "@/components/icons";
 import { getI18n, getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
+import { ancestorsOf } from "@/lib/categories";
+import { categoryHref } from "@/lib/format";
 import type { Category, EntrySummary, Page } from "@/lib/types";
+import "@/styles/categories.css";
 
-const findCategory = cache(async (slug: string) =>
-  (await apiGet<Category[]>("/api/categories"))?.find((c) => c.slug === slug) ?? null);
+const listCategories = cache(async () => (await apiGet<Category[]>("/api/categories")) ?? []);
+const findCategory = cache(async (slug: string) => (await listCategories()).find((c) => c.slug === slug) ?? null);
 
 export async function generateMetadata({ params }: PageProps<"/[lang]/category/[slug]">): Promise<Metadata> {
   const [category, { m }] = await Promise.all([findCategory(decodeURIComponent((await params).slug)), getI18n()]);
@@ -29,9 +33,39 @@ export async function generateMetadata({ params }: PageProps<"/[lang]/category/[
 type Params = PageProps<"/[lang]/category/[slug]">["params"];
 
 async function Heading({ params }: { params: Params }) {
-  const category = await findCategory(decodeURIComponent((await params).slug));
+  const [category, list, { m }] = await Promise.all([
+    findCategory(decodeURIComponent((await params).slug)), listCategories(), getI18n(),
+  ]);
   if (!category) notFound();
-  return <h1 className="page-title"><Icon icon={faFolder} /> {category.name}</h1>;
+  const ancestors = ancestorsOf(list, category.slug);
+  const children = list.filter((c) => c.parentId === category.id);
+  return (
+    <>
+      {ancestors.length > 0 && (
+        <nav className="category-breadcrumb" aria-label={m.pages.category.breadcrumb}>
+          <ol>
+            {ancestors.map((a) => (
+              <li key={a.slug}>
+                <Link href={categoryHref(a.slug)}>{a.name}</Link>
+                <Icon icon={faChevronRight} className="crumb-sep" />
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
+      <h1 className="page-title"><Icon icon={faFolder} /> {category.name}</h1>
+      {children.length > 0 && (
+        <ul className="category-children" aria-label={m.pages.category.subcategories}>
+          {children.map((c) => (
+            <li key={c.slug}>
+              <Link href={categoryHref(c.slug)}><Icon icon={faFolderOpen} /> {c.name}</Link>
+              <span className="count">{c.totalPostCount}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
 }
 
 async function Entries({ params, searchParams }: { params: Params; searchParams: PageProps<"/[lang]/category/[slug]">["searchParams"] }) {

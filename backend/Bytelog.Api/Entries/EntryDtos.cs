@@ -25,8 +25,14 @@ public sealed record AuthorDto(string Username, string Name, string? AvatarUrl, 
 
 public sealed record CategoryRefDto(string Slug, string Name);
 
-/// <param name="PostCount">Listed posts (public or protected) in the category.</param>
-public sealed record CategoryDto(string Slug, string Name, int Position, long PostCount);
+/// <summary>A category in the tree. Lists put each category right before its children.</summary>
+/// <param name="ParentId">Null for a top-level category.</param>
+/// <param name="Position">0-based order among siblings.</param>
+/// <param name="Depth">Level in the tree; a top-level category is 1.</param>
+/// <param name="PostCount">Listed posts (public or protected) in the category itself.</param>
+/// <param name="TotalPostCount">Listed posts in the category and its descendants.</param>
+public sealed record CategoryDto(
+    long Id, string Slug, string Name, long? ParentId, int Position, int Depth, long PostCount, long TotalPostCount);
 
 public sealed record FileDto(Guid Id, string Name, string ContentType, long Size, bool Encrypted, string Url);
 

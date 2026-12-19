@@ -435,7 +435,13 @@ if (await tagRow.count()) {
 } else check("admin renames a tag", true);
 await page.click('.admin-nav a[href$="/admin/settings"]');
 await page.waitForSelector(".settings-list label.check");
-check("comment settings list every provider", (await page.locator(".settings-list label.check").count()) === 9);
+{
+  // Members, guests, then each SNS provider and OpenID Connect with its "allow for sign-in" and "allow for comments" switches.
+  const settingsText = await page.locator(".settings-list").innerText();
+  check("comment settings list every provider",
+    ["회원", "비회원", "네이버", "카카오", "LinkedIn", "X", "Google", "GitHub", "Facebook", "OpenID Connect"].every((n) => settingsText.includes(n))
+    && (await page.locator(".settings-list label.check", { hasText: "댓글에 허용" }).count()) === 8, settingsText.slice(0, 200));
+}
 const naver = page.locator(".setting-rows li", { hasText: "네이버" });
 const naverWasConfigured = await naver.locator("code.client-id").count() > 0;
 if (!naverWasConfigured) {
@@ -447,7 +453,7 @@ if (!naverWasConfigured) {
   await naver.locator(".credential-editor button[type=submit]").click();
   await naver.locator("code.client-id").waitFor();
   check("admin saves SNS keys and can then enable it", (await naver.locator("code.client-id").innerText()) === "e2e-naver-id"
-    && await naver.locator("input[type=checkbox]").isEnabled());
+    && await naver.locator("label", { hasText: "댓글에 허용" }).locator("input[type=checkbox]").isEnabled());
   const state = await (await page.request.get(`${WEB}/api/admin/settings/comments`)).text();
   check("the secret never reaches the browser", !state.includes("e2e-naver-secret"));
   await naver.locator("button", { hasText: "키 변경" }).click();
@@ -457,7 +463,7 @@ if (!naverWasConfigured) {
   await naver.locator(".credential-editor button", { hasText: "삭제" }).click();
   await page.click(".confirm-dialog button.danger");
   await naver.locator("button", { hasText: "키 입력" }).waitFor();
-  check("admin deletes SNS keys", await naver.locator("input[type=checkbox]").isDisabled());
+  check("admin deletes SNS keys", await naver.locator("label", { hasText: "댓글에 허용" }).locator("input[type=checkbox]").isDisabled());
 }
 
 await page.click('header a.brand');

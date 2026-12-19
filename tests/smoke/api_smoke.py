@@ -261,7 +261,8 @@ check("duplicate slug rejected", admin.post(f"{API}/api/categories", json={"name
 check("non-admin cannot create category", alice.post(f"{API}/api/categories", json={"name": "x"}).status_code == 403)
 check("anon cannot create category", requests.post(f"{API}/api/categories", json={"name": "x"}, headers=H).status_code == 401)
 cats = anon.get(f"{API}/api/categories").json()
-check("categories ordered by position then name", [c["slug"] for c in cats] == ["travel", "개발-일지"], cats)
+check("new categories go last at the top level (an old client's position is ignored)",
+      [(c["slug"], c["position"], c["depth"], c["parentId"]) for c in cats] == [("개발-일지", 0, 1, None), ("travel", 1, 1, None)], cats)
 
 c_pub = create(admin, title="여행 글", body="부산", category="travel").json()["id"]
 c_prot = create(admin, title="보호된 여행 글", visibility="protected", protection=prot_payload, category="travel").json()["id"]
@@ -1096,6 +1097,71 @@ check("OIDC settings removed", r.status_code == 200 and r.json()["oidc"] is None
 admin.put(SETTINGS, json={"allowMembers": True, "allowGuests": True, "providers": ["github"], "signIn": []})
 check("not offered once removed", anon.get(f"{API}/api/auth/sign-in-options").json() == [])
 oidc_server.shutdown()
+
+# category tree: nesting, moves, refusals, deleting with children, posts of descendants -------
+def cat_new(name, slug, parent=None):
+    r = admin.post(f"{API}/api/categories", json={"name": name, "slug": slug, **({"parentId": parent} if parent else {})})
+    assert r.status_code == 201, r.text
+    return r.json()
+def cat_tree(): return anon.get(f"{API}/api/categories").json()
+def cat(slug): return next(c for c in cat_tree() if c["slug"] == slug)
+def cat_move(cid, parent, index, s=admin): return s.post(f"{API}/api/admin/categories/{cid}/move", json={"parentId": parent, "index": index})
+def tree_order(): return [(c["slug"], c["depth"]) for c in cat_tree() if c["slug"].startswith("t-")]
+def dense(): # every sibling group numbered 0..n-1
+    groups = {}
+    for c in cat_tree(): groups.setdefault(c["parentId"], []).append(c["position"])
+    return all(sorted(v) == list(range(len(v))) for v in groups.values())
+
+ta = cat_new("트리 A", "t-a"); tb = cat_new("트리 B", "t-b"); tc = cat_new("트리 C", "t-c")
+ta1 = cat_new("트리 A1", "t-a1", ta["id"]); ta2 = cat_new("트리 A2", "t-a2", ta["id"]); ta1x = cat_new("트리 A1x", "t-a1x", ta1["id"])
+check("subcategory is created last under its parent", ta2["parentId"] == ta["id"] and ta2["position"] == 1 and ta2["depth"] == 2 and ta1x["depth"] == 3, ta2)
+r = admin.post(f"{API}/api/categories", json={"name": "넷째 단계", "slug": "t-deep", "parentId": ta1x["id"]})
+check("no fourth level on create", r.status_code == 400 and r.json()["errors"]["parentId"] == ["category.too_deep|3"], r.text)
+r = admin.post(f"{API}/api/categories", json={"name": "고아", "slug": "t-orphan", "parentId": 999999})
+check("unknown parent on create", r.status_code == 400 and r.json()["errors"]["parentId"] == ["category.parent_not_found"], r.text)
+check("list is in tree order with depths",
+      tree_order() == [("t-a", 1), ("t-a1", 2), ("t-a1x", 3), ("t-a2", 2), ("t-b", 1), ("t-c", 1)], tree_order())
+
+roots = [c["slug"] for c in cat_tree() if c["parentId"] is None]
+r = cat_move(tc["id"], None, roots.index("t-a"))
+check("move within the same parent returns the tree", r.status_code == 200 and [c["slug"] for c in r.json()] == [c["slug"] for c in cat_tree()], r.text)
+check("reordered among siblings", [s for s, _ in tree_order()][:2] == ["t-c", "t-a"] and dense(), tree_order())
+r = cat_move(tb["id"], tc["id"], 0)
+check("move to another parent", r.status_code == 200 and cat("t-b")["parentId"] == tc["id"] and cat("t-b")["depth"] == 2 and dense(), r.text)
+r = cat_move(ta1["id"], tc["id"], 0)
+check("a subtree moves along", r.status_code == 200 and cat("t-a1")["parentId"] == tc["id"] and cat("t-a1x")["depth"] == 3, r.text)
+check("old siblings close the gap", cat("t-a2")["position"] == 0 and cat("t-b")["position"] == 1 and dense())
+r = cat_move(ta1["id"], tb["id"], 0)
+check("depth counts the moved subtree", r.status_code == 400 and r.json()["errors"]["parentId"] == ["category.too_deep|3"], r.text)
+r = cat_move(tc["id"], ta1x["id"], 0)
+check("cannot move under a descendant", r.status_code == 400 and r.json()["errors"]["parentId"] == ["category.cycle"], r.text)
+r = cat_move(tc["id"], tc["id"], 0)
+check("cannot move under itself", r.status_code == 400 and r.json()["errors"]["parentId"] == ["category.cycle"], r.text)
+r = cat_move(tc["id"], 999999, 0)
+check("unknown parent on move", r.status_code == 400 and r.json()["errors"]["parentId"] == ["category.parent_not_found"], r.text)
+check("unknown category on move -> 404", cat_move(999999, None, 0).status_code == 404)
+r = cat_move(ta2["id"], tc["id"], 99)
+check("index is clamped", r.status_code == 200 and cat("t-a2")["position"] == 2 and dense(), cat("t-a2"))
+check("refused moves changed nothing", tree_order() == [("t-c", 1), ("t-a1", 2), ("t-a1x", 3), ("t-b", 2), ("t-a2", 2), ("t-a", 1)], tree_order())
+check("non-admin cannot move", cat_move(tb["id"], None, 0, s=alice).status_code == 403)
+check("anon cannot move", requests.post(f"{API}/api/admin/categories/{tb['id']}/move", json={"parentId": None, "index": 0}, headers=H).status_code == 401)
+
+t_post = create(admin, title="깊은 글", body="셋째 단계", category="t-a1x").json()["id"]
+t_prv = create(admin, title="깊은 비공개 글", body="x", visibility="private", category="t-a1x").json()["id"]
+def cat_posts(slug): return {e["id"] for e in anon.get(f"{API}/api/entries?category={slug}").json()["items"]}
+check("category posts include descendants", t_post in cat_posts("t-c") and t_post in cat_posts("t-a1") and t_post in cat_posts("t-a1x"))
+check("but not other branches", t_post not in cat_posts("t-a") and t_post not in cat_posts("t-b"))
+check("private posts stay out", t_prv not in cat_posts("t-c"))
+check("totals include descendants", cat("t-c")["postCount"] == 0 and cat("t-c")["totalPostCount"] == 1 and cat("t-a1x")["postCount"] == 1)
+
+a1_pos = cat("t-a1")["position"]
+check("delete a category with children", admin.delete(f"{API}/api/categories/t-a1").status_code == 204)
+check("children move up into its place", cat("t-a1x")["parentId"] == tc["id"] and cat("t-a1x")["position"] == a1_pos and cat("t-a1x")["depth"] == 2 and dense(), cat("t-a1x"))
+check("their posts keep their category", anon.get(f"{API}/api/entries/{t_post}").json()["entry"]["category"]["slug"] == "t-a1x")
+check("delete a top-level parent", admin.delete(f"{API}/api/categories/t-c").status_code == 204)
+check("its children become top level", [x for x in tree_order()] == [("t-a1x", 1), ("t-b", 1), ("t-a2", 1), ("t-a", 1)] and dense(), tree_order())
+admin.delete(f"{API}/api/entries/{t_post}"); admin.delete(f"{API}/api/entries/{t_prv}")
+for slug in ["t-a1x", "t-b", "t-a2", "t-a"]: admin.delete(f"{API}/api/categories/{slug}")
 
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}

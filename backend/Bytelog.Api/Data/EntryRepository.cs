@@ -168,6 +168,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     /// Without <paramref name="authorId"/>: the public front page (public and protected only).
     /// With it: that author's own entries of every visibility.
     /// With <paramref name="lang"/>: a post with a finished translation into it shows that title and excerpt.
+    /// A <paramref name="category"/> takes in the posts of its descendants too.
     /// </summary>
     public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListRootsAsync(
         int offset, int limit, int excerptLength, string? tag, string? category, long? authorId, string? authorName = null,
@@ -181,7 +182,12 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             AND (@tag::text IS NULL OR EXISTS (
                 SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
                 WHERE et.entry_id = e.id AND t.name = @tag::text))
-            AND (@category::text IS NULL OR e.category_id = (SELECT id FROM categories WHERE slug = @category::text))
+            AND (@category::text IS NULL OR e.category_id IN (
+                WITH RECURSIVE sub AS (
+                    SELECT id FROM categories WHERE slug = @category::text
+                    UNION ALL
+                    SELECT c.id FROM categories c JOIN sub ON c.parent_id = sub.id)
+                SELECT id FROM sub))
             AND (@authorName::text IS NULL OR e.author_id = (SELECT id FROM users WHERE lower(username) = lower(@authorName::text)))
             """;
         var args = new { offset, limit, excerptLength, tag, category, authorId, authorName, lang };

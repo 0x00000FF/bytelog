@@ -175,4 +175,7 @@ export const errors: Messages["errors"] = {
   "oidc.display_name": "表示名は1～{0}文字にしてください。",
   "oidc.issuer": "https:// で始まる Issuer URL を入力してください。",
   "oidc.scopes": "スコープに openid を含めてください。",
+  "category.parent_not_found": "上位カテゴリーがありません。",
+  "category.cycle": "カテゴリーを自身やその下位カテゴリーの下には移動できません。",
+  "category.too_deep": "カテゴリーは{0}階層までです。",
 };

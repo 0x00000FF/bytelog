@@ -144,6 +144,8 @@ export interface EntrySummary {
 export interface CategoryRef {
   slug: string;
   name: string;
+  /** Filled in by pages that show the full path: the category's ancestors, top level first. */
+  ancestors?: CategoryRef[];
 }
 
 export interface RevisionSummary {
@@ -166,8 +168,17 @@ export interface Revision extends RevisionSummary {
 
 /** `GET /api/categories`: the whole tree, each category right before its children. */
 export interface Category extends CategoryRef {
+  id: number;
+  /** Null for a top-level category. */
+  parentId: number | null;
+  /** 0-based order among siblings. */
   position: number;
+  /** Level in the tree; top level is 1. */
+  depth: number;
+  /** Listed posts in the category itself. */
   postCount: number;
+  /** Listed posts in the category and its descendants. */
+  totalPostCount: number;
 }
 
 export interface SearchHit {

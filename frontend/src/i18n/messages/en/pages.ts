@@ -21,6 +21,8 @@ export const pages: Messages["pages"] = {
   },
   category: {
     fallbackTitle: "Category",
+    breadcrumb: "Parent categories",
+    subcategories: "Subcategories",
   },
   entry: {
     notFound: "Not found",

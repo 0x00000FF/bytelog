@@ -7,6 +7,7 @@ import { ApiError, api, uploadFile } from "@/lib/api-client";
 import {
   deleteDraft, draftTarget, findDraft, loadDraft, storeDraft, type ComposerState, type DraftSummary,
 } from "@/lib/drafts";
+import { categoryPath } from "@/lib/categories";
 import { formatBytes } from "@/lib/format";
 import {
   encryptFile, openDraft, sealDraft, sealPayload, WrongPasswordError,
@@ -19,7 +20,9 @@ import { useCryptoErrorText } from "./Protected";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
 import { Icon, faFolder, faCircleExclamation, faFloppyDisk, faGlobe, faLanguage, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
-import { Select } from "./Select";
+import { Select, type SelectOption } from "./Select";
+import "@/styles/translate.css";
+import "@/styles/categories.css";
 
 export interface ComposerInitial {
   visibility: Visibility;
@@ -48,6 +51,25 @@ const EMPTY: ComposerInitial = {
 };
 
 const AUTOSAVE_MS = 5000;
+
+/**
+ * The category tree as dropdown options: indented in the list, the full path on the button and
+ * for type-ahead.
+ */
+const categoryOptions = (list: Category[]): SelectOption<string>[] => list.map((c) => {
+  const path = categoryPath(list, c);
+  const prefix = path.slice(0, path.length - c.name.length);
+  return {
+    value: c.slug,
+    text: path,
+    label: (
+      <span className="category-option" style={{ "--depth": c.depth } as React.CSSProperties}>
+        {prefix && <span className="category-option-path">{prefix}</span>}
+        {c.name}
+      </span>
+    ),
+  };
+});
 
 /**
  * One editor for posts and replies alike. Encrypted content is encrypted here, in the browser:
@@ -291,7 +313,7 @@ export function Composer({
       const language = isRoot ? { lang, translateTo: isProtected ? [] : translateTo } : {};
       let id: string;
       if (mode === "create") {
-        id = (await api<{ id: string }>("/api/entries", { method: "POST", json: { ...input, parentId } })).id;
+        id = (await api<{ id: string }>("/api/entries", { method: "POST", json: { ...input, ...language, parentId } })).id;
       } else {
         await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...language, ...(replies ? { replies } : {}) } });
         id = entryId!;
@@ -372,7 +394,7 @@ export function Composer({
           value={category}
           onChange={setCategory}
           prefix={<Icon icon={faFolder} className="muted" />}
-          options={[{ value: "", label: m.composer.noCategory }, ...categories.map((c) => ({ value: c.slug, label: c.name }))]}
+          options={[{ value: "", label: m.composer.noCategory }, ...categoryOptions(categories)]}
         />
       )}
 

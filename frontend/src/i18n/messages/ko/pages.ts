@@ -21,6 +21,8 @@ export const pages = {
   },
   category: {
     fallbackTitle: "카테고리",
+    breadcrumb: "상위 카테고리",
+    subcategories: "하위 카테고리",
   },
   entry: {
     notFound: "찾을 수 없음",

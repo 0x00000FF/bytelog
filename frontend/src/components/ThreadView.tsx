@@ -21,6 +21,8 @@ import {
   Icon, faCircleExclamation, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faRotateLeft, faSpinner, faTrash,
 } from "./icons";
 import { useConfirm } from "./ConfirmDialog";
+import "@/styles/translate.css";
+import "@/styles/categories.css";
 
 const NO_OPTIONS: CommentOptions = { members: true, guests: false, providers: [] };
 
@@ -196,9 +198,16 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
       {title && <TitleTag className="entry-title" lang={lang}>{isPage ? title : <Link href={entryHref(entry.id)}>{title}</Link>}</TitleTag>}
       <div className="meta">
         {entry.category && (
-          <Link href={categoryHref(entry.category.slug)} className="category-link">
-            <Icon icon={faFolder} /> {entry.category.name}
-          </Link>
+          <span className="category-path">
+            <Icon icon={faFolder} className="category-path-icon" />
+            {entry.category.ancestors?.map((a) => (
+              <span key={a.slug} className="category-path-step">
+                <Link href={categoryHref(a.slug)} className="category-link ancestor-category">{a.name}</Link>
+                <span className="crumb-sep" aria-hidden="true">/</span>
+              </span>
+            ))}
+            <Link href={categoryHref(entry.category.slug)} className="category-link">{entry.category.name}</Link>
+          </span>
         )}
         {entry.author && <AuthorLink author={entry.author} withAvatar />}
         <Link href={entryHref(entry.id)} className="permalink">

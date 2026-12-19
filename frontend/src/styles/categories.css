@@ -1,0 +1,110 @@
+/* ---- category tree: admin list, sidebar, category page, post path, dropdown options ---------- */
+
+/* Admin list ----------------------------------------------------------------------------------- */
+.cat-tree { --cat-indent: 24px; position: relative; font-size: 0.88rem; }
+.cat-head, .cat-row {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(13rem, 1.5fr) minmax(8rem, 1fr) 3.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem 0.4rem 0.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.cat-head { color: var(--muted); font-weight: 500; padding-top: 0.45rem; padding-bottom: 0.45rem; }
+.cat-head .num, .cat-row .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cat-row { transition: background-color 120ms; }
+.cat-row:hover { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.cat-row input:not([type="checkbox"]) { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+.cat-row .row-actions { white-space: nowrap; text-align: right; }
+.cat-loading { padding: 0.5rem 0; }
+
+.cat-handle {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 2rem; height: 2rem; padding: 0;
+  background: none; border: 1px solid transparent; border-radius: 6px;
+  color: var(--muted); cursor: grab; touch-action: none;
+}
+.cat-handle:hover { color: var(--text); background: var(--accent-soft); }
+.cat-handle:focus-visible { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+
+.cat-name { display: flex; align-items: center; align-self: stretch; min-width: 0; }
+.cat-name input { flex: 1; min-width: 0; }
+.cat-guide { flex: 0 0 var(--cat-indent); align-self: stretch; position: relative; }
+.cat-guide::before {
+  content: ""; position: absolute; left: calc(var(--cat-indent) / 2 - 1px); top: calc(-0.4rem - 1px); bottom: -0.4rem;
+  border-left: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+}
+.cat-guide:last-of-type::after {
+  content: ""; position: absolute; left: calc(var(--cat-indent) / 2 - 1px); top: 50%; width: calc(var(--cat-indent) / 2 - 3px);
+  border-top: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+}
+
+/* Keyboard: picked up. */
+.cat-row.lifted { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.cat-row.lifted .cat-handle { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+
+/* Pointer: the rows being dragged stay in place, faded; a ghost follows the pointer. */
+.cat-row.drag-source { opacity: 0.38; }
+.cat-tree.is-dragging .cat-row:hover { background: none; }
+.cat-drop-line {
+  position: absolute; right: 0.6rem; height: 2px; margin-top: -1px; z-index: 5;
+  background: var(--accent); border-radius: 1px; pointer-events: none;
+}
+.cat-drop-line::before {
+  content: ""; position: absolute; left: -9px; top: -4px; width: 10px; height: 10px; box-sizing: border-box;
+  border: 2px solid var(--accent); border-radius: 50%; background: var(--surface);
+}
+.cat-drop-line.refused { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, transparent 6px 10px); }
+.cat-drop-line.refused::before { display: none; }
+.cat-drop-ban { position: absolute; left: -14px; top: -7px; font-size: 14px; color: var(--danger); background: var(--surface); border-radius: 50%; }
+.cat-ghost {
+  position: fixed; z-index: 100; pointer-events: none;
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.55rem 0.8rem; box-sizing: border-box;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.18);
+  font-size: 0.9rem;
+}
+.cat-ghost.refused { border-color: var(--danger); }
+.cat-ghost-grip { color: var(--accent); }
+.cat-ghost.refused .cat-ghost-grip { color: var(--danger); }
+.cat-ghost-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body.cat-dragging, body.cat-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+.new-category { flex-wrap: wrap; }
+.new-category > input { flex: 1 1 12rem; width: auto; }
+.new-category .category-parent-select { flex: 0 1 13rem; min-width: 11rem; }
+
+@media (max-width: 720px) {
+  .cat-head, .cat-row { grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 0.7fr) auto; gap: 0.35rem; padding-right: 0; }
+  .cat-row .icon-button { padding: 0.25rem 0.3rem; }
+  .cat-head .num, .cat-row .num { display: none; }
+}
+
+/* Sidebar ---------------------------------------------------------------------------------------- */
+.side-categories.nested { margin: 0.35rem 0 0 0.3rem; padding-left: 0.8rem; border-left: 1px solid var(--line); font-size: 0.93em; }
+
+/* Category page ---------------------------------------------------------------------------------- */
+.category-breadcrumb ol { list-style: none; display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.4rem; padding: 0; font-size: 0.9rem; }
+.category-breadcrumb li { display: inline-flex; align-items: center; gap: 0.4rem; }
+.category-breadcrumb a { color: var(--muted); }
+.category-breadcrumb a:hover { color: var(--accent); }
+.crumb-sep { color: var(--muted); font-size: 0.7em; opacity: 0.75; }
+.category-children { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; margin: -0.75rem 0 1.5rem; padding: 0; }
+.category-children li {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.3rem 0.8rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.9rem;
+}
+.category-children li:hover { border-color: var(--accent); }
+.category-children a { color: var(--text); }
+.category-children a .svg-inline--fa { color: var(--muted); margin-right: 0.15rem; }
+
+/* A post's category with its ancestors ------------------------------------------------------------- */
+.category-path { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.3rem; }
+.category-path-step { display: inline-flex; align-items: center; gap: 0.3rem; }
+.category-path .crumb-sep { font-size: 0.9em; }
+
+/* Dropdown options: indented by level; the full path only on the closed button ------------------- */
+.select-list .category-option { padding-left: calc((var(--depth, 1) - 1) * 1.1rem); }
+.select-list .category-option-path { display: none; }
+.category-option-path { color: var(--muted); }

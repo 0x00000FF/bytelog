@@ -32,6 +32,7 @@ export {
   faGauge,
   faGear,
   faGlobe,
+  faGripVertical,
   faHourglassHalf,
   faKey,
   faLanguage,

@@ -174,4 +174,7 @@ export const errors = {
   "oidc.display_name": "표시 이름은 1~{0}자여야 합니다.",
   "oidc.issuer": "https://로 시작하는 Issuer URL을 입력해 주세요.",
   "oidc.scopes": "scope에 openid가 있어야 합니다.",
+  "category.parent_not_found": "상위 카테고리가 없습니다.",
+  "category.cycle": "카테고리를 자기 자신이나 그 하위 카테고리 아래로 옮길 수 없습니다.",
+  "category.too_deep": "카테고리는 {0}단계까지 만들 수 있습니다.",
 };

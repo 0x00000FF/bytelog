@@ -355,7 +355,6 @@ button.secondary { background: transparent; color: var(--text); border-color: va
 /* ---- admin: categories ----------------------------------------------------------------------- */
 
 .category-manager { display: flex; flex-direction: column; gap: 1rem; }
-.position-input { max-width: 5rem; }
 .row-actions { white-space: nowrap; }
 .icon-button.save:hover { color: var(--accent); }
 

@@ -17,7 +17,7 @@ const uiHangul = (page) => page.evaluate(() => {
   const content = [
     ".brand", ".body-text", ".excerpt", ".entry-title", ".author", ".nav-me", ".tag", ".tags", ".category-link", ".snippet", ".ancestor",
     "option[lang]", 'a[href^="/e/"]', 'a[href^="/category/"]', 'a[href^="/u/"]', 'a[href*="tag="]', ".side-section li",
-    ".citation", ".profile-bio", ".admin-table td", ".viz-table td", ".rank-list", "script", "style", "title",
+    ".citation", ".profile-bio", ".admin-table td", ".cat-row", ".viz-table td", ".rank-list", "script", "style", "title",
   ].join(",");
   const found = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
