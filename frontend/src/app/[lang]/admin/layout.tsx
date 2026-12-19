@@ -4,6 +4,7 @@ import { getI18n } from "@/i18n/server";
 import { requireAdmin } from "@/lib/admin";
 import { getSite } from "@/lib/site";
 import { AdminNav } from "./AdminNav";
+import { AdminSearch } from "./AdminSearch";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [{ m, fmt }, site] = await Promise.all([getI18n(), getSite()]);
@@ -22,6 +23,7 @@ export default function AdminLayout({ children }: LayoutProps<"/[lang]/admin">) 
         <Guard />
       </Suspense>
       <aside className="admin-sidebar">
+        <AdminSearch />
         <AdminNav />
       </aside>
       <main className="content admin">{children}</main>

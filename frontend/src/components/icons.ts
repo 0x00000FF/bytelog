@@ -5,7 +5,9 @@ config.autoAddCss = false;
 
 export { FontAwesomeIcon as Icon } from "@fortawesome/react-fontawesome";
 export {
+  faArrowLeft,
   faArrowUpRightFromSquare,
+  faArrowsRotate,
   faBan,
   faChartLine,
   faCheck,
@@ -18,29 +20,37 @@ export {
   faCopy,
   faCircleExclamation,
   faEyeSlash,
+  faEnvelope,
+  faEye,
   faFeather,
   faFileArrowDown,
   faFileLines,
+  faFingerprint,
   faFloppyDisk,
   faFolder,
   faFolderOpen,
   faGauge,
   faGear,
   faGlobe,
+  faHourglassHalf,
   faKey,
+  faLanguage,
   faLink,
   faListUl,
   faLock,
   faMagnifyingGlass,
+  faPaperPlane,
   faPaperclip,
   faPen,
   faPenToSquare,
+  faPlug,
   faPlus,
   faQuoteLeft,
   faReply,
   faRightFromBracket,
   faRightToBracket,
   faRotateLeft,
+  faRss,
   faShieldHalved,
   faSliders,
   faSpinner,
@@ -57,3 +67,4 @@ export {
 } from "@fortawesome/free-solid-svg-icons";
 
 export { faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "@fortawesome/free-brands-svg-icons";
+export { faBuildingLock, faLinkSlash } from "@fortawesome/free-solid-svg-icons";

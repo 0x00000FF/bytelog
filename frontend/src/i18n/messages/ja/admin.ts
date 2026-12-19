@@ -4,6 +4,21 @@ import type { Messages } from "../ko";
 export const admin: Messages["admin"] = {
   title: "管理",
   titleTemplate: "%s · 管理 · {site}",
+  titles: {
+    site: "サイト設定",
+    settings: "ログイン・コメント設定",
+  },
+  search: {
+    label: "設定を検索",
+    placeholder: "設定を検索",
+    empty: "結果なし",
+  },
+  groups: {
+    overview: "概要",
+    content: "コンテンツ",
+    people: "ユーザー",
+    settings: "設定",
+  },
   tabs: {
     stats: "統計",
     posts: "記事",
@@ -12,8 +27,10 @@ export const admin: Messages["admin"] = {
     categories: "カテゴリー",
     users: "ユーザー",
     visits: "アクセスログ",
-    settings: "コメント設定",
-    site: "サイト設定",
+    settings: "ログイン・コメント",
+    site: "サイト",
+    mail: "メール",
+    llm: "翻訳",
   },
   saveOf: "{name}を保存",
   deleteOf: "{name}を削除",
@@ -88,5 +105,11 @@ export const admin: Messages["admin"] = {
     clientSecret: "クライアントシークレット",
     callbackUrl: "コールバック URL",
     confirmDeleteKey: "{name}のキーを削除しますか？",
+    signIn: "ログインに許可",
+    comments: "コメントに許可",
+    oidc: "OpenID Connect",
+    displayName: "表示名",
+    issuer: "Issuer URL",
+    scopes: "スコープ",
   },
 };

@@ -1,0 +1,44 @@
+/* ---- settings search at the top of the admin sidebar ----------------------------------------- */
+
+.admin-search { position: relative; margin-bottom: 1rem; }
+.admin-search-box { position: relative; display: flex; align-items: center; }
+.admin-search-icon { position: absolute; left: 0.75rem; color: var(--muted); font-size: 0.85rem; pointer-events: none; }
+.admin-search-box input:not([type="radio"]):not([type="checkbox"]):not([type="file"]) { width: 100%; padding: 0.5rem 2rem 0.5rem 2.15rem; font-size: 0.9rem; border-radius: 10px; }
+.admin-search-box:focus-within .admin-search-icon { color: var(--accent); }
+.admin-search-key {
+  position: absolute; right: 0.55rem; font: inherit; font-size: 0.72rem; line-height: 1;
+  color: var(--muted); padding: 0.2rem 0.4rem; border: 1px solid var(--line); border-radius: 5px; pointer-events: none;
+}
+
+.admin-search-results {
+  position: absolute; z-index: 30; top: calc(100% + 0.35rem); left: 0; width: max(100%, 19rem);
+  margin: 0; padding: 0.3rem; list-style: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+  max-height: min(26rem, 70vh); overflow-y: auto;
+}
+.admin-search-results li[role="option"] {
+  display: flex; align-items: center; gap: 0.7rem; padding: 0.5rem 0.6rem; border-radius: 8px; cursor: pointer;
+}
+.admin-search-results li.active { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.admin-search-result-icon { width: 1.1em; color: var(--muted); flex: none; }
+.admin-search-results li.active .admin-search-result-icon { color: var(--accent); }
+.admin-search-text { display: flex; flex-direction: column; min-width: 0; }
+.admin-search-label { font-size: 0.9rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-search-where { font-size: 0.75rem; color: var(--muted); }
+.admin-search-empty { padding: 0.6rem 0.7rem; font-size: 0.85rem; color: var(--muted); }
+
+/* The setting a search led to. */
+.search-hit { animation: search-hit 2.2s ease-out; border-radius: 8px; }
+@keyframes search-hit {
+  0%, 35% { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent); }
+  100% { background: transparent; box-shadow: 0 0 0 4px transparent; }
+}
+
+@media (max-width: 1023px) {
+  .admin-search { margin-bottom: 0.5rem; }
+  .admin-search-key { display: none; }
+}
+@media (min-width: 1024px) {
+  .admin-search { margin-right: 1rem; }
+}

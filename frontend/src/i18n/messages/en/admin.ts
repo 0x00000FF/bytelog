@@ -4,6 +4,21 @@ import type { Messages } from "../ko";
 export const admin: Messages["admin"] = {
   title: "Admin",
   titleTemplate: "%s · Admin · {site}",
+  titles: {
+    site: "Site settings",
+    settings: "Sign-in & comment settings",
+  },
+  search: {
+    label: "Search settings",
+    placeholder: "Search settings",
+    empty: "No results",
+  },
+  groups: {
+    overview: "Overview",
+    content: "Content",
+    people: "People",
+    settings: "Settings",
+  },
   tabs: {
     stats: "Statistics",
     posts: "Posts",
@@ -12,8 +27,10 @@ export const admin: Messages["admin"] = {
     categories: "Categories",
     users: "Users",
     visits: "Access log",
-    settings: "Comment settings",
-    site: "Site settings",
+    settings: "Sign-in & comments",
+    site: "Site",
+    mail: "Mail",
+    llm: "Translation",
   },
   saveOf: "Save {name}",
   deleteOf: "Delete {name}",
@@ -88,5 +105,11 @@ export const admin: Messages["admin"] = {
     clientSecret: "Client secret",
     callbackUrl: "Callback URL",
     confirmDeleteKey: "Delete the {name} key?",
+    signIn: "Allow for sign-in",
+    comments: "Allow for comments",
+    oidc: "OpenID Connect",
+    displayName: "Display name",
+    issuer: "Issuer URL",
+    scopes: "Scopes",
   },
 };

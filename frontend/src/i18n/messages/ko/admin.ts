@@ -4,6 +4,21 @@ import { plural } from "@/i18n/format";
 export const admin = {
   title: "관리",
   titleTemplate: "%s · 관리 · {site}",
+  titles: {
+    site: "사이트 설정",
+    settings: "로그인·댓글 설정",
+  },
+  search: {
+    label: "설정 검색",
+    placeholder: "설정 검색",
+    empty: "결과 없음",
+  },
+  groups: {
+    overview: "개요",
+    content: "콘텐츠",
+    people: "사용자",
+    settings: "설정",
+  },
   tabs: {
     stats: "통계",
     posts: "글",
@@ -12,8 +27,10 @@ export const admin = {
     categories: "카테고리",
     users: "사용자",
     visits: "접속 기록",
-    settings: "댓글 설정",
-    site: "사이트 설정",
+    settings: "로그인·댓글",
+    site: "사이트",
+    mail: "메일",
+    llm: "번역",
   },
   saveOf: "{name} 저장",
   deleteOf: "{name} 삭제",
@@ -88,5 +105,11 @@ export const admin = {
     clientSecret: "Client Secret",
     callbackUrl: "Callback URL",
     confirmDeleteKey: "{name} 키를 삭제할까요?",
+    signIn: "로그인에 허용",
+    comments: "댓글에 허용",
+    oidc: "OpenID Connect",
+    displayName: "표시 이름",
+    issuer: "Issuer URL",
+    scopes: "Scopes",
   },
 };

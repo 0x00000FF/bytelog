@@ -1,60 +1,62 @@
 "use client";
 
-import Link from "next/link";
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
 import {
-  Icon, faChartLine, faComments, faFileLines, faFolderOpen, faGear, faListUl, faSliders, faTags, faUsers,
+  Icon, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faLanguage, faListUl, faRightToBracket, faTags, faUsers,
 } from "@/components/icons";
+import { TabLinks } from "@/components/TabLinks";
 import { useI18n } from "@/i18n/client";
 import type { Messages } from "@/i18n/messages";
 
-/** `segment` is the folder under app/[lang]/admin the tab opens (null: the stats page itself). */
-const TABS = [
-  { href: "/admin", segment: null, tab: "stats", icon: faChartLine },
-  { href: "/admin/posts", segment: "posts", tab: "posts", icon: faFileLines },
-  { href: "/admin/comments", segment: "comments", tab: "comments", icon: faComments },
-  { href: "/admin/tags", segment: "tags", tab: "tags", icon: faTags },
-  { href: "/admin/categories", segment: "categories", tab: "categories", icon: faFolderOpen },
-  { href: "/admin/users", segment: "users", tab: "users", icon: faUsers },
-  { href: "/admin/visits", segment: "visits", tab: "visits", icon: faListUl },
-  { href: "/admin/settings", segment: "settings", tab: "settings", icon: faSliders },
-  { href: "/admin/site", segment: "site", tab: "site", icon: faGear },
-] satisfies { href: string; segment: string | null; tab: keyof Messages["admin"]["tabs"]; icon: unknown }[];
+/**
+ * Grouped by what an admin is doing: looking at the site, managing content, managing people,
+ * configuring. `segment` is the folder under app/[lang]/admin ("" for the stats page itself).
+ */
+export const TABS = [
+  { group: "overview", href: "/admin", segment: "", tab: "stats", icon: faChartLine },
+  { group: "content", href: "/admin/posts", segment: "posts", tab: "posts", icon: faFileLines },
+  { group: "content", href: "/admin/comments", segment: "comments", tab: "comments", icon: faComments },
+  { group: "content", href: "/admin/categories", segment: "categories", tab: "categories", icon: faFolderOpen },
+  { group: "content", href: "/admin/tags", segment: "tags", tab: "tags", icon: faTags },
+  { group: "people", href: "/admin/users", segment: "users", tab: "users", icon: faUsers },
+  { group: "people", href: "/admin/visits", segment: "visits", tab: "visits", icon: faListUl },
+  { group: "settings", href: "/admin/site", segment: "site", tab: "site", icon: faGear },
+  { group: "settings", href: "/admin/settings", segment: "settings", tab: "settings", icon: faRightToBracket },
+  { group: "settings", href: "/admin/mail", segment: "mail", tab: "mail", icon: faEnvelope },
+  { group: "settings", href: "/admin/llm", segment: "llm", tab: "llm", icon: faLanguage },
+] satisfies {
+  group: keyof Messages["admin"]["groups"]; href: string; segment: string; tab: keyof Messages["admin"]["tabs"]; icon: unknown;
+}[];
 
-function Links({ segment }: { segment: string | null | undefined }) {
+function Tabs({ current }: { current: string | null }) {
   const { m } = useI18n();
   return (
-    <>
-      {TABS.map((t) => {
-        const active = segment !== undefined && t.segment === segment;
-        return (
-          <Link key={t.href} href={t.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
-            <Icon icon={t.icon} /> {m.admin.tabs[t.tab]}
-          </Link>
-        );
-      })}
-    </>
+    <TabLinks
+      className="admin-nav"
+      label={m.admin.title}
+      current={current}
+      items={TABS.map((t) => ({
+        key: t.segment, href: t.href, group: m.admin.groups[t.group], label: <><Icon icon={t.icon} /> {m.admin.tabs[t.tab]}</>,
+      }))}
+    />
   );
 }
 
 /**
  * The active tab comes from the route segment, not the URL: pages are served from /{lang}/admin/…
- * by a rewrite, so a pathname read during prerendering would never match. The segment is known
- * when the page is prerendered, so the highlight is in the first HTML.
+ * by a rewrite, so a pathname read during prerendering would never match. The segment is known when
+ * the page is prerendered, so the highlight is in the first HTML; a click moves it at once.
  */
-function ActiveLinks() {
-  return <Links segment={useSelectedLayoutSegment()} />;
+function SegmentTabs() {
+  return <Tabs current={useSelectedLayoutSegment() ?? ""} />;
 }
 
 export function AdminNav() {
-  const { m } = useI18n();
   return (
-    <nav className="admin-nav" aria-label={m.admin.title}>
-      {/* Only pages with request-time params (a user's page) wait here. */}
-      <Suspense fallback={<Links segment={undefined} />}>
-        <ActiveLinks />
-      </Suspense>
-    </nav>
+    // Only pages with request-time params (a user's page) wait here.
+    <Suspense fallback={<Tabs current={null} />}>
+      <SegmentTabs />
+    </Suspense>
   );
 }

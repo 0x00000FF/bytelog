@@ -1,0 +1,106 @@
+import type { Messages } from "@/i18n/messages";
+
+/**
+ * Settings that can be found from the admin sidebar. `label` must be the exact text the page shows
+ * for the setting (heading, field label or checkbox label): after navigating, the search looks for
+ * that text on the page to scroll to it. `keywords` are extra words in any language.
+ */
+export interface SettingEntry {
+  /** The admin page, as in TABS (segment). */
+  segment: string;
+  label: (m: Messages) => string;
+  /** The section the setting sits in, shown with the result. */
+  section?: (m: Messages) => string;
+  keywords?: string[];
+}
+
+const site = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "site", label, section, keywords });
+const comments = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "settings", label, section, keywords });
+const mail = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "mail", label, section, keywords: ["smtp", "email", "mail", ...keywords] });
+const llm = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "llm", label, section, keywords: ["llm", "ai", ...keywords] });
+
+export const SETTINGS: SettingEntry[] = [
+  site((m) => m.site.general, (m) => m.site.general),
+  site((m) => m.site.name, (m) => m.site.general, ["title", "brand", "blog name", "header", "헤더", "블로그 이름", "제목"]),
+  site((m) => m.site.description, (m) => m.site.general),
+  site((m) => m.site.siteUrl, (m) => m.site.general, ["url", "domain", "도메인", "주소"]),
+  site((m) => m.site.members, (m) => m.site.members),
+  site((m) => m.site.allowRegistration, (m) => m.site.members, ["signup", "register", "회원가입"]),
+  site((m) => m.site.requireEmailVerification, (m) => m.site.members, ["email", "verify"]),
+  site((m) => m.site.postPolicy, (m) => m.site.members, ["write", "post", "글쓰기"]),
+  site((m) => m.site.visits, (m) => m.site.visits),
+  site((m) => m.site.retention, (m) => m.site.visits, ["log", "기록"]),
+
+  comments((m) => m.admin.settings.accounts, (m) => m.admin.settings.accounts),
+  comments((m) => m.common.member, (m) => m.admin.settings.accounts),
+  comments((m) => m.common.guest, (m) => m.admin.settings.accounts, ["anonymous", "익명"]),
+  comments((m) => m.admin.settings.sns, (m) => m.admin.settings.sns,
+    ["oauth", "sso", "github", "google", "kakao", "naver", "카카오", "네이버", "구글", "깃허브", "login", "로그인"]),
+  comments((m) => m.admin.settings.oidc, (m) => m.admin.settings.sns, ["oidc", "sso", "keycloak", "authentik", "okta", "entra"]),
+  comments((m) => m.admin.settings.clientId, (m) => m.admin.settings.sns, ["oauth", "key", "키"]),
+  comments((m) => m.admin.settings.clientSecret, (m) => m.admin.settings.sns, ["oauth", "key", "secret", "키"]),
+  comments((m) => m.admin.settings.issuer, (m) => m.admin.settings.oidc, ["oidc"]),
+  comments((m) => m.admin.settings.scopes, (m) => m.admin.settings.oidc, ["oidc"]),
+
+  mail((m) => m.site.mail.server, (m) => m.site.mail.server),
+  mail((m) => m.site.mail.host, (m) => m.site.mail.server),
+  mail((m) => m.site.mail.port, (m) => m.site.mail.server),
+  mail((m) => m.site.mail.security, (m) => m.site.mail.server, ["tls", "ssl", "starttls"]),
+  mail((m) => m.site.mail.username, (m) => m.site.mail.server),
+  mail((m) => m.site.mail.password, (m) => m.site.mail.server),
+  mail((m) => m.site.mail.sender, (m) => m.site.mail.sender),
+  mail((m) => m.site.mail.fromAddress, (m) => m.site.mail.sender, ["from"]),
+  mail((m) => m.site.mail.fromName, (m) => m.site.mail.sender, ["from"]),
+  mail((m) => m.site.mail.test, (m) => m.site.mail.test),
+
+  llm((m) => m.translate.settings.translation, (m) => m.translate.settings.translation, ["translate", "번역"]),
+  llm((m) => m.translate.settings.enabled, (m) => m.translate.settings.translation, ["translate", "auto"]),
+  llm((m) => m.translate.settings.provider, (m) => m.translate.settings.provider,
+    ["anthropic", "claude", "openai", "gpt", "gemini", "deepseek", "glm", "zhipu", "ollama"]),
+  llm((m) => m.translate.settings.newKey, (m) => m.translate.settings.provider, ["api key", "key", "키"]),
+  llm((m) => m.translate.settings.baseUrl, (m) => m.translate.settings.provider, ["url", "endpoint", "openai compatible"]),
+  llm((m) => m.translate.settings.region, (m) => m.translate.settings.provider, ["glm", "china"]),
+  llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
+  llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
+
+];
+
+const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
+
+/** Hangul syllables → their initial consonants (초성), other characters unchanged. */
+export function initials(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const code = ch.charCodeAt(0) - 0xac00;
+    out += code >= 0 && code < 11172 ? CHO[Math.floor(code / 588)] : ch;
+  }
+  return out;
+}
+
+export const normalize = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+const onlyInitials = (s: string) => /^[ㄱ-ㅎ]+$/.test(s);
+
+/**
+ * 0 when `query` doesn't match; higher is better. Every word of the query has to match the label,
+ * section, page or a keyword; a word of bare initial consonants (ㅅㅇㅌ) matches by 초성.
+ */
+export function score(query: string, label: string, context: string[], keywords: string[]): number {
+  const words = normalize(query).split(" ").filter(Boolean);
+  if (words.length === 0) return 0;
+  const l = normalize(label);
+  const rest = [...context, ...keywords].map(normalize);
+  let total = 0;
+  for (const w of words) {
+    if (l.startsWith(w)) total += 6;
+    else if (l.includes(w)) total += 4;
+    else if (onlyInitials(w) && initials(l).replace(/\s/g, "").includes(w)) total += 3;
+    else if (rest.some((r) => r.includes(w))) total += 1;
+    else if (onlyInitials(w) && rest.some((r) => initials(r).replace(/\s/g, "").includes(w))) total += 1;
+    else return 0;
+  }
+  return total;
+}
