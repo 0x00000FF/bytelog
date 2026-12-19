@@ -21,8 +21,20 @@ public static class SetupHost
     {
         var builder = WebApplication.CreateBuilder(args);
         var config = builder.Configuration;
+        Maintenance.Uninstaller.Closing = false;
+        Maintenance.Uninstaller.BackToSetup = false;
         var probe = new InstallProbe(config, builder.Environment);
-        if (await probe.StateAsync() is InstallState.Installed or InstallState.Unreachable) return true;
+        var found = await probe.StateAsync();
+        if (found is InstallState.Installed or InstallState.Unreachable) return true;
+
+        // A removal of the install that stopped half way (its database no longer holds the site): finish it first.
+        var plan = Maintenance.UninstallPlan.From(config, builder.Environment, probe.ConnectionString() ?? "");
+        if (Maintenance.Uninstaller.Interrupted(plan))
+        {
+            using var loggers = LoggerFactory.Create(l => l.AddConsole());
+            await new Maintenance.Uninstaller(loggers.CreateLogger<Maintenance.Uninstaller>())
+                .FinishInterruptedAsync(plan, config.GetConnectionString("Redis"), CancellationToken.None);
+        }
 
         var s = builder.Services;
         s.AddSingleton(probe);

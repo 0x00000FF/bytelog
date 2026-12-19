@@ -9,6 +9,7 @@ import { formatBytes } from "@/lib/format";
 import "@/components/charts/charts.css";
 import "@/styles/storage.css";
 import { BackupSection, EventList, type AdminEvent } from "./BackupSection";
+import { UninstallSection } from "./UninstallSection";
 
 interface Part { bytes: number; count?: number | null }
 
@@ -128,6 +129,11 @@ export function StoragePanel() {
       </section>
       <BackupSection onRecorded={loadEvents} />
       <EventList events={events} />
+      <UninstallSection onBackupFirst={() => {
+        const input = document.querySelector<HTMLInputElement>('.backup-form input[name="backup-password"]');
+        input?.scrollIntoView({ behavior: "smooth", block: "center" });
+        input?.focus({ preventScroll: true });
+      }} />
     </div>
   );
 }

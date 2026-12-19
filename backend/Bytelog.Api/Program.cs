@@ -5,16 +5,19 @@ using Bytelog.Api.Data;
 using Bytelog.Api.Entries;
 using Bytelog.Api.Files;
 using Bytelog.Api.Http;
+using Bytelog.Api.Maintenance;
 using Bytelog.Api.Revisions;
 using Bytelog.Api.Security;
 using Dapper;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http.Features;
 using Npgsql;
 using StackExchange.Redis;
 
 // Not installed yet: only the setup wizard runs, until it has installed the site (Setup/SetupHost.cs).
+site:
 if (!await Bytelog.Api.Setup.SetupHost.RunUntilInstalledAsync(args)) return;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -78,6 +81,10 @@ Bytelog.Api.Translation.LlmHttp.Configure(builder.Services);
 builder.Services.AddHostedService<Bytelog.Api.Translation.TranslationWorker>();
 builder.Services.AddSingleton<FileStorage>();
 Bytelog.Api.Maintenance.BackupEndpoints.AddBackups(builder.Services); // backups: one-time download tickets, the writer, the record
+Bytelog.Api.Maintenance.UninstallEndpoints.AddUninstall(builder.Services); // removing the install: one-time tokens, the uninstaller
+// Cookie and 2FA-ticket keys live with the site's storage (removing the install removes them too).
+builder.Services.AddDataProtection().SetApplicationName("bytelog").PersistKeysToFileSystem(
+    new DirectoryInfo(Bytelog.Api.Maintenance.UninstallPlan.DataProtectionPathOf(config, builder.Environment)));
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 {
@@ -142,7 +149,7 @@ builder.Services.AddRateLimiter(o =>
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
     // Admin actions that ask for the password again (backups, removing the install).
     o.AddPolicy("reauth", ctx => RateLimitPartition.GetFixedWindowLimiter(
-        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(10) }));
 });
 
 // Client addresses (login throttle, rate limits) come from X-Forwarded-For, but only when the
@@ -181,6 +188,7 @@ if (config.GetValue("Database:MigrateOnStartup", true))
 await app.Services.GetRequiredService<OAuthCredentialStore>().LoadAsync();
 
 app.UseForwardedHeaders();
+app.UseUninstallGate(); // while the install is being removed, nothing else is served
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseSecurityHeaders();
@@ -199,6 +207,7 @@ Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
 Bytelog.Api.Admin.UserAdminEndpoints.MapUserAdminEndpoints(adminApi);
 Bytelog.Api.Maintenance.StorageEndpoints.MapStorageEndpoints(adminApi); // disk and database usage
 Bytelog.Api.Maintenance.BackupEndpoints.MapBackupEndpoints(adminApi); // backups to download, and the install/backup/restore record
+Bytelog.Api.Maintenance.UninstallEndpoints.MapUninstallEndpoints(adminApi); // removing the install
 Bytelog.Api.Settings.SiteEndpoints.MapSiteEndpoints(app, adminApi);
 Bytelog.Api.Mail.MailEndpoints.MapMailEndpoints(app, adminApi);
 Bytelog.Api.Translation.TranslationEndpoints.MapTranslationEndpoints(app, adminApi);
@@ -215,6 +224,8 @@ Bytelog.Api.Docs.EntryThumbnailEndpoints.MapEntryThumbnails(app);
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.MapCodeEmbedEndpoints(app);
 Bytelog.Api.YouTube.YouTubeEndpoints.MapYouTubeEndpoints(app, adminApi);
 
-app.Run();
+await app.RunAsync();
+// The install was removed: back to the setup wizard, in the same process, with nothing of the old site kept.
+if (Bytelog.Api.Maintenance.Uninstaller.BackToSetup) goto site;
 
 public partial class Program;

@@ -282,4 +282,8 @@ export const errors: Messages["errors"] = {
   "setup.restore_form": "正しい復元リクエストではありません。",
   "setup.backup_required": "バックアップファイルを選んでください。",
   "setup.backup_password": "バックアップのパスワードを入力してください。",
+  "uninstall.two_factor_required": "2 段階認証を有効にした管理者だけがインストールを削除できます。",
+  "uninstall.site_name": "サイト名が一致しません。",
+  "uninstall.token_invalid": "確認の有効期限が切れました。もう一度確認してください。",
+  "uninstall.failed": "削除が途中で止まりました。もう一度実行すると続きを削除します。",
 };

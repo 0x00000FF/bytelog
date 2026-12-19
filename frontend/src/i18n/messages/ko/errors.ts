@@ -281,4 +281,8 @@ export const errors = {
   "setup.restore_form": "올바른 복원 요청이 아닙니다.",
   "setup.backup_required": "백업 파일을 골라 주세요.",
   "setup.backup_password": "백업 비밀번호를 입력해 주세요.",
+  "uninstall.two_factor_required": "2단계 인증을 켠 관리자만 설치를 제거할 수 있습니다.",
+  "uninstall.site_name": "사이트 이름이 맞지 않습니다.",
+  "uninstall.token_invalid": "확인이 만료되었습니다. 다시 확인해 주세요.",
+  "uninstall.failed": "제거가 중간에 멈췄습니다. 다시 실행하면 이어서 지웁니다.",
 };

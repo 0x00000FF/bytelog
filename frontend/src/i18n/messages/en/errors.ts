@@ -282,4 +282,8 @@ export const errors: Messages["errors"] = {
   "setup.restore_form": "This is not a valid restore request.",
   "setup.backup_required": "Choose a backup file.",
   "setup.backup_password": "Enter the backup password.",
+  "uninstall.two_factor_required": "Only an admin with two-step verification can remove the install.",
+  "uninstall.site_name": "The site name doesn't match.",
+  "uninstall.token_invalid": "The confirmation expired. Confirm again.",
+  "uninstall.failed": "Removing stopped part way. Run it again to finish.",
 };

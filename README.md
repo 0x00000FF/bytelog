@@ -340,6 +340,36 @@ rewrite로 고정된다. `SITE_URL`(예: `https://blog.example.com`)도 빌드 �
   `/setup`으로, 설치 후에는 `/setup` 아래를 없는 주소와 똑같은 404로 보낸다. 설치·복원은 서버 안에서
   하나씩만 하고, 잠금 안에서 다시 확인한다.
 
+### 설치 제거
+
+관리 → 설정 → 저장 공간의 "설치 제거"는 이 서버에서 bytelog가 남긴 것을 모두 지우고 설치 전으로
+되돌린다. 프로그램 파일(배포한 API와 Next 빌드)만 남는다.
+
+- **누가**: 비밀번호가 있는 관리자이면서 2단계 인증(인증 앱, 또는 패스키)을 켠 사람만. 아니면 버튼 대신
+  "2단계 인증을 켜야 사용할 수 있습니다"만 보인다. 서버도 같은 조건을 확인한다(403
+  `uninstall.two_factor_required`).
+- **확인 순서**(백드롭 있는 대화상자): ① 지워지는 것(글·댓글·사용자 수, 업로드 파일 수와 크기, DB 크기,
+  비밀 키, 되돌릴 수 없음)과 "먼저 백업 받기" ② 사이트 이름 직접 입력 ③ 비밀번호 ④ 인증 앱 코드·복구
+  코드·패스키 ⑤ 실행. ②~④를 `POST /api/admin/uninstall/verify`가 확인하면 2분짜리 일회용 토큰을 주고,
+  실행(`POST /api/admin/uninstall`)은 그 토큰과 사이트 이름을 다시 확인한다. 토큰은 어떤 시도로든 한 번
+  쓰이면 없어진다. 비밀번호·코드 시도는 로그인과 같은 제한기(Redis, IP별·계정별)로 센다.
+- **기록**: 실행 직전 서버 로그에 누가, 언제, 어느 IP에서 실행했는지 한 줄을 남긴다(DB 기록은 지워지므로).
+- **순서**: ① 다른 요청을 모두 503으로 막고 ② 백그라운드 작업(번역 워커, 기록 정리, 썸네일)을 멈추고
+  ③ DB를 비우고 ④ Redis의 `bytelog:` 키를 지우고(설정된 DB 번호만, 다른 앱의 키는 그대로) ⑤ 저장소를
+  지운다: 업로드, 사이트 아이콘, GeoIP DB, `database.json`, Data Protection 키, `storage/` 안의 나머지,
+  마지막에 비밀 키. 응답이 인증 쿠키를 지우고 나가면 ⑥ 같은 프로세스가 사이트를 내리고(메모리 캐시가 모두
+  사라진다) ⑦ 설치 마법사를 다시 띄우며 새 설치 토큰을 로그에 찍는다.
+- **DB**: 앱 계정이 public 스키마의 소유자(또는 PostgreSQL 15+의 `pg_database_owner`, 곧 DB 소유자)면
+  `DROP SCHEMA public CASCADE` 뒤 빈 스키마를 다시 만든다. 아니면 그 계정이 소유한 테이블·시퀀스·뷰·함수·
+  타입과 `pg_trgm`을 하나씩 지운다. **한계**: 앱이 자기가 접속한 DB를 DROP할 수는 없으므로 DB 자체와 DB
+  계정은 남는다(안은 비어 있다). 남은 DB와 계정은 DB 관리자가 지운다.
+- **중간에 실패하면**: 각 단계는 다시 실행해도 안전하다. 진행은 `storage/.uninstalling`에 남고, DB가 이미
+  비었다면 다음 시작 때 남은 단계를 마저 끝낸 뒤 마법사를 띄운다. DB 단계에서 멈췄다면 사이트가 그대로라
+  같은 화면에서 다시 실행하면 이어서 지운다.
+- **Data Protection 키**: 인증 쿠키와 2단계 인증 대기 쿠키를 보호하는 키는 이제 `storage/data-protection`
+  (`DataProtection:KeyPath`)에 둔다(이전에는 OS 사용자 공용 위치라 같은 사용자의 다른 ASP.NET 앱과 섞였다).
+  설치 제거가 함께 지운다.
+
 설치 마법사를 손으로 써 보려면 개발 서버와 따로 노는 설치 테스트 서버를 띄운다.
 
 ```sh
@@ -388,7 +418,8 @@ cd backend && dotnet test                     # 단위: Argon2id(libargon2 호�
 BYTELOG_TEST_PG="Host=localhost;Username=bytelog;Password=bytelog;Database=postgres" dotnet test
                                               # + 실제 PostgreSQL로 백업→복원 왕복(임시 DB를 만들고 지운다)
 python tests/smoke/api_smoke.py               # API E2E(빈 DB 필요) — tests/smoke/README.md
-python tests/smoke/backup_smoke.py            # 백업: 권한, 다운로드, 형식·HMAC을 따로 구현해 검증
+python tests/smoke/backup_smoke.py            # 백업: 권한, 다운로드, 형식·HMAC을 따로 구현해 검증, 마이그레이션 설치
+python tests/smoke/uninstall_smoke.py         # 설치 제거: 2단계 인증, 토큰, DB·저장소·Redis가 비는지, 마법사 복귀
 cd tests/e2e && npm install && npm test       # 브라우저 E2E(Chrome headless)
 node tests/e2e/i18n.mjs                       # 영어·일본어 화면, 언어 선택, 오류 번역
 node tests/e2e/account.mjs                    # 계정 보안(비밀번호, 2단계 인증, 기기, 기록)
@@ -399,6 +430,7 @@ node --no-warnings tests/crypto/roundtrip.ts | tail -1 | python tests/crypto/cro
 node --experimental-transform-types --no-warnings tests/crypto/legacy-key.ts
                                               # deriveKey 시절 암호문이 그대로 열리는지, access 토큰
 node tests/e2e/protected.mjs                  # 보호된 글의 댓글: 잠김, 열기, 댓글 쓰기, 다른 브라우저
+node tests/e2e/uninstall.mjs                  # 설치 제거 대화상자(설치 테스트 서버 :3100을 초기화하고 쓴다)
 node tests/e2e/setup.mjs                      # 설치 마법사(새로 설치, 설치 후 404, 다른 곳에서 설치, 마이그레이션),
                                               # 저장 공간·백업 화면. 자기 API를 :5094에 띄우고, 그 API를 보는
                                               # Next(BYTELOG_WEB, 기본 :3094)가 필요하다 — 파일 머리 주석 참고
@@ -437,7 +469,7 @@ node tests/e2e/setup.mjs                      # 설치 마법사(새로 설치, 
   Next.js Cache Components에서는 요청 시점의 판단이 스트리밍 이후에 실행되기 때문이다
   (Next.js 문서에 명시된 동작).
 - 엔트리에서 떨어진 업로드 파일(고아 파일)을 정리하는 작업이 없다.
-- Data Protection 키 영속화(다중 인스턴스)는 아직 없다.
+- Data Protection 키는 `storage/data-protection`에 둔다. API를 여러 대 띄우면 그 폴더를 공유해야 한다.
 - 한글 폰트 서브셋(unicode-range 분할)을 하면 첫 로딩이 크게 줄어든다.
 - 실제 SNS 로그인은 각 서비스의 키가 있어야 끝까지 검증할 수 있다. 지금은 공급자로 넘어가는
   리다이렉트(콜백 URL 포함)만 더미 키로 테스트한다.

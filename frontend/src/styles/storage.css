@@ -49,3 +49,18 @@
 @media (max-width: 560px) {
   .backup-passwords { grid-template-columns: 1fr; }
 }
+
+/* removing the install */
+.uninstall-zone { border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line)); border-radius: var(--radius); padding: 0.9rem 1rem; background: color-mix(in srgb, var(--danger) 3%, var(--surface)); }
+.uninstall-locked { margin: 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; color: var(--muted); font-size: 0.92rem; }
+.uninstall-dialog { width: min(30rem, calc(100vw - 2rem)); }
+.uninstall-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 0.35rem; }
+.uninstall-steps li { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
+.uninstall-steps li.done { background: var(--danger); }
+.uninstall-steps li.current { background: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.uninstall-list { margin: 0.6rem 0 0.8rem; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.uninstall-backup { margin-top: 0.2rem; }
+.uninstall-name { display: block; margin: 0.15rem 0 0.1rem; font-size: 1rem; word-break: break-all; }
+.uninstall-final { color: var(--danger); }
+.uninstall-dialog .password-prompt-input input { padding-left: 2.3rem; }
+.uninstall-dialog .password-prompt-input input[name="site-name"] { padding-left: 0.8rem; }

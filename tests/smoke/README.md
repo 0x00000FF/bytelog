@@ -26,6 +26,14 @@ dotnet build backend/Bytelog.Api
 .venv/bin/python tests/smoke/backup_smoke.py
 ```
 
+`uninstall_smoke.py` installs a server of its own the same way (:5096, `bytelog_smoke_uninstall`, Redis
+database 4), turns on two-step verification and removes the install: the database, the storage folder
+and Redis's `bytelog:` keys must end up empty, and the setup wizard must come back with a new token.
+
+```sh
+.venv/bin/python tests/smoke/uninstall_smoke.py
+```
+
 Local stand-ins (on 127.0.0.1) replace outside sites; their sections only check refusals unless
 the API is started to reach them (Development only) and the runner says so:
 
