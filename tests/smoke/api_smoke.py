@@ -1261,6 +1261,8 @@ check("reply in a protected thread without the proof -> 403", r.status_code == 4
 r = alice.post(ENTRIES, json={"parentId": lk, "protection": prot_payload}, headers=proof(WRONG))
 check("reply with a wrong proof -> 403", r.status_code == 403, r.status_code)
 r = alice.post(ENTRIES, json={"parentId": lk, "protection": prot_payload, "tags": ["잠긴댓글태그"]}, headers=proof(LK_TOKEN))
+check("comments can't have tags -> 400 reply.no_tags", r.status_code == 400 and "reply.no_tags" in r.text, r.text)
+r = alice.post(ENTRIES, json={"parentId": lk, "protection": prot_payload}, headers=proof(LK_TOKEN))
 check("reply with the proof -> 201", r.status_code == 201, r.text)
 lk_r1 = r.json()["id"]
 lk_r2 = alice.post(ENTRIES, json={"parentId": lk_r1, "protection": prot_payload}, headers=proof(LK_TOKEN)).json()["id"]
@@ -1313,7 +1315,7 @@ check("the author's lists keep the count", count_in(admin.get(ENTRIES).json(), l
 open_post = create(admin, title="댓글 수가 보이는 글", body="공개").json()["id"]
 create(alice, parentId=open_post, body="공개 댓글")
 check("public posts keep their count", count_in(anon.get(ENTRIES).json(), open_post) == 1)
-check("search does not list a protected post's replies", search("잠긴댓글태그")["items"] == [])
+check("the rejected comment tag was never stored", search("잠긴댓글태그")["items"] == [])
 adm = admin.get(f"{API}/api/admin/entries", params={"kind": "posts", "q": "댓글 잠긴 글"}).json()["items"]
 check("admin entry list keeps the count", any(x["id"] == lk and x["replyCount"] == 2 for x in adm), adm)  # direct replies
 

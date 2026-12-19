@@ -173,8 +173,11 @@ public static partial class EntryRules
             if (isProtected && b.Length > 0) errors["body"] = ["protection.invalid"];
         }
 
+        // Tags sort posts; a comment has none (like a category).
+        if (!isRoot && tags is { Length: > 0 }) errors["tags"] = ["reply.no_tags"];
+
         var normTags = new List<string>();
-        foreach (var raw in tags ?? [])
+        foreach (var raw in isRoot ? tags ?? [] : [])
         {
             if (!TryNormalizeTag(raw, out var tag))
             {

@@ -12,6 +12,7 @@ export const errors: Messages["errors"] = {
   "entry.delete_forbidden": "Only the author or an admin can delete this.",
   "reply.visibility": "Comments can only be public or private.",
   "reply.no_category": "Comments can't have a category.",
+  "reply.no_tags": "Comments can't have tags.",
   "reply.parent_invalid": "The post to comment on is invalid.",
   "reply.parent_missing": "The post you're commenting on doesn't exist.",
   "comment.not_allowed": "This account can't comment right now.",

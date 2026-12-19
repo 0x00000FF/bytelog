@@ -11,6 +11,7 @@ export const errors = {
   "entry.delete_forbidden": "글쓴이나 관리자만 지울 수 있습니다.",
   "reply.visibility": "댓글은 공개 또는 비공개만 고를 수 있습니다.",
   "reply.no_category": "댓글에는 카테고리를 정할 수 없습니다.",
+  "reply.no_tags": "댓글에는 태그를 달 수 없습니다.",
   "reply.parent_invalid": "댓글을 달 글이 올바르지 않습니다.",
   "reply.parent_missing": "댓글을 달 글이 없습니다.",
   "comment.not_allowed": "지금은 이 계정으로 댓글을 쓸 수 없습니다.",

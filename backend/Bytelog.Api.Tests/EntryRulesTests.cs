@@ -225,4 +225,13 @@ public class EntryRulesTests
         Assert.False(PublicId.IsValid("short"));
         Assert.False(PublicId.IsValid("AbCdEfGh123!"));
     }
+
+    [Fact]
+    public void Comments_cannot_have_tags()
+    {
+        var r = Validate(isRoot: false, title: null, visibility: "public", tags: ["태그"]);
+        Assert.False(r.Ok);
+        Assert.Equal(["reply.no_tags"], r.Errors["tags"]);
+        Assert.True(Validate(isRoot: false, title: null, visibility: "public", tags: []).Ok);
+    }
 }

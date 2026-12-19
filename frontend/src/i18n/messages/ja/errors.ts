@@ -12,6 +12,7 @@ export const errors: Messages["errors"] = {
   "entry.delete_forbidden": "投稿者か管理者だけが削除できます。",
   "reply.visibility": "コメントは公開か非公開のみ選べます。",
   "reply.no_category": "コメントにはカテゴリーを設定できません。",
+  "reply.no_tags": "コメントにはタグを付けられません。",
   "reply.parent_invalid": "コメント先の記事が正しくありません。",
   "reply.parent_missing": "コメント先の記事がありません。",
   "comment.not_allowed": "現在このアカウントではコメントできません。",

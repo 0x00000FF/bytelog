@@ -328,7 +328,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
           <References refs={entry.references} />
         </>
       )}
-      <TagList tags={entry.tags} />
+      {!entry.parentId && <TagList tags={entry.tags} />}
 
       <footer className="entry-actions">
         {(me || guests) && !isPage && replyKey && !replyKey.locked && (

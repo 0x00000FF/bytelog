@@ -353,7 +353,7 @@ export function Composer({
           input.protection.accessToken = await accessToken(password, input.protection.salt, input.protection.iterations);
         }
       } else {
-        input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags, fileIds: plain.map((f) => f.id), references };
+        input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags: isRoot ? tags : [], fileIds: plain.map((f) => f.id), references };
       }
 
       setBusy(m.composer.saving);
@@ -566,7 +566,7 @@ export function Composer({
         </>
       )}
 
-      <TagInput value={tags} onChange={setTags} />
+      {isRoot && <TagInput value={tags} onChange={setTags} />}
 
       {isProtected && isRoot && (
         <div className="password-box">
