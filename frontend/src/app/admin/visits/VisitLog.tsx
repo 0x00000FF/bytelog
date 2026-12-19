@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Loading } from "@/components/Loading";
 import { Icon, faChevronLeft, faChevronRight, faXmark } from "@/components/icons";
 import { api } from "@/lib/api-client";
 import { formatDateTime } from "@/lib/format";
@@ -16,11 +17,17 @@ export function VisitLog() {
   const [bots, setBots] = useState(false);
   const [ip, setIp] = useState<string | null>(null);
   const [data, setData] = useState<Page<Visit> | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    setLoading(true);
     const params = new URLSearchParams({ page: String(page), pageSize: "50", bots: String(bots) });
     if (ip) params.set("ip", ip);
-    setData(await api<Page<Visit>>(`/api/admin/visits?${params}`));
+    try {
+      setData(await api<Page<Visit>>(`/api/admin/visits?${params}`));
+    } finally {
+      setLoading(false);
+    }
   }, [page, bots, ip]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- data fetch for the current filters
   useEffect(() => { void load(); }, [load]);
@@ -29,16 +36,18 @@ export function VisitLog() {
   return (
     <>
       <div className="admin-toolbar">
-        <label><input type="checkbox" checked={bots} onChange={(e) => { setPage(1); setBots(e.target.checked); }} /> 봇 포함</label>
+        <label className="check"><input type="checkbox" checked={bots} onChange={(e) => { setPage(1); setBots(e.target.checked); }} /> 봇 포함</label>
         {ip && <button type="button" className="secondary" onClick={() => { setPage(1); setIp(null); }}>{ip} <Icon icon={faXmark} /></button>}
         <span className="spacer" />
-        <span className="muted">{data?.total.toLocaleString("ko-KR") ?? "…"}건</span>
+        {data && <span className="muted">{data.total.toLocaleString("ko-KR")}건</span>}
       </div>
       <div className="admin-table-wrap">
         <table className="admin-table">
           <thead><tr><th>시각</th><th>페이지</th><th>유입</th><th>IP</th><th>사용자</th><th>User-Agent</th></tr></thead>
           <tbody>
-            {data?.items.map((v) => (
+            {loading ? (
+              <tr><td colSpan={6}><Loading /></td></tr>
+            ) : data?.items.map((v) => (
               <tr key={v.id}>
                 <td className="nowrap"><time dateTime={v.at}>{formatDateTime(v.at)}</time></td>
                 <td>{v.entryTitle ?? v.path}{v.entryTitle && <div className="muted">{v.path}</div>}</td>

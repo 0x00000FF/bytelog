@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AuthorLink } from "@/components/Avatar";
+import { Loading } from "@/components/Loading";
 import { VisibilityBadge } from "@/components/VisibilityBadge";
 import { Icon, faChevronLeft, faChevronRight, faCircleExclamation, faTrash } from "@/components/icons";
 import { ApiError, api } from "@/lib/api-client";
@@ -24,13 +25,19 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
   const [data, setData] = useState<Page<AdminEntry> | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
+    setLoading(true);
     const params = new URLSearchParams({ kind, page: String(page), pageSize: "30" });
     if (query) params.set("q", query);
     if (visibility) params.set("visibility", visibility);
-    setData(await api<Page<AdminEntry>>(`/api/admin/entries?${params}`));
-    setSelected(new Set());
+    try {
+      setData(await api<Page<AdminEntry>>(`/api/admin/entries?${params}`));
+      setSelected(new Set());
+    } finally {
+      setLoading(false);
+    }
   }, [kind, page, query, visibility]);
 
   useEffect(() => {
@@ -63,7 +70,7 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
           <option value="private">비공개</option>
         </select>
         <span className="spacer" />
-        <span className="muted">{data?.total.toLocaleString("ko-KR") ?? "…"}개</span>
+        {data && <span className="muted">{data.total.toLocaleString("ko-KR")}개</span>}
         <button type="button" className="secondary" disabled={selected.size === 0} onClick={remove}>
           <Icon icon={faTrash} /> 삭제{selected.size > 0 && ` (${selected.size})`}
         </button>
@@ -84,7 +91,9 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
             </tr>
           </thead>
           <tbody>
-            {all.map((e) => (
+            {loading ? (
+              <tr><td colSpan={7}><Loading /></td></tr>
+            ) : all.map((e) => (
               <tr key={e.id}>
                 <td><input type="checkbox" aria-label="선택" checked={selected.has(e.id)}
                   onChange={(ev) => { const n = new Set(selected); if (ev.target.checked) n.add(e.id); else n.delete(e.id); setSelected(n); }} /></td>

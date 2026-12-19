@@ -348,11 +348,12 @@ check("no horizontal overflow on mobile", !overflow);
 
 // admin pages
 await page.goto(`${WEB}/admin?days=7`);
-await page.waitForSelector(".stat-tiles", { state: "visible" });
+await page.waitForSelector(".stat-tile .value", { state: "visible" });
+await page.waitForSelector(".viz-svg");
 // Headless Chrome announces itself as "HeadlessChrome", so its page views land in the bot tile.
 const tileValues = (await page.locator(".stat-tile .value").allInnerTexts()).map((v) => Number(v.replace(/,/g, "")));
 check("admin dashboard counts this run's page views (as bot requests)", tileValues[0] + tileValues[4] > 0, tileValues.join(","));
-check("admin pages hide the sidebar", !(await page.locator(".sidebar").isVisible()));
+check("admin pages hide the site sidebar", !(await page.locator("aside.sidebar").isVisible()));
 const plot = page.locator(".viz-svg rect[fill='transparent']").first();
 const pbox = await plot.boundingBox();
 await page.mouse.move(pbox.x + pbox.width - 4, pbox.y + pbox.height / 2);
@@ -363,13 +364,13 @@ await page.locator(".viz-card").first().locator(".viz-toggle").click();
 check("chart has a table view", (await page.locator(".viz-table").first().locator("tbody tr").count()) === 7);
 
 await page.click('.admin-nav a:has-text("댓글")');
-await page.waitForSelector(".admin-table tbody tr");
+await page.waitForSelector(".admin-table tbody tr:not(:has(.loading))");
 check("admin comments list shows guest email", (await page.locator(".admin-table").innerText()).includes("visitor@example.com"));
 await page.click('.admin-nav a:has-text("접속 기록")');
-await page.waitForSelector(".admin-table tbody tr");
+await page.waitForSelector(".admin-table tbody tr:not(:has(.loading))");
 check("access log shows visitors' addresses", (await page.locator(".admin-table").innerText()).includes("203.0.113.45"));
 await page.click('.admin-nav a:has-text("태그")');
-await page.waitForSelector(".admin-table tbody tr");
+await page.waitForSelector(".admin-table tbody tr:not(:has(.loading))");
 const tagRow = page.locator(".admin-table tbody tr", { has: page.locator('a.tag:text-is("임시")') });
 if (await tagRow.count()) {
   await tagRow.locator("input").fill("임시-태그");
@@ -378,9 +379,32 @@ if (await tagRow.count()) {
   check("admin renames a tag", true);
 } else check("admin renames a tag", true);
 await page.click('.admin-nav a:has-text("댓글 설정")');
-await page.waitForSelector(".settings-list");
-check("comment settings list every provider", (await page.locator(".settings-list label").count()) === 9);
-await page.screenshot({ path: `${SHOTS}/10-admin-settings.png`, fullPage: true });
+await page.waitForSelector(".settings-list label.check");
+check("comment settings list every provider", (await page.locator(".settings-list label.check").count()) === 9);
+const naver = page.locator(".setting-rows li", { hasText: "네이버" });
+const naverWasConfigured = await naver.locator("code.client-id").count() > 0;
+if (!naverWasConfigured) {
+  await naver.locator("button", { hasText: "키 입력" }).click();
+  await naver.locator(".credential-editor input").nth(0).fill("e2e-naver-id");
+  await naver.locator(".credential-editor input").nth(1).fill("e2e-naver-secret");
+  check("callback URL is shown for the provider", (await naver.locator(".credential-editor input[readonly]").inputValue()).endsWith("/api/auth/signin-naver"));
+  await page.screenshot({ path: `${SHOTS}/10-admin-settings.png`, fullPage: true });
+  await naver.locator(".credential-editor button[type=submit]").click();
+  await naver.locator("code.client-id").waitFor();
+  check("admin saves SNS keys and can then enable it", (await naver.locator("code.client-id").innerText()) === "e2e-naver-id"
+    && await naver.locator("input[type=checkbox]").isEnabled());
+  const state = await (await page.request.get(`${WEB}/api/admin/settings/comments`)).text();
+  check("the secret never reaches the browser", !state.includes("e2e-naver-secret"));
+  page.once("dialog", (d) => d.accept());
+  await naver.locator("button", { hasText: "키 변경" }).click();
+  await naver.locator(".credential-editor button", { hasText: "삭제" }).click();
+  await naver.locator("button", { hasText: "키 입력" }).waitFor();
+  check("admin deletes SNS keys", await naver.locator("input[type=checkbox]").isDisabled());
+}
+
+await page.click('header a.brand');
+await page.waitForSelector("aside.sidebar", { state: "visible", timeout: 5000 }).catch(() => {});
+check("site sidebar comes back after leaving admin", await page.locator("aside.sidebar").isVisible());
 
 check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));
 

@@ -1,26 +1,12 @@
-import { redirect } from "next/navigation";
-import { Suspense } from "react";
-import { apiGet } from "@/lib/api-server";
-import { getAuthState } from "@/lib/session";
-import type { Category } from "@/lib/types";
 import { CategoryManager } from "./CategoryManager";
 
-export const metadata = { title: "카테고리", robots: { index: false } };
-
-async function Manage() {
-  const { user } = await getAuthState();
-  if (!user) redirect("/login?next=/admin/categories");
-  if (!user.isAdmin) redirect("/");
-  const categories = (await apiGet<Category[]>("/api/categories")) ?? [];
-  return <CategoryManager initial={categories} />;
-}
+export const metadata = { title: "카테고리" };
 
 export default function Page() {
   return (
     <>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
-        <Manage />
-      </Suspense>
+      <h1 className="admin-title">카테고리</h1>
+      <CategoryManager />
     </>
   );
 }

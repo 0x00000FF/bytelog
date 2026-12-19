@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Suspense } from "react";
 import {
   Icon, faChartLine, faComments, faFileLines, faFolderOpen, faListUl, faSliders, faTags,
 } from "@/components/icons";
@@ -16,18 +17,31 @@ const TABS = [
   { href: "/admin/settings", label: "댓글 설정", icon: faSliders },
 ];
 
-export function AdminNav() {
-  const pathname = usePathname();
+function Links({ pathname }: { pathname: string | null }) {
   return (
-    <nav className="admin-nav" aria-label="관리">
+    <>
       {TABS.map((t) => {
-        const active = t.href === "/admin" ? pathname === "/admin" : pathname.startsWith(t.href);
+        const active = pathname !== null && (t.href === "/admin" ? pathname === "/admin" : pathname.startsWith(t.href));
         return (
-          <Link key={t.href} href={t.href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}>
+          <Link key={t.href} href={t.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
             <Icon icon={t.icon} /> {t.label}
           </Link>
         );
       })}
+    </>
+  );
+}
+
+function ActiveLinks() {
+  return <Links pathname={usePathname()} />;
+}
+
+export function AdminNav() {
+  return (
+    <nav className="admin-nav" aria-label="관리">
+      <Suspense fallback={<Links pathname={null} />}>
+        <ActiveLinks />
+      </Suspense>
     </nav>
   );
 }
