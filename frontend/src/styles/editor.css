@@ -283,3 +283,13 @@ a.ed-embed-source:hover { text-decoration: underline; }
   .ed-block.ed-active:is(.ed-image, .ed-video, .ed-table, .ed-code-block, .ed-file, .ed-link-card, .ed-math, .ed-upload, .ed-divider) { background-color: transparent; }
 }
 .ed-poster-frame { display: block; width: 12rem; max-width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; flex: none; }
+
+/*
+ * A selected block (a table, an image…) makes ProseMirror hide the outer editor's caret with
+ * caret-color: transparent; the editors nested in that block (table cells, captions, inputs)
+ * inherited it and showed no caret. Give them theirs back.
+ */
+.ed-content .ProseMirror-hideselection [contenteditable="true"],
+.ed-content.ProseMirror-hideselection [contenteditable="true"],
+.ed-frame input, .ed-frame textarea,
+.ed-table-editor .ed-cell-text { caret-color: var(--text); }
