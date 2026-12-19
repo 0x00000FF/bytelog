@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { getI18n } from "@/i18n/server";
+import { SignedIn } from "@/lib/guards";
 import { getAuthState } from "@/lib/session";
 import { NewPost } from "./NewPost";
 
@@ -19,14 +20,21 @@ async function Write({ searchParams }: { searchParams: PageProps<"/[lang]/write"
   return <NewPost draftId={draftId} />;
 }
 
-export default async function Page({ searchParams }: PageProps<"/[lang]/write">) {
+async function Heading() {
   const { m } = await getI18n();
+  return <h1 className="page-title">{m.pages.write.heading}</h1>;
+}
+
+export default function Page({ searchParams }: PageProps<"/[lang]/write">) {
   return (
-    <>
-      <h1 className="page-title">{m.pages.write.heading}</h1>
-      <Suspense fallback={<Loading />}>
-        <Write searchParams={searchParams} />
-      </Suspense>
-    </>
+    // Not even the heading before the visitor is known to be an admin.
+    <Suspense fallback={null}>
+      <SignedIn admin next="/write">
+        <Heading />
+        <Suspense fallback={<Loading />}>
+          <Write searchParams={searchParams} />
+        </Suspense>
+      </SignedIn>
+    </Suspense>
   );
 }

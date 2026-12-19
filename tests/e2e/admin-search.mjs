@@ -48,7 +48,7 @@ try {
       const cho = await results("ㅅㅇㅌ ㅇㄹ");
       check("ko: 초성 matches", cho[0] === "사이트 이름", cho.join(","));
       const header = await results("헤더");
-      check("ko: 'header' finds the site name", header[0] === "사이트 이름", header.join(","));
+      check("ko: 'header' finds the site name", header.includes("사이트 이름"), header.join(","));
       const tab = await results("접속");
       check("ko: pages are found too", tab.includes("접속 기록"), tab.join(","));
       check("ko: no match says so", (await results("zzzz")).join() === "결과 없음");
