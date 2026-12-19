@@ -282,17 +282,19 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
 
         const string sql = """
             WITH RECURSIVE chain AS (
-                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id,
+                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id, e.deleted_at,
                        coalesce(r.author_id, e.author_id) AS root_author
                 FROM entries e LEFT JOIN entries r ON r.id = e.root_id
                 WHERE e.id = ANY(@ids)
                 UNION ALL
-                SELECT c.start_id, x.parent_id, x.visibility, x.author_id, c.root_author
+                SELECT c.start_id, x.parent_id, x.visibility, x.author_id, x.deleted_at, c.root_author
                 FROM chain c JOIN entries x ON x.id = c.parent_id
             )
             SELECT start_id AS id,
                    bool_or(visibility = 'private' AND author_id IS DISTINCT FROM @viewerId::bigint
-                           AND (parent_id IS NULL OR root_author IS DISTINCT FROM @viewerId::bigint)) AS private_blocked,
+                           AND (parent_id IS NULL OR root_author IS DISTINCT FROM @viewerId::bigint))
+                   -- A deleted post takes its whole thread with it, for everyone.
+                   OR bool_or(parent_id IS NULL AND deleted_at IS NOT NULL) AS private_blocked,
                    bool_or(visibility = 'unlisted' AND author_id IS DISTINCT FROM @viewerId::bigint) AS unlisted,
                    bool_or(parent_id IS NULL AND visibility = 'protected') AS in_protected_thread
             FROM chain

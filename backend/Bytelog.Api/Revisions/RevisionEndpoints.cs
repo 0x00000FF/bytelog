@@ -28,7 +28,10 @@ public static class RevisionEndpoints
     {
         if (!PublicId.IsValid(id)) return null;
         var e = await entries.GetAsync(id);
-        return e is { IsDeleted: false } && e.AuthorId == user.Id() ? e : null;
+        if (e is not { IsDeleted: false } || e.AuthorId != user.Id()) return null;
+        // A reply under a deleted post is gone with it, history included.
+        var access = (await entries.GetChainAccessAsync([e.Id], user.Id())).GetValueOrDefault(e.Id, ChainAccess.Missing);
+        return access.PrivateBlocked ? null : e;
     }
 
     private static async Task<Results<Ok<List<RevisionSummaryDto>>, NotFound>> List(

@@ -269,6 +269,18 @@ leaf = create(alice, parentId=pub, body="지울 잎").json()["id"]
 alice.delete(f"{API}/api/entries/{leaf}")
 check("deleted leaf disappears", leaf not in [x["id"] for x in anon.get(f"{API}/api/entries/{pub}").json()["replies"]])
 check("tags endpoint counts listed roots", any(t["name"] == "csharp" for t in anon.get(f"{API}/api/tags").json()))
+# A deleted post takes its whole thread with it: replies, deeper replies and their history are gone
+# for everyone, the replies' own authors and admins included.
+gone = create(admin, title="지울 글", body="본문").json()["id"]
+gone_r = create(alice, parentId=gone, body="지울 글의 댓글").json()["id"]
+gone_rr = create(admin, parentId=gone_r, body="그 댓글의 답글").json()["id"]
+admin.delete(f"{API}/api/entries/{gone}")
+check("deleted post: its page is gone", anon.get(f"{API}/api/entries/{gone}").status_code == 404)
+check("deleted post: its replies are gone, even to their author",
+      [s_.get(f"{API}/api/entries/{x}").status_code for s_ in (anon, alice) for x in (gone_r, gone_rr)] == [404] * 4)
+check("deleted post: its replies' history is gone", alice.get(f"{API}/api/entries/{gone_r}/revisions").status_code == 404)
+check("deleted post: no new replies under it", create(alice, parentId=gone_r, body="늦은 답글").status_code in (404, 422))
+check("deleted post: gone for admins too", admin.get(f"{API}/api/entries/{gone_r}").status_code == 404)
 
 # categories ----------------------------------------------------------------------------------
 r = admin.post(f"{API}/api/categories", json={"name": "개발 일지"})
@@ -649,6 +661,9 @@ stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 2))
 tag = os.urandom(3).hex()
 
 check("mail settings start empty", admin.get(f"{API}/api/admin/settings/mail").json()["configured"] is False)
+# Strangers are turned away before they count against the admin's allowance (same address here).
+codes = [requests.post(f"{API}/api/admin/settings/mail/test", json={"to": "a@example.com"}, headers=H).status_code for _ in range(12)]
+check("admin-only endpoints: strangers get 401, never 429", set(codes) == {401}, codes)
 check("test mail needs settings", admin.post(f"{API}/api/admin/settings/mail/test", json={"to": "a@example.com"}).json().get("detail") == "mail.not_configured")
 r = admin.put(f"{API}/api/admin/settings/mail", json={"host": "bad host", "port": 0, "security": "x", "fromAddress": "nope"})
 check("mail settings are validated", r.status_code == 400 and {"host", "port", "security", "fromAddress"} <= set(r.json()["errors"]), r.text)

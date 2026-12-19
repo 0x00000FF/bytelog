@@ -503,6 +503,12 @@ await page.click('header a.brand');
 await page.waitForSelector("aside.sidebar", { state: "visible", timeout: 5000 }).catch(() => {});
 check("site sidebar comes back after leaving admin", await page.locator("aside.sidebar").isVisible());
 
+// Feeds: a filter the API refuses is a missing feed (404), never a server error.
+for (const f of ["rss.xml", "atom.xml"]) {
+  const codes = await Promise.all(["tag=%ZZ", "tag=%E0%A4%A", "category=%ZZ"].map(async (q) => (await fetch(`${WEB}/${f}?${q}`)).status));
+  check(`${f}: malformed filters -> 404`, codes.every((c) => c === 404), codes.join(","));
+}
+
 check("no native alert/confirm dialogs", nativeDialogs.length === 0, nativeDialogs.join(" | "));
 check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));
 

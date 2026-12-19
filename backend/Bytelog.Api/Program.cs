@@ -211,8 +211,10 @@ app.UseStatusCodePages();
 app.UseSecurityHeaders();
 app.UseAuthentication();
 app.UseCsrfHeaderGuard();
-app.UseRateLimiter();
+// Authorization first: a request that may not use an endpoint is turned away (401/403) before it
+// counts against the endpoint's rate limit, so strangers can't use up a signed-in user's allowance.
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 app.MapAuthEndpoints();

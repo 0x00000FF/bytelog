@@ -143,7 +143,8 @@ export async function loadFeed(category: string | null, tag: string | null, lang
 /** Anonymous on purpose: a feed shows what anyone may read. */
 async function get<T>(path: string): Promise<T | null> {
   const res = await fetch(`${API_INTERNAL_URL}${path}`);
-  if (res.status === 404) return null;
+  // A filter the API refuses (a malformed tag, say) is a feed that doesn't exist, like an unknown category.
+  if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`API ${path} -> ${res.status}`);
   return (await res.json()) as T;
 }
