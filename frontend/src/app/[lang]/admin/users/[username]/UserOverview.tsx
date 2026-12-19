@@ -5,6 +5,7 @@ import {
   Icon, faBan, faCheck, faCircleExclamation, faEnvelope, faFingerprint, faKey, faRightFromBracket, faShieldHalved, faSpinner,
   faUserCheck, faUserShield, faXmark,
 } from "@/components/icons";
+import { usePasswordPrompt, type PasswordPromptOptions } from "@/components/PasswordPrompt";
 import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import { useUser, useUserAction } from "./UserData";
@@ -20,6 +21,19 @@ export function UserOverview() {
   const { user: u, username, base } = useUser();
   const { busy, error, done, setDone, run } = useUserAction<Action>();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const askPassword = usePasswordPrompt();
+
+  /** Asks for the admin's own password, then makes the call with it; the outcome shows like any other action's. */
+  async function withPassword(action: Action, options: PasswordPromptOptions, call: (password: string) => Promise<unknown>, doneText?: string) {
+    let answered;
+    try {
+      answered = await askPassword(options, call);
+    } catch (e) {
+      return run(action, () => Promise.reject(e));
+    }
+    if (!answered) return false;
+    return run(action, () => Promise.resolve(), undefined, doneText);
+  }
 
   if (!u) return null;
 
@@ -65,8 +79,9 @@ export function UserOverview() {
               </button>
             ) : (
               <button type="button" className="secondary" disabled={busy !== null}
-                onClick={() => run("role", () => api(`${base}/role`, { method: "PUT", json: { admin: true } }),
-                  { message: fmt(c.makeAdmin, { name }), confirmLabel: a.makeAdmin })}>
+                onClick={() => withPassword("role",
+                  { title: a.makeAdmin, description: fmt(c.makeAdmin, { name }), confirmLabel: a.makeAdmin, icon: faUserShield },
+                  (password) => api(`${base}/role`, { method: "PUT", json: { admin: true, password } }))}>
                 {spin("role", faUserShield)} {a.makeAdmin}
               </button>
             )
@@ -90,13 +105,13 @@ export function UserOverview() {
               {spin("sessions", faRightFromBracket)} {a.revokeSessions}
             </button>
           )}
-          {u.kind === "local" && (
+          {u.kind === "local" && !u.you && (
             <button type="button" className="secondary" disabled={busy !== null} aria-expanded={passwordOpen}
               onClick={() => { setPasswordOpen(!passwordOpen); setDone(null); }}>
               <Icon icon={faKey} /> {a.resetPassword}
             </button>
           )}
-          {u.twoFactor && (
+          {u.twoFactor && !u.you && (
             <button type="button" className="secondary" disabled={busy !== null}
               onClick={() => run("twoFactor", () => api(`${base}/2fa`, { method: "DELETE" }),
                 { message: fmt(c.disableTwoFactor, { name }), confirmLabel: a.disableTwoFactor, danger: true }, t.done.disableTwoFactor)}>
@@ -120,12 +135,13 @@ export function UserOverview() {
         </div>
       )}
 
-      {passwordOpen && u.kind === "local" && (
+      {passwordOpen && u.kind === "local" && !u.you && (
         <PasswordReset
           busy={busy === "password"}
           onCancel={() => setPasswordOpen(false)}
-          onSubmit={(password) => run("password", () => api(`${base}/password`, { method: "PUT", json: { newPassword: password } }),
-            { message: fmt(c.resetPassword, { name }), confirmLabel: a.resetPassword, danger: true }, t.done.resetPassword)
+          onSubmit={(newPassword) => withPassword("password",
+            { title: a.resetPassword, description: fmt(c.resetPassword, { name }), confirmLabel: a.resetPassword, danger: true, icon: faKey },
+            (password) => api(`${base}/password`, { method: "PUT", json: { newPassword, password } }), t.done.resetPassword)
             .then((ok) => { if (ok) setPasswordOpen(false); })}
         />
       )}

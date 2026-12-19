@@ -74,18 +74,14 @@ public static class MailEndpoints
     }
 
     private static async Task<IResult> Change(
-        EmailChangeInput input, HttpContext ctx, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, EmailVerification verification)
+        EmailChangeInput input, HttpContext ctx, ClaimsPrincipal principal, Reauth reauth, EmailVerification verification)
     {
-        var user = await users.FindByIdAsync(principal.Id()!.Value);
-        if (user is not { Kind: "local", PasswordHash: not null })
-            return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
-        var pw = input.Password ?? "";
-        if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash) == PasswordVerification.Failed)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["password"] = ["auth.wrong_password"] });
+        var (user, problem) = await reauth.CheckAsync(ctx, principal, input.Password);
+        if (problem is not null) return problem;
         var email = input.Email?.Trim() ?? "";
         if (!EmailVerification.IsValidAddress(email))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["email.invalid"] });
-        return Answer(await verification.RequestAsync(ctx, user.Id, email));
+        return Answer(await verification.RequestAsync(ctx, user!.Id, email));
     }
 
     private static async Task<IResult> Resend(HttpContext ctx, ClaimsPrincipal principal, EmailVerification verification) =>

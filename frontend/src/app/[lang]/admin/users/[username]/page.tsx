@@ -1,3 +1,5 @@
+import { PasswordPromptProvider } from "@/components/PasswordPrompt";
+import { getAuthState } from "@/lib/session";
 import { UserOverview } from "./UserOverview";
 import { UserPage, userMetadata } from "./UserPage";
 
@@ -5,10 +7,13 @@ export function generateMetadata({ params }: PageProps<"/[lang]/admin/users/[use
   return userMetadata(params);
 }
 
-export default function Page({ params }: PageProps<"/[lang]/admin/users/[username]">) {
+export default async function Page({ params }: PageProps<"/[lang]/admin/users/[username]">) {
+  const { user } = await getAuthState();
   return (
-    <UserPage params={params} active="overview">
-      <UserOverview />
-    </UserPage>
+    <PasswordPromptProvider account={{ username: user?.username ?? "", name: user?.name, avatarUrl: user?.avatarUrl }}>
+      <UserPage params={params} active="overview">
+        <UserOverview />
+      </UserPage>
+    </PasswordPromptProvider>
   );
 }

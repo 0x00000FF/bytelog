@@ -123,28 +123,25 @@ public static class BackupEndpoints
     }
 
     private static async Task<IResult> Create(
-        BackupInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, BackupWriter writer, BackupJobs jobs,
+        BackupInput input, HttpContext ctx, ClaimsPrincipal principal, Reauth reauth, BackupWriter writer, BackupJobs jobs,
         Settings.SiteSettingsService settings, TimeProvider clock, CancellationToken ct)
     {
-        var user = await users.FindByIdAsync(principal.Id()!.Value);
-        if (user is not { Kind: "local", PasswordHash: not null })
-            return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
-        var pw = input.Password ?? "";
-        if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash) == PasswordVerification.Failed)
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["password"] = ["auth.wrong_password"] });
+        // The backup's own password is checked first: a mistake in it is not a guess at the account's.
         var backupPassword = input.BackupPassword ?? "";
         if (backupPassword.Length is < BackupFormat.MinPasswordLength or > BackupFormat.MaxPasswordLength)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
             {
                 ["backupPassword"] = [$"backup.password_length|{BackupFormat.MinPasswordLength}|{BackupFormat.MaxPasswordLength}"],
             });
+        var (user, problem) = await reauth.CheckAsync(ctx, principal, input.Password);
+        if (problem is not null) return problem;
 
         var keys = BackupFormat.NewKeys(backupPassword);
         var now = clock.GetUtcNow();
         var site = (await settings.GetSiteAsync()).Name;
         var fileName = $"{FileNamePart(site)}-{now.ToOffset(TimeSpan.FromHours(9)):yyyyMMdd-HHmm}{BackupFormat.FileExtension}";
         var estimate = await writer.EstimateAsync(input.Thumbnails, ct);
-        var ticket = jobs.Add(new BackupJobs.Job(user.Id, keys, input.Encrypt, input.Thumbnails, estimate, now, fileName));
+        var ticket = jobs.Add(new BackupJobs.Job(user!.Id, keys, input.Encrypt, input.Thumbnails, estimate, now, fileName));
         return TypedResults.Ok(new BackupTicketDto(ticket, fileName, estimate));
     }
 

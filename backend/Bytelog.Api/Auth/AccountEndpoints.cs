@@ -49,7 +49,7 @@ public static class AccountEndpoints
     /// send the browser to; it leaves for the provider from there.
     /// </summary>
     private static async Task<IResult> StartLink(
-        string provider, PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher,
+        string provider, PasswordInput input, HttpContext ctx, ClaimsPrincipal principal, UserRepository users, Reauth reauth,
         IdentityRepository identities, LinkTickets tickets, OAuthCredentialStore credentials, Settings.SiteSettingsService settings)
     {
         var user = await users.FindByIdAsync(principal.Id()!.Value);
@@ -58,9 +58,7 @@ public static class AccountEndpoints
             return TypedResults.Problem("sso.unavailable", statusCode: StatusCodes.Status409Conflict);
         if (user.Kind == "local")
         {
-            var pw = input.Password ?? "";
-            if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash!) == PasswordVerification.Failed)
-                return Invalid("password", "auth.wrong_password");
+            if (await reauth.CheckAsync(ctx, user, input.Password) is { } wrong) return wrong;
         }
         else if (user.Kind != "external")
         {
@@ -91,16 +89,14 @@ public static class AccountEndpoints
 
     /// <summary>Starts adding a passkey. Password accounts confirm the password first.</summary>
     private static async Task<IResult> PasskeyOptions(
-        PasskeyOptionsInput input, HttpContext ctx, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher,
+        PasskeyOptionsInput input, HttpContext ctx, ClaimsPrincipal principal, UserRepository users, Reauth reauth,
         PasskeyService passkeys, Users.ProfileRepository profiles)
     {
         var user = await users.FindByIdAsync(principal.Id()!.Value);
         if (user is null) return TypedResults.NotFound();
         if (user.Kind == "local")
         {
-            var pw = input.Password ?? "";
-            if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash!) == PasswordVerification.Failed)
-                return Invalid("password", "auth.wrong_password");
+            if (await reauth.CheckAsync(ctx, user, input.Password) is { } wrong) return wrong;
         }
         else if (user.Kind != "external")
         {
@@ -148,28 +144,26 @@ public static class AccountEndpoints
     }
 
     private static async Task<IResult> ChangePassword(
-        PasswordChangeInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, SessionStore sessions)
+        PasswordChangeInput input, HttpContext ctx, ClaimsPrincipal principal, IPasswordHasher hasher, UserRepository users,
+        Reauth reauth, SessionStore sessions)
     {
-        var (user, problem) = await LocalUserAsync(principal, users);
-        if (problem is not null) return problem;
-
         var current = input.CurrentPassword ?? "";
         var next = input.NewPassword ?? "";
-        if (current.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(current, user!.PasswordHash!) == PasswordVerification.Failed)
-            return Invalid("currentPassword", "auth.wrong_password");
+        var (user, problem) = await reauth.CheckAsync(ctx, principal, current, "currentPassword");
+        if (problem is not null) return problem;
         if (next.Length is < AuthEndpoints.MinPasswordLength or > AuthEndpoints.MaxPasswordLength)
             return Invalid("newPassword", $"auth.password_length|{AuthEndpoints.MinPasswordLength}|{AuthEndpoints.MaxPasswordLength}");
         if (next == current) return Invalid("newPassword", "auth.password_same");
 
-        await users.ChangePasswordAsync(user.Id, hasher.Hash(next));
+        await users.ChangePasswordAsync(user!.Id, hasher.Hash(next));
         await sessions.RevokeAllAsync(user.Id, keep: SessionStore.CurrentId(principal));
         return TypedResults.NoContent();
     }
 
     private static async Task<IResult> SetupTwoFactor(
-        PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, TwoFactorService twoFactor)
+        PasswordInput input, HttpContext ctx, ClaimsPrincipal principal, Reauth reauth, TwoFactorService twoFactor)
     {
-        var (user, problem) = await CheckPasswordAsync(principal, users, hasher, input.Password);
+        var (user, problem) = await reauth.CheckAsync(ctx, principal, input.Password);
         if (problem is not null) return problem;
         return TypedResults.Ok(await twoFactor.BeginSetupAsync(user!.Id, user.Username));
     }
@@ -189,18 +183,18 @@ public static class AccountEndpoints
     }
 
     private static async Task<IResult> DisableTwoFactor(
-        PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, TwoFactorService twoFactor)
+        PasswordInput input, HttpContext ctx, ClaimsPrincipal principal, Reauth reauth, TwoFactorService twoFactor)
     {
-        var (user, problem) = await CheckPasswordAsync(principal, users, hasher, input.Password);
+        var (user, problem) = await reauth.CheckAsync(ctx, principal, input.Password);
         if (problem is not null) return problem;
         await twoFactor.DisableAsync(user!.Id);
         return TypedResults.NoContent();
     }
 
     private static async Task<IResult> NewRecoveryCodes(
-        PasswordInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, TwoFactorService twoFactor)
+        PasswordInput input, HttpContext ctx, ClaimsPrincipal principal, Reauth reauth, TwoFactorService twoFactor)
     {
-        var (user, problem) = await CheckPasswordAsync(principal, users, hasher, input.Password);
+        var (user, problem) = await reauth.CheckAsync(ctx, principal, input.Password);
         if (problem is not null) return problem;
         if (!user!.TwoFactor) return TypedResults.Problem("auth.2fa_no_setup", statusCode: StatusCodes.Status409Conflict);
         return TypedResults.Ok(new RecoveryCodesDto(await twoFactor.NewRecoveryCodesAsync(user.Id)));
@@ -235,17 +229,6 @@ public static class AccountEndpoints
         return user is { Kind: "local", PasswordHash: not null }
             ? (user, null)
             : (null, TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict));
-    }
-
-    private static async Task<(UserRow? User, IResult? Problem)> CheckPasswordAsync(
-        ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, string? password)
-    {
-        var (user, problem) = await LocalUserAsync(principal, users);
-        if (problem is not null) return (null, problem);
-        var pw = password ?? "";
-        if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user!.PasswordHash!) == PasswordVerification.Failed)
-            return (null, Invalid("password", "auth.wrong_password"));
-        return (user, null);
     }
 
     private static ValidationProblem Invalid(string key, string code) =>

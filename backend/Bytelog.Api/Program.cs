@@ -97,6 +97,7 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 // ---- security ------------------------------------------------------------------------------
 builder.Services.AddSingleton<IPasswordHasher, Argon2idPasswordHasher>();
 builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddSingleton<Reauth>(); // the current password, asked again and throttled per account
 
 builder.Services
     .AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)

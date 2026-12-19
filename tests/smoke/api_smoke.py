@@ -599,7 +599,11 @@ check("admin sees sessions and sign-ins", len(admin.get(f"{API}/api/admin/users/
 check("guests are listed", admin.get(f"{API}/api/admin/users", params={"kind": "guest"}).json()["total"] >= 1)
 check("cannot change your own role", admin.put(f"{API}/api/admin/users/owner/role", json={"admin": False}).status_code == 409)
 check("cannot suspend yourself", admin.put(f"{API}/api/admin/users/owner/suspended", json={"suspended": True}).json().get("detail") == "admin.self")
-r = admin.put(f"{API}/api/admin/users/carol/role", json={"admin": True})
+check("making someone admin needs the admin's own password",
+      admin.put(f"{API}/api/admin/users/carol/role", json={"admin": True}).status_code == 400
+      and admin.put(f"{API}/api/admin/users/carol/role", json={"admin": True, "password": "wrong"}).status_code == 400
+      and carol.get(f"{API}/api/admin/users").status_code == 403)
+r = admin.put(f"{API}/api/admin/users/carol/role", json={"admin": True, "password": "correct horse battery"})
 check("making someone admin applies without signing in again", r.status_code == 200 and r.json()["isAdmin"]
       and carol.get(f"{API}/api/admin/users").status_code == 200, r.text)
 check("admins cannot be suspended", admin.put(f"{API}/api/admin/users/carol/suspended", json={"suspended": True}).json().get("detail") == "admin.suspend_admin")
@@ -613,9 +617,13 @@ check("a suspended user cannot log in", r.status_code == 403 and r.json()["detai
 admin.put(f"{API}/api/admin/users/carol/suspended", json={"suspended": False})
 carol, r = login("carol", "carol-password-2", "198.51.100.40")
 check("unsuspended user logs in", r.status_code == 200)
-r = admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "short"})
+r = admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "short", "password": "correct horse battery"})
 check("admin password reset is validated", r.status_code == 400, r.status_code)
-r = admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "reset-by-admin-1"})
+check("resetting a password needs the admin's own password, and is not for one's own account",
+      admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "reset-by-admin-1"}).status_code == 400
+      and admin.put(f"{API}/api/admin/users/owner/password", json={"newPassword": "reset-by-admin-1", "password": "correct horse battery"}).json().get("detail") == "admin.self"
+      and admin.delete(f"{API}/api/admin/users/owner/2fa").json().get("detail") == "admin.self")
+r = admin.put(f"{API}/api/admin/users/carol/password", json={"newPassword": "reset-by-admin-1", "password": "correct horse battery"})
 check("admin resets the password and signs the user out", r.status_code == 204 and carol.get(f"{API}/api/me/profile").status_code == 401)
 carol, r = login("carol", "reset-by-admin-1", "198.51.100.41")
 check("the reset password works", r.status_code == 200)
@@ -2073,6 +2081,15 @@ check("throttle detail is a code with the seconds", r.json().get("detail") == f"
 r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"},
                   headers={**H, "X-Forwarded-For": "198.51.100.9"})
 check("other IP unaffected", r.status_code == 200, r.status_code)
+# A success takes back only its own count: signing in between guesses does not start the count over.
+ip = {"X-Forwarded-For": f"203.0.114.{int(time.time()) % 200 + 1}"}
+for _ in range(2):
+    requests.post(f"{API}/api/auth/login", json={"username": "carol", "password": "wrong"}, headers={**H, **ip})
+r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"}, headers={**H, **ip})
+check("a right password still signs in after two failures", r.status_code == 200, r.status_code)
+t0 = time.time()
+r = requests.post(f"{API}/api/auth/login", json={"username": "carol", "password": "wrong"}, headers={**H, **ip})
+check("a sign-in between guesses keeps the earlier failures counted", r.status_code == 401 and time.time() - t0 > 4.5, round(time.time() - t0, 1))
 
 print(f"\n{'ALL PASSED' if fails == 0 else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)

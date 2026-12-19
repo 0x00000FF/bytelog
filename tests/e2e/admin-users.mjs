@@ -42,6 +42,13 @@ const stateOf = async (cookie) => (await call(cookie, "/api/auth/state")).body;
 
 // ---- setup -------------------------------------------------------------------------------------
 
+/** Answers the current-password dialog. */
+async function reauth(p, password) {
+  await p.waitForSelector("dialog.password-prompt[open]");
+  await p.fill('dialog.password-prompt[open] input[name="current-password"]', password);
+  await p.click('dialog.password-prompt[open] button[type="submit"]');
+}
+
 const owner = await login(USER, PASSWORD, { wait: true });
 if (!owner.cookie) {
   console.log(`FAIL could not sign in as ${USER} (${owner.status} ${JSON.stringify(owner.body)})`);
@@ -177,8 +184,12 @@ try {
   check("ko: sidebar keeps users highlighted", (await p.locator(".admin-nav:visible a.active").innerText()).includes("사용자"));
 
   // role
+  // making an admin asks for the acting admin's own password: a wrong one stays in the dialog
   await actionButton(p, "관리자 지정").click();
-  await accept(p);
+  await reauth(p, "not the password");
+  await p.waitForSelector("dialog.password-prompt[open] .password-prompt-error");
+  check("api: wrong password makes no admin", (await stateOf(tmpCookie))?.user?.isAdmin === false);
+  await reauth(p, PASSWORD);
   await p.waitForSelector(".user-head .badge-admin");
   await waitIdle(p);
   l = await labels();
@@ -214,14 +225,14 @@ try {
   check("ko: mismatch shown", (await p.locator(".password-reset .error").innerText()).includes("일치하지"));
   await p.fill('.password-reset input[name="confirmPassword"]', "short");
   await p.click('.password-reset button[type="submit"]');
-  await accept(p);
+  await reauth(p, PASSWORD);
   await p.waitForSelector(".user-detail > .error");
   const shortError = await p.locator(".user-detail > .error").innerText();
   check("ko: API error translated", /[가-힣]/.test(shortError) && !shortError.includes("auth."), shortError);
   await p.fill('.password-reset input[name="newPassword"]', tmpPassword2);
   await p.fill('.password-reset input[name="confirmPassword"]', tmpPassword2);
   await p.click('.password-reset button[type="submit"]');
-  await accept(p);
+  await reauth(p, PASSWORD);
   await p.waitForSelector(".user-detail > .saved-note");
   check("ko: password changed", (await p.locator(".user-detail > .saved-note").innerText()).includes("비밀번호를 바꿨습니다"));
   check("ko: form closed", (await p.locator(".password-reset").count()) === 0);

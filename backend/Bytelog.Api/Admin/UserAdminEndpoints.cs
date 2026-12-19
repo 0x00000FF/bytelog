@@ -16,9 +16,11 @@ public sealed record UserAdminDto(
 public sealed record UserAdminDetailDto(
     UserAdminDto User, IReadOnlyList<SessionDto> Sessions, IReadOnlyList<LoginEventDto> Logins, IReadOnlyList<IdentityDto> Identities);
 public sealed record UserPageDto(IReadOnlyList<UserAdminDto> Items, int Page, int PageSize, long Total);
-public sealed record RoleInput(bool Admin);
+/// <param name="Password">The acting admin's own password: making someone an admin asks for it again.</param>
+public sealed record RoleInput(bool Admin, string? Password = null);
 public sealed record SuspendInput(bool Suspended);
-public sealed record AdminPasswordInput(string? NewPassword);
+/// <param name="Password">The acting admin's own password.</param>
+public sealed record AdminPasswordInput(string? NewPassword, string? Password = null);
 
 /// <summary>User management: roles, suspension, sessions, password reset and 2FA reset.</summary>
 public static class UserAdminEndpoints
@@ -135,12 +137,15 @@ public static class UserAdminEndpoints
     }
 
     private static async Task<IResult> SetRole(
-        string username, RoleInput input, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions)
+        string username, RoleInput input, HttpContext ctx, ClaimsPrincipal me, NpgsqlDataSource db, SessionStore sessions, Reauth reauth)
     {
         await using var conn = await db.OpenConnectionAsync();
         if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
         if (r.Id == me.Id()) return TypedResults.Problem("admin.self", statusCode: StatusCodes.Status409Conflict);
         if (r.Kind == "guest") return TypedResults.Problem("admin.guest", statusCode: StatusCodes.Status409Conflict);
+        // A new admin can do everything this one can, backups and removing the install included:
+        // a session alone must not be enough to make one.
+        if (input.Admin && !r.IsAdmin && (await reauth.CheckAsync(ctx, me, input.Password)).Problem is { } denied) return denied;
         await conn.ExecuteAsync("UPDATE users SET is_admin = @admin WHERE id = @id", new { admin = input.Admin, id = r.Id });
         await sessions.ForgetUserAsync(r.Id);
         return TypedResults.Ok(ToDto((await FindAsync(conn, username))!, me.Id()));
@@ -170,10 +175,13 @@ public static class UserAdminEndpoints
     }
 
     private static async Task<IResult> SetPassword(
-        string username, AdminPasswordInput input, NpgsqlDataSource db, UserRepository users, IPasswordHasher hasher, SessionStore sessions)
+        string username, AdminPasswordInput input, HttpContext ctx, ClaimsPrincipal me, NpgsqlDataSource db, UserRepository users,
+        IPasswordHasher hasher, SessionStore sessions, Reauth reauth)
     {
         await using var conn = await db.OpenConnectionAsync();
         if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        // One's own password changes on the account page, which asks for the current one.
+        if (r.Id == me.Id()) return TypedResults.Problem("admin.self", statusCode: StatusCodes.Status409Conflict);
         if (r.Kind != "local") return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
         var pw = input.NewPassword ?? "";
         if (pw.Length is < AuthEndpoints.MinPasswordLength or > AuthEndpoints.MaxPasswordLength)
@@ -181,6 +189,8 @@ public static class UserAdminEndpoints
             {
                 ["newPassword"] = [$"auth.password_length|{AuthEndpoints.MinPasswordLength}|{AuthEndpoints.MaxPasswordLength}"],
             });
+        // Whoever sets an account's password can sign in as it: the acting admin's password is asked again.
+        if ((await reauth.CheckAsync(ctx, me, input.Password)).Problem is { } denied) return denied;
         await users.ChangePasswordAsync(r.Id, hasher.Hash(pw));
         await sessions.RevokeAllAsync(r.Id);
         return TypedResults.NoContent();
@@ -215,10 +225,12 @@ public static class UserAdminEndpoints
         return TypedResults.NoContent();
     }
 
-    private static async Task<IResult> ResetTwoFactor(string username, NpgsqlDataSource db, TwoFactorService twoFactor)
+    private static async Task<IResult> ResetTwoFactor(string username, ClaimsPrincipal me, NpgsqlDataSource db, TwoFactorService twoFactor)
     {
         await using var conn = await db.OpenConnectionAsync();
         if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        // One's own two-step verification is turned off on the account page, with the password.
+        if (r.Id == me.Id()) return TypedResults.Problem("admin.self", statusCode: StatusCodes.Status409Conflict);
         await twoFactor.DisableAsync(r.Id);
         return TypedResults.NoContent();
     }
