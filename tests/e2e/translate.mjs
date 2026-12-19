@@ -27,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shot = (page, name) => SHOTS && page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true, caret: "initial" });
 
 /** Runs SQL in the compose database; returns psql's unaligned output. */
-const sql = (query) => execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "bytelog", "-d", "bytelog", "-v", "ON_ERROR_STOP=1", "-tAc", query],
+const sql = (query) => execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "bytelog", "-d", process.env.BYTELOG_DB ?? "bytelog", "-v", "ON_ERROR_STOP=1", "-tAc", query],
   { cwd: ROOT, encoding: "utf8" }).trim();
 const quote = (s) => `'${String(s).replaceAll("'", "''")}'`;
 
@@ -176,7 +176,7 @@ try {
   await ep.waitForSelector(".entry-list");
   const card = ep.locator(".entry-card", { has: ep.locator(`a[href="/e/${postId}"]`) });
   check("list (en): translated title", (await card.locator(".entry-card-title a").innerText()) === EN_TITLE);
-  check("list (en): translated mark", await card.locator(".translated-mark").getAttribute("aria-label") === "Translated from 한국어");
+  check("list (en): translated mark", await card.locator(".translated-mark").getAttribute("aria-label") === "Translated from Korean");
   await shot(ep, "list-en");
   await en.ctx.close();
   const ko2 = await context("ko", false);

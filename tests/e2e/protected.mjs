@@ -113,11 +113,11 @@ check("wrong password: an error in the card, field cleared and focused",
 check("wrong password: still only the card", await onlyCard(member));
 const historyBefore = await member.evaluate(() => { window.__samePage = true; return history.length; });
 await unlock(member, POST_PW);
-await member.waitForSelector(".entry-page .body-text", { timeout: 30000 });
+await member.waitForSelector(".entry-page .body-text, .entry-page .doc-p", { timeout: 30000 });
 check("right password: the post appears in place (no navigation, no reload)",
   await member.evaluate((n) => window.__samePage === true && history.length === n, historyBefore) && member.url() === postUrl);
 check("right password: the post's title is focused", await member.evaluate(() => document.activeElement?.classList.contains("entry-title")));
-check("right password: the body is decrypted", (await member.locator(".entry-page .body-text").innerText()).includes("비밀번호를 아는"));
+check("right password: the body is decrypted", (await member.locator(".entry-page .body-text, .entry-page .doc-p").innerText()).includes("비밀번호를 아는"));
 check("no inline unlock box on the opened post", (await member.locator(".entry-page .unlock").count()) === 0);
 await member.waitForSelector(".replies > .composer", { timeout: 30000 });
 check("member, opened: the comment section appears", (await commentTrace(member)).section);
@@ -166,7 +166,7 @@ await stranger.locator(".entry-page .author").first().click();
 await stranger.waitForURL(/\/u\//);
 await stranger.locator(".entry-card a", { hasText: TITLE }).first().click();
 await stranger.waitForURL(postUrl);
-await stranger.waitForSelector(".entry-page .body-text", { timeout: 30000 });
+await stranger.waitForSelector(".entry-page .body-text, .entry-page .doc-p", { timeout: 30000 });
 await stranger.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
 check("remembered password: straight to the post and its comments, no card in between",
   await stranger.evaluate(() => window.__gateSeen === false));
@@ -178,7 +178,7 @@ await linked.waitForSelector(".protected-gate");
 check("locked reply permalink: only the password card", await onlyCard(linked) && !(await linked.content()).includes(REPLY));
 await unlock(linked, POST_PW);
 await linked.waitForSelector(".ancestors", { timeout: 30000 });
-await linked.waitForFunction((t) => document.querySelector(".entry-page .body-text")?.textContent?.includes(t), REPLY, { timeout: 30000 });
+await linked.waitForFunction((t) => document.querySelector(".entry-page .body-text, .entry-page .doc-p")?.textContent?.includes(t), REPLY, { timeout: 30000 });
 check("opened reply permalink shows the reply under its post", (await linked.locator(".ancestors").innerText()).includes(TITLE));
 
 // ---- a post protected before access proofs ------------------------------------------------------
@@ -208,7 +208,7 @@ const legacyId = await owner.evaluate(async ({ pw, title }) => {
 const legacyUrl = `${WEB}/e/${legacyId}`;
 await stranger.goto(legacyUrl);
 await unlock(stranger, LEGACY_PW);
-await stranger.waitForSelector(".entry-page .body-text", { timeout: 30000 });
+await stranger.waitForSelector(".entry-page .body-text, .entry-page .doc-p", { timeout: 30000 });
 await stranger.waitForTimeout(1500);
 check("legacy post: opened by someone else, still no comments", !(await commentTrace(stranger)).section);
 const puts = [];

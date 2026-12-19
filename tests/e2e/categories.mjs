@@ -203,7 +203,7 @@ try {
   check("type-ahead goes by the full path", true);
   await page.keyboard.press("Escape");
   await page.fill(".title-input", `트리 글 ${S}`);
-  await page.fill(".body-input", "하위 카테고리의 글");
+  await page.locator(".body-input, .ProseMirror").first().fill("하위 카테고리의 글");
   await page.click('button:has-text("발행")');
   await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/, { timeout: 30000 });
   postId = page.url().split("/e/")[1];
