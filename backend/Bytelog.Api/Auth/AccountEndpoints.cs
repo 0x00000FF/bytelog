@@ -6,7 +6,10 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Bytelog.Api.Auth;
 
 public sealed record TwoFactorStateDto(bool Enabled, int RecoveryCodesLeft);
-public sealed record SecurityDto(string Kind, string? Provider, bool HasPassword, TwoFactorStateDto TwoFactor);
+public sealed record SecurityDto(string Kind, string? Provider, bool HasPassword, TwoFactorStateDto TwoFactor, int Passkeys);
+public sealed record PasskeyOptionsInput(string? Password);
+public sealed record PasskeyCreateInput(string? FlowId, string? Name, Fido2NetLib.AuthenticatorAttestationRawResponse? Credential);
+public sealed record PasskeyRenameInput(string? Name);
 public sealed record PasswordChangeInput(string? CurrentPassword, string? NewPassword);
 public sealed record PasswordInput(string? Password);
 public sealed record RecoveryCodesDto(string[] RecoveryCodes);
@@ -28,15 +31,74 @@ public static class AccountEndpoints
         g.MapDelete("/sessions/{id:guid}", RevokeSession);
         g.MapPost("/sessions/revoke-others", RevokeOtherSessions);
         g.MapGet("/logins", Logins);
+        g.MapGet("/logins/{id:long}", async Task<Results<Ok<LoginDetailDto>, NotFound>> (long id, ClaimsPrincipal p, LoginEvents events) =>
+            await events.GetAsync(p.Id()!.Value, id, forAdmin: false) is { } d ? TypedResults.Ok(d) : TypedResults.NotFound());
+        g.MapGet("/passkeys", (ClaimsPrincipal p, PasskeyService passkeys) => passkeys.ListAsync(p.Id()!.Value));
+        g.MapPost("/passkeys/options", PasskeyOptions);
+        g.MapPost("/passkeys", AddPasskey);
+        g.MapPatch("/passkeys/{id:long}", RenamePasskey);
+        g.MapDelete("/passkeys/{id:long}", DeletePasskey);
     }
 
     private static async Task<Results<Ok<SecurityDto>, NotFound>> Security(
-        ClaimsPrincipal principal, UserRepository users, TwoFactorService twoFactor)
+        ClaimsPrincipal principal, UserRepository users, TwoFactorService twoFactor, PasskeyService passkeys)
     {
         if (await users.FindByIdAsync(principal.Id()!.Value) is not { } u) return TypedResults.NotFound();
         var left = u.TwoFactor ? await twoFactor.RecoveryCodesLeftAsync(u.Id) : 0;
-        return TypedResults.Ok(new SecurityDto(u.Kind, u.Provider, u.Kind == "local", new TwoFactorStateDto(u.TwoFactor, left)));
+        return TypedResults.Ok(new SecurityDto(u.Kind, u.Provider, u.Kind == "local", new TwoFactorStateDto(u.TwoFactor, left),
+            await passkeys.CountAsync(u.Id)));
     }
+
+    /// <summary>Starts adding a passkey. Password accounts confirm the password first.</summary>
+    private static async Task<IResult> PasskeyOptions(
+        PasskeyOptionsInput input, HttpContext ctx, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher,
+        PasskeyService passkeys, Users.ProfileRepository profiles)
+    {
+        var user = await users.FindByIdAsync(principal.Id()!.Value);
+        if (user is null) return TypedResults.NotFound();
+        if (user.Kind == "local")
+        {
+            var pw = input.Password ?? "";
+            if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash!) == PasswordVerification.Failed)
+                return Invalid("password", "auth.wrong_password");
+        }
+        else if (user.Kind != "external")
+        {
+            return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
+        }
+        var display = (await profiles.GetAsync(user.Id))?.DisplayName is { Length: > 0 } d ? d : user.Username;
+        var challenge = await passkeys.BeginRegistrationAsync(ctx, user.Id, user.Username, display);
+        return challenge is null
+            ? TypedResults.Problem($"passkey.too_many|{PasskeyService.MaxPerUser}", statusCode: StatusCodes.Status409Conflict)
+            : TypedResults.Ok(challenge);
+    }
+
+    private static async Task<IResult> AddPasskey(PasskeyCreateInput input, HttpContext ctx, ClaimsPrincipal principal, PasskeyService passkeys)
+    {
+        var name = Text.PlainText.Normalize(input.Name, singleLine: true);
+        if (name.Length == 0 || Text.PlainText.Length(name) > PasskeyService.MaxNameLength)
+            return Invalid("name", $"passkey.name|{PasskeyService.MaxNameLength}");
+        if (input.FlowId is null || input.Credential is null) return Invalid("credential", "passkey.invalid");
+        var (result, dto) = await passkeys.FinishRegistrationAsync(ctx, principal.Id()!.Value, input.FlowId, input.Credential, name);
+        return result switch
+        {
+            PasskeyService.FinishResult.Ok => TypedResults.Ok(dto),
+            PasskeyService.FinishResult.Expired => TypedResults.Problem("passkey.expired", statusCode: StatusCodes.Status409Conflict),
+            PasskeyService.FinishResult.Duplicate => TypedResults.Problem("passkey.duplicate", statusCode: StatusCodes.Status409Conflict),
+            _ => Invalid("credential", "passkey.invalid"),
+        };
+    }
+
+    private static async Task<IResult> RenamePasskey(long id, PasskeyRenameInput input, ClaimsPrincipal principal, PasskeyService passkeys)
+    {
+        var name = Text.PlainText.Normalize(input.Name, singleLine: true);
+        if (name.Length == 0 || Text.PlainText.Length(name) > PasskeyService.MaxNameLength)
+            return Invalid("name", $"passkey.name|{PasskeyService.MaxNameLength}");
+        return await passkeys.RenameAsync(principal.Id()!.Value, id, name) ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
+    private static async Task<IResult> DeletePasskey(long id, ClaimsPrincipal principal, PasskeyService passkeys) =>
+        await passkeys.DeleteAsync(principal.Id()!.Value, id) ? TypedResults.NoContent() : TypedResults.NotFound();
 
     private static async Task<IResult> ChangePassword(
         PasswordChangeInput input, ClaimsPrincipal principal, UserRepository users, IPasswordHasher hasher, SessionStore sessions)

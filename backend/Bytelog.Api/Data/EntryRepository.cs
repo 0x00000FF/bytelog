@@ -36,6 +36,11 @@ public sealed class EntryRow
     public byte[]? CipherIv { get; init; }
     public byte[]? Ciphertext { get; init; }
     public int Revision { get; init; }
+    /// <summary>A post's language, or null (replies, and posts from before languages were recorded).</summary>
+    public string? Lang { get; init; }
+    public string[] TranslateTo { get; init; } = [];
+    /// <summary>In lists: the title and excerpt are the translation into the requested language.</summary>
+    public bool Translated { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
     public DateTime? DeletedAt { get; init; }
@@ -137,7 +142,7 @@ public sealed record ReplyRewrite(string PublicId, int Revision, EntryDraft Draf
 /// an entry and its tags, files and references are always written in one transaction.
 /// Only public ids leave this class in DTOs; internal ids are for joins.
 /// </summary>
-public sealed class EntryRepository(NpgsqlDataSource db)
+public sealed class EntryRepository(NpgsqlDataSource db, Translation.TranslationQueue translations)
 {
     private const string EntryColumns = """
         e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
@@ -145,7 +150,8 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
         host(e.client_ip) AS client_ip, e.visibility,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body,
-        e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.created_at, e.updated_at, e.deleted_at
+        e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.lang, e.translate_to,
+        e.created_at, e.updated_at, e.deleted_at
         """;
 
     private const string EntryJoins = """
@@ -161,9 +167,11 @@ public sealed class EntryRepository(NpgsqlDataSource db)
     /// Top-level entries, newest first, with a body excerpt and the number of listed replies.
     /// Without <paramref name="authorId"/>: the public front page (public and protected only).
     /// With it: that author's own entries of every visibility.
+    /// With <paramref name="lang"/>: a post with a finished translation into it shows that title and excerpt.
     /// </summary>
     public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListRootsAsync(
-        int offset, int limit, int excerptLength, string? tag, string? category, long? authorId, string? authorName = null)
+        int offset, int limit, int excerptLength, string? tag, string? category, long? authorId, string? authorName = null,
+        string? lang = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         const string filter = """
@@ -176,18 +184,21 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             AND (@category::text IS NULL OR e.category_id = (SELECT id FROM categories WHERE slug = @category::text))
             AND (@authorName::text IS NULL OR e.author_id = (SELECT id FROM users WHERE lower(username) = lower(@authorName::text)))
             """;
-        var args = new { offset, limit, excerptLength, tag, category, authorId, authorName };
+        var args = new { offset, limit, excerptLength, tag, category, authorId, authorName, lang };
         var items = await conn.QueryAsync<EntryRow>($"""
             SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
                    u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
                    host(e.client_ip) AS client_ip, e.visibility,
                    c.slug AS category_slug, c.name AS category_name,
-                   e.title, left(e.body, @excerptLength) AS body, e.created_at, e.updated_at,
+                   coalesce(tr.title, e.title) AS title, left(coalesce(tr.body, e.body), @excerptLength) AS body,
+                   e.lang, tr.entry_id IS NOT NULL AS translated, e.created_at, e.updated_at,
                    (SELECT count(*) FROM entries c
                     WHERE c.root_id = e.id AND c.deleted_at IS NULL AND c.visibility IN ('public', 'protected')) AS reply_count
             FROM entries e
             JOIN users u ON u.id = e.author_id
             LEFT JOIN categories c ON c.id = e.category_id
+            LEFT JOIN entry_translations tr ON tr.entry_id = e.id AND tr.lang = @lang::text AND tr.status = 'done'
+                                           AND e.ciphertext IS NULL
             WHERE {filter}
             ORDER BY e.created_at DESC, e.id DESC
             OFFSET @offset LIMIT @limit
@@ -426,15 +437,16 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         {
             publicId, authorId, parentId, visibility = draft.Visibility.ToDb(), categoryId, draft.Title, draft.Body,
             kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
-            clientIp = meta?.Ip,
+            clientIp = meta?.Ip, lang = parentId is null ? draft.Lang : null,
+            translateTo = parentId is null ? draft.Targets.ToArray() : [],
         };
         // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
         var id = await conn.ExecuteScalarAsync<long>("""
             INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, category_id, title, body,
-                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip)
+                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip, lang, translate_to)
             SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
                    @visibility, @categoryId, @Title, @Body, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext,
-                   @clientIp::inet
+                   @clientIp::inet, @lang, @translateTo::text[]
             FROM (SELECT 1) AS one
             LEFT JOIN entries par ON par.id = @parentId::bigint
             RETURNING id
@@ -443,7 +455,10 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         await WritePartsAsync(conn, tx, id, draft, refTargets);
         await InsertRevisionAsync(conn, tx, id, 1, authorId, isSnapshot: true,
             RevisionCodec.Snapshot(RevisionContent.From(draft)), createdAt: null, meta);
+        if (parentId is null && draft.Targets.Count > 0)
+            await Translation.TranslationRepository.SyncAsync(conn, tx, id, draft.Targets, revision: 1, langChanged: false);
         await tx.CommitAsync();
+        if (parentId is null && draft.Targets.Count > 0) translations.Enqueue(id);
         return (EntryWriteStatus.Ok, publicId);
     }
 
@@ -513,6 +528,9 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             }
         }
 
+        var previousLang = isRoot
+            ? await conn.ExecuteScalarAsync<string?>("SELECT lang FROM entries WHERE id = @id", new { id }, tx)
+            : null;
         var status = await ApplyAsync(conn, tx, id, authorId, draft, meta, editorIsAuthor: true);
         if (status != EntryWriteStatus.Ok) return status;
         foreach (var (replyId, rw) in plan)
@@ -520,7 +538,16 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             status = await ApplyAsync(conn, tx, replyId, authorId, rw.Draft, meta, editorIsAuthor: false);
             if (status != EntryWriteStatus.Ok) return status;
         }
+        if (isRoot)
+        {
+            // Language settings are not content: they change without a new revision.
+            var revision = await conn.ExecuteScalarAsync<int>(
+                "UPDATE entries SET lang = @Lang, translate_to = @targets::text[] WHERE id = @id RETURNING revision",
+                new { id, draft.Lang, targets = draft.Targets.ToArray() }, tx);
+            await Translation.TranslationRepository.SyncAsync(conn, tx, id, draft.Targets, revision, previousLang != draft.Lang);
+        }
         await tx.CommitAsync();
+        if (isRoot && draft.Targets.Count > 0) translations.Enqueue(id);
         return EntryWriteStatus.Ok;
     }
 
@@ -692,8 +719,12 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         if (n != 1) return false;
 
         await DeletePartsAsync(conn, tx, id);
-        // Deleted content must not survive in the history either.
-        await conn.ExecuteAsync("DELETE FROM entry_revisions WHERE entry_id = @id", new { id }, tx);
+        // Deleted content must not survive in the history or in translations either.
+        await conn.ExecuteAsync("""
+            DELETE FROM entry_revisions WHERE entry_id = @id;
+            DELETE FROM entry_translations WHERE entry_id = @id;
+            UPDATE entries SET translate_to = '{}' WHERE id = @id;
+            """, new { id }, tx);
         await tx.CommitAsync();
         return true;
     }

@@ -1,0 +1,133 @@
+using System.Text.Json;
+using Bytelog.Api.Text;
+
+namespace Bytelog.Api.Translation;
+
+public static class TranslationStatus
+{
+    public const string Pending = "pending";
+    public const string Done = "done";
+    public const string Failed = "failed";
+}
+
+/// <summary>The parts of translation that need no database or network: languages, the model's I/O, the stale rule.</summary>
+public static class TranslationRules
+{
+    /// <summary>The languages of the UI, and so of posts and their translations.</summary>
+    public static readonly string[] Langs = ["ko", "en", "ja"];
+
+    public static bool IsLang(string? lang) => lang is not null && Langs.Contains(lang);
+
+    public static string LanguageName(string lang) => lang switch
+    {
+        "ko" => "Korean",
+        "en" => "English",
+        "ja" => "Japanese",
+        _ => throw new ArgumentOutOfRangeException(nameof(lang)),
+    };
+
+    /// <summary>
+    /// Validates a post's language and translation targets. Targets are the other UI languages,
+    /// without duplicates, in <see cref="Langs"/> order; naming the post's own language is ignored.
+    /// Replies and protected posts (whose text the server cannot read) take no targets.
+    /// </summary>
+    public static bool TryValidate(bool isRoot, bool isProtected, string? lang, string[]? translateTo,
+        out string? normLang, out IReadOnlyList<string> targets, Dictionary<string, string[]> errors)
+    {
+        normLang = null;
+        targets = [];
+        var raw = translateTo ?? [];
+        var given = string.IsNullOrWhiteSpace(lang) ? null : lang.Trim().ToLowerInvariant();
+
+        if (!isRoot)
+        {
+            if (given is not null || raw.Length > 0) errors["translateTo"] = ["translate.reply"];
+            return !errors.ContainsKey("translateTo");
+        }
+
+        var ok = true;
+        if (given is not null && !IsLang(given)) { errors["lang"] = ["translate.lang"]; ok = false; }
+        var wanted = raw.Select(t => t?.Trim().ToLowerInvariant()).ToList();
+        if (wanted.Any(t => !IsLang(t))) { errors["translateTo"] = ["translate.lang"]; ok = false; }
+        if (!ok) return false;
+
+        var list = Langs.Where(l => l != given && wanted.Contains(l)).ToList();
+        if (list.Count > 0 && isProtected) { errors["translateTo"] = ["translate.protected"]; return false; }
+        if (list.Count > 0 && given is null) { errors["lang"] = ["translate.lang_required"]; return false; }
+        normLang = given;
+        targets = list;
+        return true;
+    }
+
+    // ---- the model's input and output ---------------------------------------------------------
+
+    public const string SystemPrompt = """
+        You translate blog posts. The user message names the source and target languages and gives the post
+        as a JSON object with "title" and "body". Reply with the same object, translated:
+        - Translate faithfully and completely into the target language, in a natural register for that language.
+        - Keep the structure exactly: line breaks, blank lines between paragraphs, lists and their markers, indentation.
+        - Keep proper nouns, URLs, email addresses, code, commands, file names and identifiers as they are.
+        - The title and body are plain text, not Markdown or HTML: do not add formatting.
+        - Do not add notes, explanations, a preface or anything that is not in the original.
+        - If the title is null, keep it null.
+        """;
+
+    /// <summary>The JSON schema of the reply: <c>{ title: string | null, body: string }</c>.</summary>
+    public static Dictionary<string, JsonElement> Schema() => new()
+    {
+        ["type"] = JsonSerializer.SerializeToElement("object"),
+        ["properties"] = JsonSerializer.SerializeToElement(new
+        {
+            title = new { anyOf = new object[] { new { type = "string" }, new { type = "null" } } },
+            body = new { type = "string" },
+        }),
+        ["required"] = JsonSerializer.SerializeToElement(new[] { "title", "body" }),
+        ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+    };
+
+    public static string UserMessage(string from, string to, string? title, string body) =>
+        $"Translate this post from {LanguageName(from)} ({from}) into {LanguageName(to)} ({to}).\n\n"
+        + JsonSerializer.Serialize(new { title, body }, new JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
+
+    /// <summary>
+    /// Reads the model's reply. The body must be a string and not empty when the source had one; the
+    /// title follows the source (null stays null). Both are normalized as plain text, as posts are.
+    /// </summary>
+    public static bool TryParse(string json, bool sourceHasTitle, bool sourceHasBody, out string? title, out string body)
+    {
+        title = null;
+        body = "";
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            if (!root.TryGetProperty("body", out var b) || b.ValueKind != JsonValueKind.String) return false;
+            body = PlainText.Normalize(b.GetString());
+            if (sourceHasBody && body.Length == 0) return false;
+            if (sourceHasTitle)
+            {
+                if (!root.TryGetProperty("title", out var t) || t.ValueKind != JsonValueKind.String) return false;
+                title = PlainText.Normalize(t.GetString(), singleLine: true);
+                if (title.Length == 0) return false;
+            }
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A finished translation is stored only if its row still asks for exactly that: still pending,
+    /// for the revision that was translated, from the language the post is still written in. An
+    /// edit in the meantime re-queued the row at a newer revision, and that run will store instead.
+    /// </summary>
+    public static bool ShouldStore(int translatedRevision, string translatedFrom,
+        int rowRevision, string rowStatus, string? currentLang) =>
+        rowStatus == TranslationStatus.Pending && rowRevision == translatedRevision && currentLang == translatedFrom;
+}

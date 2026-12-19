@@ -44,11 +44,21 @@ builder.Services.AddSingleton<SessionStore>();
 builder.Services.AddSingleton<LoginEvents>();
 builder.Services.AddSingleton<TwoFactorService>();
 builder.Services.AddSingleton<TwoFactorTickets>();
+builder.Services.AddSingleton<PasskeyService>();
+builder.Services.Configure<Bytelog.Api.Http.GeoIpOptions>(config.GetSection(Bytelog.Api.Http.GeoIpOptions.Section));
+builder.Services.AddSingleton<Bytelog.Api.Http.GeoIp>();
+builder.Services.AddSingleton<Bytelog.Api.Mail.Mailer>();
+builder.Services.AddSingleton<Bytelog.Api.Mail.EmailVerification>();
 builder.Services.Configure<Bytelog.Api.Admin.VisitOptions>(config.GetSection(Bytelog.Api.Admin.VisitOptions.Section));
 builder.Services.Configure<Bytelog.Api.Admin.StatsOptions>(config.GetSection(Bytelog.Api.Admin.StatsOptions.Section));
 builder.Services.AddSingleton<Bytelog.Api.Admin.VisitHasher>();
 builder.Services.AddHostedService<Bytelog.Api.Admin.VisitRetentionService>();
 builder.Services.AddSingleton<EntryService>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.TranslationQueue>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.TranslationRepository>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.LlmSettingsStore>();
+builder.Services.AddSingleton<Bytelog.Api.Translation.ClaudeTranslator>();
+builder.Services.AddHostedService<Bytelog.Api.Translation.TranslationWorker>();
 builder.Services.AddSingleton<FileStorage>();
 
 builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
@@ -100,10 +110,14 @@ builder.Services.AddRateLimiter(o =>
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromHours(1) }));
     o.AddPolicy("visits", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("mail", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("guest", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("search", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy("llm", ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(10) }));
     o.AddPolicy("upload", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ClientAddress.Key(ctx), _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(10) }));
 });
@@ -156,6 +170,8 @@ Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(adminApi);
 Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
 Bytelog.Api.Admin.UserAdminEndpoints.MapUserAdminEndpoints(adminApi);
 Bytelog.Api.Settings.SiteEndpoints.MapSiteEndpoints(app, adminApi);
+Bytelog.Api.Mail.MailEndpoints.MapMailEndpoints(app, adminApi);
+Bytelog.Api.Translation.TranslationEndpoints.MapTranslationEndpoints(app, adminApi);
 Bytelog.Api.Admin.VisitEndpoints.MapVisitEndpoints(app);
 app.MapEntryEndpoints();
 app.MapCategoryEndpoints();

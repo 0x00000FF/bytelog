@@ -1,0 +1,86 @@
+namespace Bytelog.Api.Translation;
+
+/// <summary>
+/// Makes pending translations, one post and one language at a time. Rows wait while translation is
+/// switched off or has no key; saving the LLM settings wakes the worker again. A rate-limited call
+/// leaves its row pending and the post is tried again after a growing pause.
+/// </summary>
+public sealed class TranslationWorker(
+    TranslationQueue queue, TranslationRepository repo, LlmSettingsStore settings, ClaudeTranslator translator,
+    TimeProvider clock, ILogger<TranslationWorker> log) : BackgroundService
+{
+    private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(15);
+    private TimeSpan _backoff = MinBackoff;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            foreach (var id in await repo.PendingEntryIdsAsync()) queue.Enqueue(id);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log.LogWarning(e, "Could not load pending translations");
+        }
+
+        await foreach (var entryId in queue.Reader.ReadAllAsync(stoppingToken))
+        {
+            try
+            {
+                await ProcessAsync(entryId, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception e)
+            {
+                log.LogError(e, "Translating entry {EntryId} failed", entryId);
+            }
+        }
+    }
+
+    private async Task ProcessAsync(long entryId, CancellationToken ct)
+    {
+        var s = await settings.GetAsync();
+        if (!s.Configured) return;   // stays pending until translation is switched on
+        var key = settings.OpenKey(s)!;
+
+        foreach (var lang in await repo.PendingLangsAsync(entryId))
+        {
+            var source = await repo.GetSourceAsync(entryId);
+            if (source is null) return;   // deleted: its rows went with it
+            if (!source.Translatable || source.Lang is null)
+            {
+                await repo.FailAllPendingAsync(entryId, source.Translatable ? "translate.lang_required" : "translate.protected");
+                return;
+            }
+            if (source.Lang == lang) continue;
+
+            var outcome = await translator.TranslateAsync(key, s.Model, source.Lang, lang, source.Title, source.Body, ct);
+            if (outcome.RetryLater)
+            {
+                var wait = _backoff;
+                _backoff = TimeSpan.FromTicks(Math.Min(_backoff.Ticks * 2, MaxBackoff.Ticks));
+                log.LogInformation("Translation rate limited; trying entry {EntryId} again in {Wait}", entryId, wait);
+                _ = RequeueLaterAsync(entryId, wait, ct);
+                return;
+            }
+            _backoff = MinBackoff;
+            var stored = await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, s.Model, outcome);
+            log.LogInformation("Translation of entry {EntryId} into {Lang}: {Result}", entryId, lang,
+                !stored ? "superseded" : outcome.Ok ? "done" : outcome.Error);
+        }
+    }
+
+    private async Task RequeueLaterAsync(long entryId, TimeSpan wait, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(wait, clock, ct);
+            queue.Enqueue(entryId);
+        }
+        catch (OperationCanceledException) { }
+    }
+}

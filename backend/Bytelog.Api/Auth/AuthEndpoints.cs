@@ -18,13 +18,17 @@ public sealed class AuthOptions
     public bool AllowRegistration { get; set; } = true;
 }
 
-public sealed record Credentials(string? Username, string? Password);
+/// <param name="Client">Browser fingerprint signals, recorded with the sign-in.</param>
+public sealed record Credentials(string? Username, string? Password, string? Email = null, System.Text.Json.JsonElement? Client = null);
 /// <param name="Name">Display name, or the username.</param>
-public sealed record MeDto(string Username, bool IsAdmin, string? Name = null, string? AvatarUrl = null);
+/// <param name="MustVerifyEmail">The site requires a confirmed email address to post or comment, and this account has none yet.</param>
+public sealed record MeDto(string Username, bool IsAdmin, string? Name = null, string? AvatarUrl = null, bool MustVerifyEmail = false);
 public sealed record AuthStateDto(bool SetupRequired, bool RegistrationOpen, MeDto? User);
 /// <summary>The password was right; the second step (<c>POST /api/auth/login/2fa</c>) is next.</summary>
-public sealed record TwoFactorRequiredDto(bool TwoFactorRequired = true);
-public sealed record TwoFactorCodeInput(string? Code);
+/// <param name="Passkey">The account has passkeys, so the second step may use one instead of a code.</param>
+public sealed record TwoFactorRequiredDto(bool Passkey, bool TwoFactorRequired = true);
+public sealed record PasskeySignInInput(string? FlowId, Fido2NetLib.AuthenticatorAssertionRawResponse? Credential, System.Text.Json.JsonElement? Client = null);
+public sealed record TwoFactorCodeInput(string? Code, System.Text.Json.JsonElement? Client = null);
 
 public static partial class AuthEndpoints
 {
@@ -39,18 +43,23 @@ public static partial class AuthEndpoints
         g.MapPost("/register", Register).RequireRateLimiting("register");
         g.MapPost("/login", Login);
         g.MapPost("/login/2fa", LoginSecondStep);
+        g.MapPost("/passkey/options", async (HttpContext ctx, PasskeyService passkeys) => TypedResults.Ok(await passkeys.BeginSignInAsync(ctx, null)));
+        g.MapPost("/passkey", PasskeySignIn);
+        g.MapPost("/login/2fa/passkey/options", SecondStepPasskeyOptions);
+        g.MapPost("/login/2fa/passkey", SecondStepPasskey);
         g.MapPost("/logout", (Delegate)Logout);
     }
 
     private static async Task<Ok<AuthStateDto>> State(
-        ClaimsPrincipal principal, UserRepository users, Users.ProfileRepository profiles, Settings.SiteSettingsService settings)
+        ClaimsPrincipal principal, UserRepository users, Users.ProfileRepository profiles, Settings.SiteSettingsService settings,
+        Mail.EmailVerification verification)
     {
         var any = await users.AnyAsync();
         var me = ToMe(principal);
         if (me is not null && principal.Id() is { } id && await profiles.GetAsync(id) is { } p)
         {
             var author = Entries.AuthorDto.Of(p.Username, p.DisplayName, p.AvatarFileId, p.Kind, p.Provider, p.ExternalAvatarUrl);
-            me = me with { Name = author.Name, AvatarUrl = author.AvatarUrl };
+            me = me with { Name = author.Name, AvatarUrl = author.AvatarUrl, MustVerifyEmail = !await verification.MayWriteAsync(id, me.IsAdmin) };
         }
         return TypedResults.Ok(new AuthStateDto(!any, !any || (await settings.GetSiteAsync()).AllowRegistration, me));
     }
@@ -58,8 +67,11 @@ public static partial class AuthEndpoints
     private static Ok<MeDto> Me(ClaimsPrincipal principal) => TypedResults.Ok(ToMe(principal)!);
 
     private static async Task<Results<Ok<MeDto>, ValidationProblem, ProblemHttpResult>> Register(
-        Credentials body, HttpContext ctx, UserRepository users, IPasswordHasher hasher, Settings.SiteSettingsService settings)
+        Credentials body, HttpContext ctx, UserRepository users, IPasswordHasher hasher, Settings.SiteSettingsService settings,
+        Mail.EmailVerification verification)
     {
+        var site = await settings.GetSiteAsync();
+        var email = string.IsNullOrWhiteSpace(body.Email) ? null : body.Email.Trim();
         var username = body.Username?.Trim() ?? "";
         var password = body.Password ?? "";
         var errors = new Dictionary<string, string[]>();
@@ -67,9 +79,13 @@ public static partial class AuthEndpoints
             errors["username"] = ["auth.username_format|3|32"];
         if (password.Length is < MinPasswordLength or > MaxPasswordLength)
             errors["password"] = [$"auth.password_length|{MinPasswordLength}|{MaxPasswordLength}"];
+        if (email is null ? site.RequireEmailVerification && await users.AnyAsync() : !Mail.EmailVerification.IsValidAddress(email))
+            errors["email"] = [email is null ? "email.required" : "email.invalid"];
+        else if (email is not null && await verification.IsTakenAsync(email))
+            errors["email"] = ["email.taken"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
-        var result = await users.CreateAsync(username, hasher.Hash(password), (await settings.GetSiteAsync()).AllowRegistration);
+        var result = await users.CreateAsync(username, hasher.Hash(password), site.AllowRegistration);
         switch (result.Status)
         {
             case CreateUserStatus.RegistrationClosed:
@@ -79,12 +95,15 @@ public static partial class AuthEndpoints
         }
 
         await SignInAsync(ctx, result.User!);
-        return TypedResults.Ok(new MeDto(result.User!.Username, result.User.IsAdmin));
+        // The account exists either way; a mail that can't go out now can be resent from the account page.
+        if (email is not null) await verification.RequestAsync(ctx, result.User!.Id, email);
+        return TypedResults.Ok(new MeDto(result.User!.Username, result.User.IsAdmin,
+            MustVerifyEmail: !await verification.MayWriteAsync(result.User.Id, result.User.IsAdmin)));
     }
 
     private static async Task<Results<Ok<MeDto>, Ok<TwoFactorRequiredDto>, ProblemHttpResult>> Login(
         Credentials body, HttpContext ctx, UserRepository users, IPasswordHasher hasher, LoginThrottle throttle,
-        LoginEvents events, TwoFactorTickets tickets, ILoggerFactory loggers)
+        LoginEvents events, TwoFactorTickets tickets, PasskeyService passkeys, ILoggerFactory loggers)
     {
         var log = loggers.CreateLogger("Bytelog.Auth");
         var client = ClientAddress.Key(ctx);
@@ -125,7 +144,7 @@ public static partial class AuthEndpoints
         var meta = RequestMeta.From(ctx);
         if (verdict == PasswordVerification.Failed)
         {
-            await events.AddAsync(user?.Id, username, "password", user is null ? "unknown_user" : "wrong_password", meta);
+            await events.AddAsync(user?.Id, username, "password", user is null ? "unknown_user" : "wrong_password", meta, body.Client);
             var nowBlocked = await throttle.FailAsync(client, attempt);
             log.LogWarning("Failed login for {Username} from {Client} (attempt {Attempt}{Blocked})",
                 username, client, attempt.Attempt, nowBlocked ? ", now blocked" : "");
@@ -138,17 +157,17 @@ public static partial class AuthEndpoints
 
         if (user!.Suspended)
         {
-            await events.AddAsync(user.Id, user.Username, "password", "suspended", meta);
+            await events.AddAsync(user.Id, user.Username, "password", "suspended", meta, body.Client);
             return TypedResults.Problem("auth.suspended", statusCode: StatusCodes.Status403Forbidden);
         }
         if (user.TwoFactor)
         {
             tickets.Issue(ctx, user.Id);
-            return TypedResults.Ok(new TwoFactorRequiredDto());
+            return TypedResults.Ok(new TwoFactorRequiredDto(await passkeys.CountAsync(user.Id) > 0));
         }
 
-        await SignInAsync(ctx, user);
-        await events.AddAsync(user.Id, user.Username, "password", "success", meta);
+        var sid = await SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "password", "success", meta, body.Client, sid);
         return TypedResults.Ok(new MeDto(user.Username, user.IsAdmin));
     }
 
@@ -190,7 +209,7 @@ public static partial class AuthEndpoints
         }
         if (!await twoFactor.CheckAsync(user.Id, body.Code ?? ""))
         {
-            await events.AddAsync(user.Id, user.Username, "2fa", "two_factor_failed", meta);
+            await events.AddAsync(user.Id, user.Username, "2fa", "two_factor_failed", meta, body.Client);
             await throttle.FailAsync(client, byClient);
             await throttle.FailAsync(account, byAccount);
             return TypedResults.Problem("auth.2fa_invalid", statusCode: StatusCodes.Status401Unauthorized);
@@ -200,12 +219,84 @@ public static partial class AuthEndpoints
         tickets.Clear(ctx);
         if (user.Suspended)
         {
-            await events.AddAsync(user.Id, user.Username, "2fa", "suspended", meta);
+            await events.AddAsync(user.Id, user.Username, "2fa", "suspended", meta, body.Client);
             return TypedResults.Problem("auth.suspended", statusCode: StatusCodes.Status403Forbidden);
         }
 
-        await SignInAsync(ctx, user);
-        await events.AddAsync(user.Id, user.Username, "2fa", "success", meta);
+        var sid = await SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "2fa", "success", meta, body.Client, sid);
+        return TypedResults.Ok(new MeDto(user.Username, user.IsAdmin));
+    }
+
+    /// <summary>Sign-in with a passkey alone (user verification required): no password, no second step.</summary>
+    private static async Task<IResult> PasskeySignIn(
+        PasskeySignInInput body, HttpContext ctx, UserRepository users, PasskeyService passkeys, LoginThrottle throttle,
+        LoginEvents events, ILoggerFactory loggers)
+    {
+        var client = ClientAddress.Key(ctx);
+        LoginAttempt attempt;
+        try { attempt = await throttle.BeginAsync(client); }
+        catch (RedisException ex)
+        {
+            loggers.CreateLogger("Bytelog.Auth").LogError(ex, "Login throttle unavailable");
+            return TypedResults.Problem("auth.unavailable", statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        if (attempt.Blocked) return TooManyAttempts(ctx, attempt.RetryAfter);
+
+        var userId = body.FlowId is null || body.Credential is null ? null : await passkeys.FinishSignInAsync(ctx, body.FlowId, body.Credential, null);
+        var user = userId is { } id ? await users.FindByIdAsync(id) : null;
+        if (user is null)
+        {
+            await throttle.FailAsync(client, attempt);
+            return TypedResults.Problem("passkey.failed", statusCode: StatusCodes.Status401Unauthorized);
+        }
+        await throttle.SucceedAsync(client);
+        var meta = RequestMeta.From(ctx);
+        if (user.Suspended)
+        {
+            await events.AddAsync(user.Id, user.Username, "passkey", "suspended", meta, body.Client);
+            return TypedResults.Problem("auth.suspended", statusCode: StatusCodes.Status403Forbidden);
+        }
+        var sid = await SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "passkey", "success", meta, body.Client, sid);
+        return TypedResults.Ok(new MeDto(user.Username, user.IsAdmin));
+    }
+
+    private static async Task<IResult> SecondStepPasskeyOptions(HttpContext ctx, TwoFactorTickets tickets, PasskeyService passkeys)
+    {
+        if (tickets.Read(ctx) is not { } userId) return TypedResults.Problem("auth.2fa_expired", statusCode: StatusCodes.Status401Unauthorized);
+        var challenge = await passkeys.BeginSignInAsync(ctx, userId);
+        return challenge is null ? TypedResults.Problem("passkey.none", statusCode: StatusCodes.Status409Conflict) : TypedResults.Ok(challenge);
+    }
+
+    /// <summary>The second step answered with one of the user's passkeys instead of a code.</summary>
+    private static async Task<IResult> SecondStepPasskey(
+        PasskeySignInInput body, HttpContext ctx, UserRepository users, PasskeyService passkeys, TwoFactorTickets tickets,
+        LoginThrottle throttle, LoginEvents events)
+    {
+        if (tickets.Read(ctx) is not { } userId) return TypedResults.Problem("auth.2fa_expired", statusCode: StatusCodes.Status401Unauthorized);
+        var account = $"2fa:{userId}";
+        var attempt = await throttle.BeginAsync(account);
+        if (attempt.Blocked) return TooManyAttempts(ctx, attempt.RetryAfter);
+        var user = await users.FindByIdAsync(userId);
+        var meta = RequestMeta.From(ctx);
+        var ok = user is not null && body.FlowId is not null && body.Credential is not null
+                 && await passkeys.FinishSignInAsync(ctx, body.FlowId, body.Credential, userId) == userId;
+        if (!ok)
+        {
+            await events.AddAsync(userId, user?.Username, "passkey", "two_factor_failed", meta, body.Client);
+            await throttle.FailAsync(account, attempt);
+            return TypedResults.Problem("passkey.failed", statusCode: StatusCodes.Status401Unauthorized);
+        }
+        await throttle.SucceedAsync(account);
+        tickets.Clear(ctx);
+        if (user!.Suspended)
+        {
+            await events.AddAsync(user.Id, user.Username, "passkey", "suspended", meta, body.Client);
+            return TypedResults.Problem("auth.suspended", statusCode: StatusCodes.Status403Forbidden);
+        }
+        var sid = await SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "passkey", "success", meta, body.Client, sid);
         return TypedResults.Ok(new MeDto(user.Username, user.IsAdmin));
     }
 
@@ -228,13 +319,14 @@ public static partial class AuthEndpoints
     }
 
     /// <summary>Starts a server-side session and writes the auth cookie that points at it.</summary>
-    internal static async Task SignInAsync(HttpContext ctx, UserRow user)
+    internal static async Task<Guid> SignInAsync(HttpContext ctx, UserRow user)
     {
         var sessions = ctx.RequestServices.GetRequiredService<SessionStore>();
         var sid = await sessions.CreateAsync(user.Id, RequestMeta.From(ctx));
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
             SessionStore.Principal(user.Id, user.Username, user.Kind, user.Provider, user.IsAdmin, sid),
             new AuthenticationProperties { IsPersistent = true });
+        return sid;
     }
 
     private static MeDto? ToMe(ClaimsPrincipal p) =>

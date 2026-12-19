@@ -96,8 +96,11 @@ public static class RevisionEndpoints
         var refs = c.References.Select(x => new EntryReferenceInput(x.Kind, x.EntryId, x.Label, x.Authors, x.Title, x.Date,
             x.Publisher, x.Volume, x.Issue, x.PageStart, x.PageEnd, x.Doi, x.Url)).ToArray();
         var protection = c.Protection is { } p ? new ProtectionInput(p.Iterations, p.Salt, p.Iv, p.Ciphertext) : null;
+        // The post keeps its language settings; translations follow the restored text. An old
+        // version that was protected cannot be translated, so then it asks for none.
+        var translateTo = c.Protection is null ? e.TranslateTo : [];
         if (!EntryRules.TryValidate(e.ParentId is null, c.Visibility, c.Category, c.Title, c.Body, c.Tags.ToArray(),
-                c.FileIds.ToArray(), refs, protection, out var draft, out var errors))
+                c.FileIds.ToArray(), refs, protection, out var draft, out var errors, e.Lang, translateTo))
             return TypedResults.ValidationProblem(errors);
 
         return await entries.UpdateAsync(e.Id, e.AuthorId, draft, Http.RequestMeta.From(ctx)) switch

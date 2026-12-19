@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Bytelog.Api.Settings;
 
-public sealed record PublicSiteDto(string Name, string Description, string? SiteUrl, bool RegistrationOpen, string PostPolicy);
+public sealed record PublicSiteDto(
+    string Name, string Description, string? SiteUrl, bool RegistrationOpen, string PostPolicy, bool RequireEmailVerification);
 public sealed record SiteInput(
-    string? Name, string? Description, string? SiteUrl, bool AllowRegistration, string? PostPolicy, int? VisitRetentionDays);
+    string? Name, string? Description, string? SiteUrl, bool AllowRegistration, string? PostPolicy, int? VisitRetentionDays,
+    bool RequireEmailVerification = false);
 
 /// <summary>The site's name, description, address and policies.</summary>
 public static class SiteEndpoints
@@ -22,7 +24,7 @@ public static class SiteEndpoints
     private static async Task<Ok<PublicSiteDto>> Public(SiteSettingsService settings)
     {
         var s = await settings.GetSiteAsync();
-        return TypedResults.Ok(new PublicSiteDto(s.Name, s.Description, s.SiteUrl, s.AllowRegistration, s.PostPolicy));
+        return TypedResults.Ok(new PublicSiteDto(s.Name, s.Description, s.SiteUrl, s.AllowRegistration, s.PostPolicy, s.RequireEmailVerification));
     }
 
     private static async Task<Results<Ok<SiteConfig>, ValidationProblem>> Put(SiteInput input, SiteSettingsService settings)
@@ -45,7 +47,8 @@ public static class SiteEndpoints
         if (input.VisitRetentionDays is not (>= 1 and <= 3650)) errors["visitRetentionDays"] = ["site.retention|1|3650"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
-        var value = new SiteConfig(name, description, url, input.AllowRegistration, input.PostPolicy!, input.VisitRetentionDays!.Value);
+        var value = new SiteConfig(name, description, url, input.AllowRegistration, input.PostPolicy!, input.VisitRetentionDays!.Value,
+            input.RequireEmailVerification);
         await settings.SetSiteAsync(value);
         return TypedResults.Ok(value);
     }

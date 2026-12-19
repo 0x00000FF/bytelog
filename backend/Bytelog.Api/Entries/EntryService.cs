@@ -18,21 +18,21 @@ public sealed record Viewer(long? UserId, bool IsAdmin)
 /// An entry is judged together with its ancestors: a reply inside a private entry the viewer cannot
 /// see is invisible, and one inside an unlisted entry is not listed.
 /// </summary>
-public sealed class EntryService(EntryRepository entries)
+public sealed class EntryService(EntryRepository entries, Translation.TranslationRepository translations)
 {
     public const int ExcerptLength = 300;
     public const string Kdf = "PBKDF2-SHA256";
     public const string Cipher = "AES-256-GCM";
 
     public async Task<PageDto<EntrySummaryDto>> ListAsync(
-        int page, int pageSize, string? tag, string? category, long? onlyAuthorId, string? authorName = null)
+        int page, int pageSize, string? tag, string? category, long? onlyAuthorId, string? authorName = null, string? lang = null)
     {
         var (rows, total) = await entries.ListRootsAsync(
-            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName);
+            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName, lang);
         var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
         var items = rows.Select(r => new EntrySummaryDto(
             r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "", r.Body, AuthorDto.Of(r),
-            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.ReplyCount, r.CreatedAt, r.UpdatedAt)).ToList();
+            parts.Tags[r.Id].Select(t => t.Name).ToList(), r.ReplyCount, r.CreatedAt, r.UpdatedAt, r.Lang, r.Translated)).ToList();
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
     }
 
@@ -97,6 +97,9 @@ public sealed class EntryService(EntryRepository entries)
         var targetIds = parts.References.SelectMany(g => g).Where(r => r.TargetId is not null).Select(r => r.TargetId!.Value).ToList();
         var targetAccess = await entries.GetChainAccessAsync(targetIds, viewer.UserId);
 
+        var posts = all.Where(e => e.ParentId is null && !e.IsDeleted && e.Ciphertext is null).Select(e => e.Id).ToList();
+        var translated = await translations.ForEntriesAsync(posts);
+
         var backlinkRows = await entries.GetBacklinksAsync(entry.Id);
         var backlinkAccess = await entries.GetChainAccessAsync(backlinkRows.Select(b => b.Id).ToList(), viewer.UserId);
         var backlinks = backlinkRows
@@ -104,7 +107,7 @@ public sealed class EntryService(EntryRepository entries)
             .Select(b => new BacklinkDto(b.PublicId, b.RootPublicId, b.Title ?? b.RootTitle))
             .ToList();
 
-        EntryDto Map(EntryRow e) => ToDto(e, parts, targetAccess, viewer);
+        EntryDto Map(EntryRow e) => ToDto(e, parts, targetAccess, viewer, translated);
         return new ThreadDto(
             Map(entry), ancestors.Select(Map).ToList(), replies.Select(Map).ToList(), backlinks, access.InProtectedThread);
     }
@@ -138,7 +141,8 @@ public sealed class EntryService(EntryRepository entries)
     }
 
     private static EntryDto ToDto(
-        EntryRow e, EntryParts parts, IReadOnlyDictionary<long, ChainAccess> targetAccess, Viewer viewer)
+        EntryRow e, EntryParts parts, IReadOnlyDictionary<long, ChainAccess> targetAccess, Viewer viewer,
+        ILookup<long, Translation.TranslationRow> translated)
     {
         var mine = viewer.UserId == e.AuthorId;
         if (e.IsDeleted)
@@ -174,7 +178,22 @@ public sealed class EntryService(EntryRepository entries)
             e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, CategoryOf(e),
             e.Title, e.Body, AuthorDto.Of(e),
             parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
-            Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision);
+            Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision,
+            e.ParentId is null ? e.Lang : null, e.ParentId is null ? e.TranslateTo : null,
+            e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null);
+    }
+
+    /// <summary>Finished translations for everyone; the post's author and admins also see the rest. None for protected posts.</summary>
+    internal static IReadOnlyList<TranslationDto> TranslationsFor(EntryRow post, IEnumerable<Translation.TranslationRow> rows, Viewer viewer)
+    {
+        if (post.Ciphertext is not null) return [];
+        var all = viewer.IsAdmin || viewer.UserId == post.AuthorId;
+        return rows
+            .Where(t => all || t.Status == Translation.TranslationStatus.Done)
+            .Select(t => t.Status == Translation.TranslationStatus.Done
+                ? new TranslationDto(t.Lang, t.Title, t.Body, t.Status)
+                : new TranslationDto(t.Lang, null, "", t.Status, t.Status == Translation.TranslationStatus.Failed ? t.Error : null))
+            .ToList();
     }
 
     public static string FileUrl(Guid id) => $"/api/files/{id}";

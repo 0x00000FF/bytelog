@@ -1,4 +1,4 @@
-import base64, hashlib, hmac, os, struct, sys, time, requests
+import base64, hashlib, hmac, os, re, struct, sys, time, requests
 
 API = os.environ.get("BYTELOG_API", "http://localhost:5080")
 H = {"X-Bytelog-Request": "1"}
@@ -544,7 +544,7 @@ check("2FA on with ten recovery codes", r.status_code == 200 and len(codes) == 1
 check("security shows it", carol.get(f"{API}/api/me/security").json()["twoFactor"] == {"enabled": True, "recoveryCodesLeft": 10})
 
 dev, r = login("carol", "carol-password-2", "198.51.100.34")
-check("password alone is not enough", r.status_code == 200 and r.json() == {"twoFactorRequired": True}
+check("password alone is not enough", r.status_code == 200 and r.json().get("twoFactorRequired") is True and r.json().get("passkey") is False
       and dev.get(f"{API}/api/me/profile").status_code == 401, r.text)
 r = dev.post(f"{API}/api/auth/login/2fa", json={"code": totp(setup["secret"], step_offset=-1)})
 check("a code already used to enable cannot sign in again", r.status_code == 401 and r.json()["detail"] == "auth.2fa_invalid", r.text)
@@ -606,6 +606,135 @@ check("admin turns a user's 2FA off", admin.delete(f"{API}/api/admin/users/carol
 check("admin signs all of a user's sessions out", admin.post(f"{API}/api/admin/users/carol/sessions/revoke").status_code == 204
       and carol.get(f"{API}/api/me/profile").status_code == 401)
 check("unknown user -> 404", admin.get(f"{API}/api/admin/users/nobody_here").status_code == 404)
+
+# mail: SMTP settings and email verification (Mailpit catches the mail) -------------------------
+MAILPIT = os.environ.get("BYTELOG_MAILPIT", "http://localhost:8025")
+def inbox(to, since):
+    for _ in range(30):
+        msgs = requests.get(f"{MAILPIT}/api/v1/search", params={"query": f"to:{to}"}).json().get("messages", [])
+        msgs = [m for m in msgs if m["Created"] >= since]
+        if msgs: return requests.get(f"{MAILPIT}/api/v1/message/{msgs[0]['ID']}").json()
+        time.sleep(0.3)
+    return None
+def token_of(msg): return re.search(r"verify-email\?token=([A-Za-z0-9_-]+)", msg["Text"]).group(1)
+stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 2))
+tag = os.urandom(3).hex()
+
+check("mail settings start empty", admin.get(f"{API}/api/admin/settings/mail").json()["configured"] is False)
+check("test mail needs settings", admin.post(f"{API}/api/admin/settings/mail/test", json={"to": "a@example.com"}).json().get("detail") == "mail.not_configured")
+r = admin.put(f"{API}/api/admin/settings/mail", json={"host": "bad host", "port": 0, "security": "x", "fromAddress": "nope"})
+check("mail settings are validated", r.status_code == 400 and {"host", "port", "security", "fromAddress"} <= set(r.json()["errors"]), r.text)
+r = admin.put(f"{API}/api/admin/settings/mail", json={"host": "localhost", "port": 1025, "security": "none", "username": "smtp-user",
+                                                      "password": "smtp-secret", "fromAddress": "blog@example.com", "fromName": "스모크 블로그"})
+check("admin saves SMTP settings; the password is never echoed", r.status_code == 200 and r.json()["passwordSet"] and "smtp-secret" not in r.text, r.text)
+admin.put(f"{API}/api/admin/settings/mail", json={"host": "localhost", "port": 1025, "security": "none", "fromAddress": "blog@example.com", "fromName": "스모크 블로그"})
+r = admin.post(f"{API}/api/admin/settings/mail/test", json={"to": f"test-{tag}@example.com"}, headers={"Accept-Language": "en"})
+msg = inbox(f"test-{tag}@example.com", stamp)
+check("test mail arrives, in the admin's language", r.status_code == 204 and msg is not None and msg["Subject"].endswith("Test mail"), r.text)
+
+cfg = admin.get(f"{API}/api/admin/settings/site").json()
+admin.put(f"{API}/api/admin/settings/site", json={**cfg, "requireEmailVerification": True})
+r = requests.post(f"{API}/api/auth/register", json={"username": f"dave{tag}", "password": "dave-password-1"}, headers={**H, "X-Forwarded-For": "198.51.100.60"})
+check("with verification required, sign-up needs an email", r.status_code == 400 and r.json()["errors"]["email"] == ["email.required"], r.text)
+dave = requests.Session(); dave.headers.update({**H, "X-Forwarded-For": "198.51.100.61", "Accept-Language": "ja"})
+r = dave.post(f"{API}/api/auth/register", json={"username": f"dave{tag}", "password": "dave-password-1", "email": f"dave-{tag}@example.com"})
+check("sign-up with an email; must confirm before writing", r.status_code == 200 and r.json()["mustVerifyEmail"] is True, r.text)
+check("unconfirmed member cannot comment", create(dave, parentId=pub, body="x").json().get("detail") == "email.unverified")
+msg = inbox(f"dave-{tag}@example.com", stamp)
+check("verification mail arrives in the reader's language", msg is not None and "メールアドレスの確認" in msg["Subject"], msg and msg["Subject"])
+tok = token_of(msg)
+check("a bad link fails", anon.post(f"{API}/api/auth/verify-email", json={"token": "x" * 43}, headers=H).json().get("detail") == "email.token_invalid")
+r = anon.post(f"{API}/api/auth/verify-email", json={"token": tok}, headers=H)
+check("the link confirms the address", r.status_code == 200 and r.json()["email"] == f"dave-{tag}@example.com", r.text)
+check("a link works once", anon.post(f"{API}/api/auth/verify-email", json={"token": tok}, headers=H).status_code == 400)
+check("confirmed member can comment", create(dave, parentId=pub, body="인증 후 댓글").status_code == 201
+      and dave.get(f"{API}/api/auth/state").json()["user"]["mustVerifyEmail"] is False)
+r = dave.put(f"{API}/api/me/email", json={"email": f"dave2-{tag}@example.com", "password": "wrong"})
+check("changing the email needs the password", r.status_code == 400 and r.json()["errors"]["password"] == ["auth.wrong_password"])
+r = dave.put(f"{API}/api/me/email", json={"email": f"dave2-{tag}@example.com", "password": "dave-password-1"})
+st = dave.get(f"{API}/api/me/email").json()
+check("a new address waits; the confirmed one stays", r.status_code == 200 and st == {"email": f"dave-{tag}@example.com", "verified": True, "pending": f"dave2-{tag}@example.com"}, st)
+check("resending right away is refused", dave.post(f"{API}/api/me/email/resend").json().get("detail", "").startswith("email.too_soon"))
+msg2 = inbox(f"dave2-{tag}@example.com", stamp)
+check("the new address gets its own link and switches when confirmed",
+      msg2 is not None and anon.post(f"{API}/api/auth/verify-email", json={"token": token_of(msg2)}, headers=H).status_code == 200
+      and dave.get(f"{API}/api/me/email").json()["email"] == f"dave2-{tag}@example.com")
+erin = requests.Session(); erin.headers.update({**H, "X-Forwarded-For": "198.51.100.62"})
+r = erin.post(f"{API}/api/auth/register", json={"username": f"erin{tag}", "password": "erin-password-1", "email": f"dave2-{tag}@example.com"})
+check("signing up with an address someone else confirmed is refused", r.status_code == 400 and r.json()["errors"]["email"] == ["email.taken"], r.text)
+r = admin.get(f"{API}/api/admin/users", params={"q": f"dave{tag}"}).json()["items"][0]
+check("admin sees the confirmation state", r["emailVerified"] is True and r["pendingEmail"] is None, r)
+admin.put(f"{API}/api/admin/settings/site", json=cfg)
+
+# automatic translation: LLM settings, posts' languages, translation rows ----------------------
+# The LLM stays switched off here: no real API call is made, so translations wait as "pending".
+LLM = f"{API}/api/admin/settings/llm"
+r = admin.get(LLM).json()
+check("LLM settings start off, with the default model",
+      r == {"enabled": False, "provider": "anthropic", "model": "claude-opus-5-5", "apiKeySet": False, "configured": False}, r)
+check("LLM settings are for admins", alice.get(LLM).status_code == 403 and anon.get(LLM).status_code == 401)
+r = admin.put(LLM, json={"enabled": True, "model": "gpt-4o"})
+check("an unknown model is refused", r.status_code == 400 and r.json()["errors"]["model"] == ["llm.model"], r.text)
+check("the test call needs a key", admin.post(f"{LLM}/test").json().get("detail") == "llm.not_configured")
+r = admin.put(LLM, json={"enabled": False, "model": "claude-sonnet-5-5", "apiKey": "sk-ant-smoke-secret"})
+check("admin saves the key; it is never echoed", r.status_code == 200 and r.json()["apiKeySet"] is True
+      and r.json()["model"] == "claude-sonnet-5-5" and r.json()["configured"] is False and "sk-ant-smoke-secret" not in r.text, r.text)
+r = admin.put(LLM, json={"enabled": False, "model": "claude-opus-5-5"})
+check("leaving the key out keeps it", r.json()["apiKeySet"] is True and "sk-ant-smoke-secret" not in admin.get(LLM).text, r.text)
+
+r = create(admin, title="번역할 글", body="첫 문단\n\n둘째 문단", lang="ko", translateTo=["en", "ja", "ko", "en"])
+check("create a post with its language and translation targets", r.status_code == 201, r.text)
+tr_post = r.json()["id"]
+time.sleep(1)
+e = admin.get(f"{API}/api/entries/{tr_post}").json()["entry"]
+check("the post keeps its language; targets are the other languages", e["lang"] == "ko" and e["translateTo"] == ["en", "ja"], e)
+check("translations wait while the LLM is off", [(t["lang"], t["status"]) for t in e["translations"]] == [("en", "pending"), ("ja", "pending")],
+      e["translations"])
+check("readers see only finished translations", anon.get(f"{API}/api/entries/{tr_post}").json()["entry"]["translations"] == [])
+
+r = create(admin, title="보호된 번역", visibility="protected", protection=prot_payload, lang="ko", translateTo=["en"])
+check("protected posts cannot be translated", r.status_code == 400 and r.json()["errors"]["translateTo"] == ["translate.protected"], r.text)
+r = create(admin, title="언어", body="x", lang="zh")
+check("an unknown language is refused", r.status_code == 400 and r.json()["errors"]["lang"] == ["translate.lang"], r.text)
+r = create(admin, title="언어", body="x", translateTo=["en"])
+check("targets need the post's language", r.status_code == 400 and r.json()["errors"]["lang"] == ["translate.lang_required"], r.text)
+r = create(admin, parentId=tr_post, body="댓글", translateTo=["en"])
+check("replies cannot ask for translation", r.status_code == 400 and r.json()["errors"]["translateTo"] == ["translate.reply"], r.text)
+r = create(admin, parentId=tr_post, body="댓글", lang="ko")
+check("replies have no language", r.status_code == 400 and r.json()["errors"]["translateTo"] == ["translate.reply"], r.text)
+reply = create(admin, parentId=tr_post, body="그냥 댓글").json()["id"]
+check("a reply's entry has no translation fields", admin.get(f"{API}/api/entries/{reply}").json()["entry"]["translations"] is None)
+
+upd = {"visibility": "public", "title": "번역할 글", "body": "첫 문단\n\n둘째 문단", "lang": "ko", "translateTo": ["en"]}
+check("editing the targets", admin.put(f"{API}/api/entries/{tr_post}", json=upd).status_code == 204)
+e = admin.get(f"{API}/api/entries/{tr_post}").json()["entry"]
+check("a dropped target's translation goes; settings alone make no revision",
+      [t["lang"] for t in e["translations"]] == ["en"] and e["translateTo"] == ["en"] and e["revision"] == 1, e)
+r = admin.put(f"{API}/api/entries/{tr_post}", json={**upd, "visibility": "protected", "body": "", "protection": prot_payload})
+check("a post cannot become protected while asking for translation",
+      r.status_code == 400 and r.json()["errors"]["translateTo"] == ["translate.protected"], r.text)
+
+lst = anon.get(f"{API}/api/entries", params={"lang": "en"}).json()
+row = next(x for x in lst["items"] if x["id"] == tr_post)
+check("list in a language without a finished translation shows the original",
+      row["title"] == "번역할 글" and row["lang"] == "ko" and row["translated"] is False, row)
+check("list rejects an unknown language", anon.get(f"{API}/api/entries", params={"lang": "xx"}).status_code == 400)
+old = next(x for x in anon.get(f"{API}/api/entries").json()["items"] if x["id"] == pub)
+check("posts from before languages have none", old["lang"] is None and old["translated"] is False, old)
+
+RETRY = f"{API}/api/entries/{tr_post}/translations/retry"
+check("retry needs sign-in", requests.post(RETRY, headers=H).status_code == 401)
+r = alice.post(RETRY)
+check("only the author or an admin may retry", r.status_code == 403 and r.json().get("detail") == "translate.forbidden", r.text)
+check("the author retries", admin.post(RETRY).status_code == 204)
+check("retry on a reply or unknown post -> 404", admin.post(f"{API}/api/entries/{reply}/translations/retry").status_code == 404
+      and admin.post(f"{API}/api/entries/AAAAAAAAAAAA/translations/retry").status_code == 404)
+check("still pending after a retry while the LLM is off",
+      [t["status"] for t in admin.get(f"{API}/api/entries/{tr_post}").json()["entry"]["translations"]] == ["pending"])
+check("deleting the post drops its translations", admin.delete(f"{API}/api/entries/{tr_post}").status_code == 204
+      and admin.post(RETRY).status_code == 404)
+r = admin.put(LLM, json={"enabled": False, "model": "claude-opus-5-5", "apiKey": ""})
+check("an empty key removes it", r.json()["apiKeySet"] is False, r.text)
 
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}

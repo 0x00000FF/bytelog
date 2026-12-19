@@ -37,7 +37,7 @@ public static class EntryEndpoints
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> List(
-        EntryService svc, int? page, int? pageSize, string? tag, string? category, string? author)
+        EntryService svc, int? page, int? pageSize, string? tag, string? category, string? author, string? lang)
     {
         if (!TryPaging(page, pageSize, out var p, out var s, out var problem)) return problem;
         string? normTag = null, normCategory = null;
@@ -47,7 +47,10 @@ public static class EntryEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["category"] = ["category.invalid"] });
         if (author is { Length: > 32 })
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["author"] = ["author.invalid"] });
-        return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null, authorName: author));
+        if (!string.IsNullOrEmpty(lang) && !Translation.TranslationRules.IsLang(lang))
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["lang"] = ["translate.lang"] });
+        return TypedResults.Ok(await svc.ListAsync(p, s, normTag, normCategory, onlyAuthorId: null, authorName: author,
+            lang: string.IsNullOrEmpty(lang) ? null : lang));
     }
 
     private static async Task<Results<Ok<PageDto<SearchHitDto>>, ValidationProblem>> Search(
@@ -74,9 +77,11 @@ public static class EntryEndpoints
 
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         CreateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, IOptions<BlogOptions> blog, HttpContext ctx,
-        Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials)
+        Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials, Mail.EmailVerification verification)
     {
         var isRoot = string.IsNullOrWhiteSpace(req.ParentId);
+        if (!await verification.MayWriteAsync(user.Id()!.Value, user.IsAdmin()))
+            return TypedResults.Problem("email.unverified", statusCode: StatusCodes.Status403Forbidden);
         if (isRoot && (await settings.GetSiteAsync()).OnlyAdminsCanPost && !user.IsAdmin())
             return TypedResults.Problem("entry.owner_only", statusCode: StatusCodes.Status403Forbidden);
         if (!isRoot && !user.IsAdmin() && !await MayCommentAsync(user, settings, credentials))
@@ -85,7 +90,7 @@ public static class EntryEndpoints
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["parentId"] = ["reply.parent_invalid"] });
 
         if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
-                req.Protection, out var draft, out var errors))
+                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo))
             return TypedResults.ValidationProblem(errors);
 
         var (status, publicId) = await repo.CreateAsync(user.Id()!.Value, isRoot ? null : req.ParentId!.Trim(), draft,
@@ -104,7 +109,7 @@ public static class EntryEndpoints
             return TypedResults.Problem("entry.edit_forbidden", statusCode: StatusCodes.Status403Forbidden);
 
         if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds,
-                req.References, req.Protection, out var draft, out var errors))
+                req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo))
             return TypedResults.ValidationProblem(errors);
 
         var rewrites = new List<ReplyRewrite>();

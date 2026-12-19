@@ -10,7 +10,8 @@ namespace Bytelog.Api.Admin;
 
 public sealed record UserAdminDto(
     string Username, string Name, string? AvatarUrl, string Kind, string? Provider, string? Email, bool IsAdmin,
-    bool Suspended, bool TwoFactor, DateTime CreatedAt, DateTime? LastLoginAt, long Posts, long Comments, bool You);
+    bool Suspended, bool TwoFactor, DateTime CreatedAt, DateTime? LastLoginAt, long Posts, long Comments, bool You, long Passkeys,
+    bool EmailVerified, string? PendingEmail);
 
 public sealed record UserAdminDetailDto(UserAdminDto User, IReadOnlyList<SessionDto> Sessions, IReadOnlyList<LoginEventDto> Logins);
 public sealed record UserPageDto(IReadOnlyList<UserAdminDto> Items, int Page, int PageSize, long Total);
@@ -25,11 +26,14 @@ public static class UserAdminEndpoints
     {
         admin.MapGet("/users", List);
         admin.MapGet("/users/{username}", Detail);
+        admin.MapGet("/users/{username}/logins/{id:long}", LoginDetail);
         admin.MapPut("/users/{username}/role", SetRole);
         admin.MapPut("/users/{username}/suspended", SetSuspended);
         admin.MapPost("/users/{username}/sessions/revoke", RevokeSessions);
         admin.MapPut("/users/{username}/password", SetPassword);
         admin.MapDelete("/users/{username}/2fa", ResetTwoFactor);
+        admin.MapDelete("/users/{username}/passkeys", DeletePasskeys);
+        admin.MapPost("/users/{username}/email/verify", MarkEmailVerified);
     }
 
     private sealed class Row
@@ -49,6 +53,9 @@ public static class UserAdminEndpoints
         public DateTime? LastLoginAt { get; init; }
         public long Posts { get; init; }
         public long Comments { get; init; }
+        public long Passkeys { get; init; }
+        public bool EmailVerified { get; init; }
+        public string? PendingEmail { get; init; }
     }
 
     private const string Select = """
@@ -56,7 +63,9 @@ public static class UserAdminEndpoints
                u.is_admin, u.suspended_at IS NOT NULL AS suspended, u.totp_enabled_at IS NOT NULL AS two_factor, u.created_at,
                (SELECT max(l.at) FROM login_events l WHERE l.user_id = u.id AND l.result = 'success') AS last_login_at,
                (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NULL AND e.deleted_at IS NULL) AS posts,
-               (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NOT NULL AND e.deleted_at IS NULL) AS comments
+               (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NOT NULL AND e.deleted_at IS NULL) AS comments,
+               (SELECT count(*) FROM passkeys k WHERE k.user_id = u.id) AS passkeys,
+               u.email_verified_at IS NOT NULL AS email_verified, u.pending_email
         FROM users u
         """;
 
@@ -66,7 +75,7 @@ public static class UserAdminEndpoints
         // Admins see a guest's name as typed, not the masked list form.
         var name = r.Kind == "guest" ? (r.DisplayName ?? r.Username) : author.Name;
         return new UserAdminDto(r.Username, name, author.AvatarUrl, r.Kind, r.Provider, r.Email, r.IsAdmin, r.Suspended,
-            r.TwoFactor, r.CreatedAt, r.LastLoginAt, r.Posts, r.Comments, r.Id == me);
+            r.TwoFactor, r.CreatedAt, r.LastLoginAt, r.Posts, r.Comments, r.Id == me, r.Passkeys, r.EmailVerified, r.PendingEmail);
     }
 
     private static async Task<Results<Ok<UserPageDto>, ValidationProblem>> List(
@@ -103,6 +112,13 @@ public static class UserAdminEndpoints
         if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
         var (logins, _) = await events.ListAsync(r.Id, 0, 30);
         return TypedResults.Ok(new UserAdminDetailDto(ToDto(r, me.Id()), await sessions.ListAsync(r.Id, null), logins));
+    }
+
+    private static async Task<IResult> LoginDetail(string username, long id, NpgsqlDataSource db, LoginEvents events)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        return await events.GetAsync(r.Id, id, forAdmin: true) is { } d ? TypedResults.Ok(d) : TypedResults.NotFound();
     }
 
     private static async Task<IResult> SetRole(
@@ -154,6 +170,35 @@ public static class UserAdminEndpoints
             });
         await users.ChangePasswordAsync(r.Id, hasher.Hash(pw));
         await sessions.RevokeAllAsync(r.Id);
+        return TypedResults.NoContent();
+    }
+
+    /// <summary>Confirms the address waiting for confirmation (or the current one) without the link.</summary>
+    private static async Task<IResult> MarkEmailVerified(string username, ClaimsPrincipal me, NpgsqlDataSource db)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        if (r.Kind != "local") return TypedResults.Problem("account.no_password", statusCode: StatusCodes.Status409Conflict);
+        try
+        {
+            var n = await conn.ExecuteAsync("""
+                UPDATE users SET email = coalesce(pending_email, email), pending_email = NULL, email_verified_at = now()
+                WHERE id = @id AND coalesce(pending_email, email) IS NOT NULL
+                """, new { id = r.Id });
+            if (n == 0) return TypedResults.Problem("email.none", statusCode: StatusCodes.Status409Conflict);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation)
+        {
+            return TypedResults.Problem("email.taken", statusCode: StatusCodes.Status409Conflict);
+        }
+        return TypedResults.Ok(ToDto((await FindAsync(conn, username))!, me.Id()));
+    }
+
+    private static async Task<IResult> DeletePasskeys(string username, NpgsqlDataSource db, PasskeyService passkeys)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        if (await FindAsync(conn, username) is not { } r) return TypedResults.NotFound();
+        await passkeys.DeleteAllAsync(r.Id);
         return TypedResults.NoContent();
     }
 

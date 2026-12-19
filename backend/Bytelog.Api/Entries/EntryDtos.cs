@@ -44,16 +44,29 @@ public sealed record ReferenceDto(
 /// <summary>Everything the browser needs to decrypt a protected entry. Binary values are base64.</summary>
 public sealed record ProtectionDto(string Kdf, string Cipher, int Iterations, string Salt, string Iv, string Ciphertext);
 
+/// <param name="Lang">A post's language ("ko", "en", "ja"), or null. Always null for replies.</param>
+/// <param name="TranslateTo">The languages a post asks to be translated into.</param>
+/// <param name="Translations">
+/// A post's translations: finished ones for everyone; for its author and admins also those waiting or failed.
+/// </param>
 public sealed record EntryDto(
     string Id, string? ParentId, string? RootId, int Depth, string Visibility, CategoryRefDto? Category,
     string? Title, string Body, AuthorDto? Author,
     IReadOnlyList<string> Tags, IReadOnlyList<FileDto> Files, IReadOnlyList<ReferenceDto> References,
     ProtectionDto? Protection, bool Deleted, bool CanEdit, bool CanDelete,
-    DateTime CreatedAt, DateTime UpdatedAt, int Revision);
+    DateTime CreatedAt, DateTime UpdatedAt, int Revision,
+    string? Lang = null, IReadOnlyList<string>? TranslateTo = null, IReadOnlyList<TranslationDto>? Translations = null);
 
+/// <param name="Status">"done", "pending" or "failed". Title and body are set only when done.</param>
+/// <param name="Error">For failed ones: an error code (e.g. "translate.refused").</param>
+public sealed record TranslationDto(string Lang, string? Title, string Body, string Status, string? Error = null);
+
+/// <param name="Lang">The post's own language, or null.</param>
+/// <param name="Translated">Title and excerpt are the translation into the requested language.</param>
 public sealed record EntrySummaryDto(
     string Id, string Visibility, CategoryRefDto? Category, string Title, string Excerpt, AuthorDto Author,
-    IReadOnlyList<string> Tags, long ReplyCount, DateTime CreatedAt, DateTime UpdatedAt);
+    IReadOnlyList<string> Tags, long ReplyCount, DateTime CreatedAt, DateTime UpdatedAt,
+    string? Lang = null, bool Translated = false);
 
 /// <summary>A post or reply matching a search. For replies, Title is the thread's title.</summary>
 public sealed record SearchHitDto(

@@ -12,7 +12,8 @@ public sealed record CommentSettings(string[] Providers, bool AllowGuests, bool 
 
 /// <summary>The site as the admin set it up. Starts from configuration (Auth, Blog, Visits sections).</summary>
 public sealed record SiteConfig(
-    string Name, string Description, string? SiteUrl, bool AllowRegistration, string PostPolicy, int VisitRetentionDays)
+    string Name, string Description, string? SiteUrl, bool AllowRegistration, string PostPolicy, int VisitRetentionDays,
+    bool RequireEmailVerification = false)
 {
     public const string AdminsPost = "admins";
     public const string MembersPost = "members";

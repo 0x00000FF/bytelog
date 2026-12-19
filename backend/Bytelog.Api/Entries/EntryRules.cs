@@ -23,15 +23,17 @@ public sealed record ProtectionInput(int? Iterations, string? Salt, string? Iv, 
 /// <summary>Body of POST /api/entries. Without parentId it is a post; with one, a reply. Same shape either way.</summary>
 public sealed record CreateEntryRequest(
     string? ParentId, string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
-    EntryReferenceInput[]? References, ProtectionInput? Protection);
+    EntryReferenceInput[]? References, ProtectionInput? Protection, string? Lang = null, string[]? TranslateTo = null);
 
 /// <summary>
 /// Replaces the whole entry: a missing category means "uncategorized". When a post's protection
-/// changes, <see cref="Replies"/> carries every live reply re-encoded to match.
+/// changes, <see cref="Replies"/> carries every live reply re-encoded to match. A post's
+/// <see cref="Lang"/> and <see cref="TranslateTo"/> are replaced too (missing: none).
 /// </summary>
 public sealed record UpdateEntryRequest(
     string? Visibility, string? Category, string? Title, string? Body, string[]? Tags, Guid[]? FileIds,
-    EntryReferenceInput[]? References, ProtectionInput? Protection, ReplyRewriteInput[]? Replies = null);
+    EntryReferenceInput[]? References, ProtectionInput? Protection, ReplyRewriteInput[]? Replies = null,
+    string? Lang = null, string[]? TranslateTo = null);
 
 /// <summary>One reply, as read at <see cref="Revision"/>, re-encoded for its post's new protection.</summary>
 public sealed record ReplyRewriteInput(
@@ -56,10 +58,15 @@ public sealed record ProtectionDraft(int Iterations, byte[] Salt, byte[] Iv, byt
 
 /// <summary>A validated, normalized entry, ready to store.</summary>
 /// <param name="Category">Category slug, or null for none. Only top-level entries have one.</param>
+/// <param name="Lang">The language a post is written in ("ko", "en", "ja"), or null. Replies have none.</param>
+/// <param name="TranslateTo">Languages to translate a post into automatically (see <see cref="Translation.TranslationRules"/>).</param>
 public sealed record EntryDraft(
     Visibility Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
-    IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection)
+    IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection,
+    string? Lang = null, IReadOnlyList<string>? TranslateTo = null)
 {
+    public IReadOnlyList<string> Targets => TranslateTo ?? [];
+
     /// <summary>The content is ciphertext: a protected post, or a reply in a protected post's thread.</summary>
     public bool Encrypted => Protection is not null;
 }
@@ -97,11 +104,12 @@ public static partial class EntryRules
     /// A post picks any visibility and is encrypted exactly when protected. A reply is public or
     /// private, and is encrypted when it carries protection parameters; whether it must be is the
     /// thread's call (its post's protection), checked when it is stored.
+    /// Only posts have a language and translation targets; protected ones cannot be translated.
     /// </summary>
     public static bool TryValidate(
         bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
         EntryReferenceInput[]? references, ProtectionInput? protection,
-        out EntryDraft draft, out Dictionary<string, string[]> errors)
+        out EntryDraft draft, out Dictionary<string, string[]> errors, string? lang = null, string[]? translateTo = null)
     {
         errors = [];
         draft = null!;
@@ -175,8 +183,10 @@ public static partial class EntryRules
         if (!isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
             errors["body"] = ["entry.empty"];
 
+        Translation.TranslationRules.TryValidate(isRoot, isProtected, lang, translateTo, out var normLang, out var targets, errors);
+
         if (errors.Count > 0) return false;
-        draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot);
+        draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot, normLang, targets);
         return true;
     }
 

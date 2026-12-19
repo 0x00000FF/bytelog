@@ -137,21 +137,40 @@ public sealed class SessionStore(NpgsqlDataSource db, IMemoryCache cache)
     private static string? Truncate(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 }
 
-public sealed record LoginEventDto(DateTime At, string? Ip, string? UserAgent, string Method, string Result);
+public sealed record LoginEventDto(
+    long Id, DateTime At, string? Ip, string? UserAgent, string Method, string Result, string? CountryCode, string? City);
+
+public sealed record SeenDto(long Count, DateTime? FirstSeen);
+
+/// <summary>One sign-in in full: request headers, GeoIP at the time, the browser's fingerprint signals.</summary>
+public sealed record LoginDetailDto(
+    long Id, DateTime At, string? Ip, string? UserAgent, string Method, string Result, string? AcceptLanguage,
+    System.Text.Json.JsonElement? ClientHints, Http.GeoDto? Geo, System.Text.Json.JsonElement? Fingerprint, string? FingerprintHash,
+    Guid? SessionId, bool SessionLive, SeenDto SameFingerprint, SeenDto SameIp, IReadOnlyList<string>? OtherAccounts);
 
 /// <summary>Sign-in attempts, for the user's own history and the admin.</summary>
-public sealed class LoginEvents(NpgsqlDataSource db)
+public sealed class LoginEvents(NpgsqlDataSource db, Http.GeoIp geo)
 {
-    public async Task AddAsync(long? userId, string? username, string method, string result, RequestMeta meta)
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    public async Task AddAsync(long? userId, string? username, string method, string result, RequestMeta meta,
+        System.Text.Json.JsonElement? client = null, Guid? sessionId = null)
     {
+        var signals = Fingerprint.Sanitize(client);
+        var place = geo.Lookup(meta.Ip);
         await using var conn = await db.OpenConnectionAsync();
         await conn.ExecuteAsync("""
-            INSERT INTO login_events (user_id, username, method, result, client_ip, user_agent)
-            VALUES (@userId, @username, @method, @result, @ip::inet, @ua)
+            INSERT INTO login_events (user_id, username, method, result, client_ip, user_agent, accept_language, client_hints,
+                                      geo, fingerprint, fingerprint_hash, session_id)
+            VALUES (@userId, @username, @method, @result, @ip::inet, @ua, @acceptLanguage, @hints::jsonb,
+                    @geo::jsonb, @fingerprint::jsonb, @hash, @sessionId)
             """, new
             {
                 userId, username = username is { Length: > 64 } ? username[..64] : username, method, result,
-                ip = meta.Ip, ua = meta.UserAgent is { Length: > 500 } u ? u[..500] : meta.UserAgent,
+                ip = meta.Ip, ua = Cut(meta.UserAgent, 500), acceptLanguage = Cut(meta.AcceptLanguage, 200),
+                hints = meta.ClientHintsJson,
+                geo = place is null ? null : System.Text.Json.JsonSerializer.Serialize(place, Json),
+                fingerprint = signals?.ToJsonString(), hash = signals is null ? null : Fingerprint.Hash(signals), sessionId,
             });
     }
 
@@ -159,10 +178,47 @@ public sealed class LoginEvents(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync();
         var items = await conn.QueryAsync<LoginEventDto>("""
-            SELECT at AS At, host(client_ip) AS Ip, user_agent AS UserAgent, method AS Method, result AS Result
-            FROM login_events WHERE user_id = @userId ORDER BY at DESC OFFSET @offset LIMIT @limit
+            SELECT id AS Id, at AS At, host(client_ip) AS Ip, user_agent AS UserAgent, method AS Method, result AS Result,
+                   geo->>'countryCode' AS CountryCode, geo->>'city' AS City
+            FROM login_events WHERE user_id = @userId ORDER BY at DESC, id DESC OFFSET @offset LIMIT @limit
             """, new { userId, offset, limit });
         var total = await conn.ExecuteScalarAsync<long>("SELECT count(*) FROM login_events WHERE user_id = @userId", new { userId });
         return (items.AsList(), total);
     }
+
+    /// <summary>One of <paramref name="userId"/>'s sign-ins; <paramref name="forAdmin"/> adds the other accounts seen with the same browser.</summary>
+    public async Task<LoginDetailDto?> GetAsync(long userId, long id, bool forAdmin)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        var row = await conn.QuerySingleOrDefaultAsync<(long Id, DateTime At, string? Ip, string? Ua, string Method, string Result,
+            string? AcceptLanguage, string? Hints, string? Geo, string? Fingerprint, string? Hash, Guid? SessionId, bool SessionLive)>("""
+            SELECT l.id, l.at, host(l.client_ip), l.user_agent, l.method, l.result, l.accept_language, l.client_hints::text,
+                   l.geo::text, l.fingerprint::text, l.fingerprint_hash, l.session_id,
+                   EXISTS (SELECT 1 FROM user_sessions s WHERE s.id = l.session_id AND s.revoked_at IS NULL)
+            FROM login_events l WHERE l.id = @id AND l.user_id = @userId
+            """, new { id, userId });
+        if (row == default) return null;
+
+        var sameFp = row.Hash is null ? new SeenDto(0, null) : await conn.QuerySingleAsync<SeenDto>("""
+            SELECT count(*) AS Count, min(at) AS FirstSeen FROM login_events WHERE user_id = @userId AND fingerprint_hash = @hash
+            """, new { userId, hash = row.Hash });
+        var sameIp = row.Ip is null ? new SeenDto(0, null) : await conn.QuerySingleAsync<SeenDto>("""
+            SELECT count(*) AS Count, min(at) AS FirstSeen FROM login_events WHERE user_id = @userId AND client_ip = @ip::inet
+            """, new { userId, ip = row.Ip });
+        IReadOnlyList<string>? others = null;
+        if (forAdmin && row.Hash is not null)
+            others = (await conn.QueryAsync<string>("""
+                SELECT DISTINCT u.username FROM login_events l JOIN users u ON u.id = l.user_id
+                WHERE l.fingerprint_hash = @hash AND l.user_id <> @userId ORDER BY 1 LIMIT 20
+                """, new { hash = row.Hash, userId })).AsList();
+
+        return new LoginDetailDto(row.Id, row.At, row.Ip, row.Ua, row.Method, row.Result, row.AcceptLanguage, Element(row.Hints),
+            row.Geo is null ? null : System.Text.Json.JsonSerializer.Deserialize<Http.GeoDto>(row.Geo, Json), Element(row.Fingerprint),
+            row.Hash, row.SessionId, row.SessionLive, sameFp, sameIp, others);
+    }
+
+    private static System.Text.Json.JsonElement? Element(string? json) =>
+        json is null ? null : System.Text.Json.JsonDocument.Parse(json).RootElement.Clone();
+
+    private static string? Cut(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
 }

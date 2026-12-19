@@ -78,8 +78,8 @@ public static class ExternalAuthEndpoints
             await events.AddAsync(user.Id, user.Username, "sns", "suspended", Http.RequestMeta.From(ctx));
             return Results.Redirect("/login?error=suspended");
         }
-        await AuthEndpoints.SignInAsync(ctx, user);
-        await events.AddAsync(user.Id, user.Username, "sns", "success", Http.RequestMeta.From(ctx));
+        var sid = await AuthEndpoints.SignInAsync(ctx, user);
+        await events.AddAsync(user.Id, user.Username, "sns", "success", Http.RequestMeta.From(ctx), sessionId: sid);
 
         var target = WebUtility.HtmlEncode(SafeReturnUrl(returnUrl));
         return Results.Content(

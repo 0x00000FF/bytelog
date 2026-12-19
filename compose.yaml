@@ -1,4 +1,4 @@
-# Local development database.
+# Local development services: database, Redis and a mail catcher.
 #   docker compose up -d
 services:
   postgres:
@@ -27,6 +27,13 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # Catches outgoing mail in development: SMTP on 1025, inbox at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   pgdata:
