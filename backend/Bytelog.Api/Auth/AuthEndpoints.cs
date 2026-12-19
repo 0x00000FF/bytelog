@@ -144,13 +144,13 @@ public static partial class AuthEndpoints
         if (verdict == PasswordVerification.Failed)
         {
             await events.AddAsync(user?.Id, username, "password", user is null ? "unknown_user" : "wrong_password", meta, body.Client);
-            var nowBlocked = await throttle.FailAsync(client, attempt);
+            var nowBlocked = await throttle.FailAsync(client, attempt, LoginThrottle.PasswordSubject(username));
             log.LogWarning("Failed login for {Username} from {Client} (attempt {Attempt}{Blocked})",
                 username, client, attempt.Attempt, nowBlocked ? ", now blocked" : "");
             return TypedResults.Problem("auth.wrong_credentials", statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        await throttle.SucceedAsync(client);
+        await throttle.SucceedAsync(client, LoginThrottle.PasswordSubject(username));
         if (verdict == PasswordVerification.SuccessRehashNeeded)
             await users.UpdatePasswordHashAsync(user!.Id, hasher.Hash(password));
 
@@ -209,11 +209,11 @@ public static partial class AuthEndpoints
         if (!await twoFactor.CheckAsync(user.Id, body.Code ?? ""))
         {
             await events.AddAsync(user.Id, user.Username, "2fa", "two_factor_failed", meta, body.Client);
-            await throttle.FailAsync(client, byClient);
+            await throttle.FailAsync(client, byClient, account);
             await throttle.FailAsync(account, byAccount);
             return TypedResults.Problem("auth.2fa_invalid", statusCode: StatusCodes.Status401Unauthorized);
         }
-        await throttle.SucceedAsync(client);
+        await throttle.SucceedAsync(client, account);
         await throttle.ClearAsync(account);
         tickets.Clear(ctx);
         if (user.Suspended)

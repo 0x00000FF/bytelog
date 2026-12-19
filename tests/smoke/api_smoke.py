@@ -2090,6 +2090,20 @@ check("a right password still signs in after two failures", r.status_code == 200
 t0 = time.time()
 r = requests.post(f"{API}/api/auth/login", json={"username": "carol", "password": "wrong"}, headers={**H, **ip})
 check("a sign-in between guesses keeps the earlier failures counted", r.status_code == 401 and time.time() - t0 > 4.5, round(time.time() - t0, 1))
+# ...but one's own mistyped password is forgiven by one's own sign-in (also typed differently).
+ip = {"X-Forwarded-For": f"203.0.115.{int(time.time()) % 200 + 1}"}
+for _ in range(2):
+    requests.post(f"{API}/api/auth/login", json={"username": "Owner", "password": "wrong"}, headers={**H, **ip})
+r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"}, headers={**H, **ip})
+check("own two mistakes, then a sign-in", r.status_code == 200, r.status_code)
+t0 = time.time()
+r = requests.post(f"{API}/api/auth/login", json={"username": "owner", "password": "correct horse battery"}, headers={**H, **ip})
+check("own mistakes leave no delay after signing in", r.status_code == 200 and time.time() - t0 < 1.5, round(time.time() - t0, 1))
+t0 = time.time()
+requests.post(f"{API}/api/auth/login", json={"username": "carol", "password": "wrong"}, headers={**H, **ip})
+t1 = time.time()
+r = requests.post(f"{API}/api/auth/login", json={"username": "carol", "password": "wrong"}, headers={**H, **ip})
+check("a guess at another account after that starts from no delay, then grows", t1 - t0 < 1.5 and time.time() - t1 > 2.5, (round(t1 - t0, 1), round(time.time() - t1, 1)))
 
 print(f"\n{'ALL PASSED' if fails == 0 else f'{fails} FAILED'}")
 sys.exit(1 if fails else 0)
