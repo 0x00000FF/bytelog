@@ -1,0 +1,36 @@
+import type { Messages } from "../ko";
+
+export const common: Messages["common"] = {
+  save: "保存",
+  cancel: "キャンセル",
+  delete: "削除",
+  edit: "編集",
+  close: "閉じる",
+  add: "追加",
+  search: "検索",
+  loading: "読み込み中",
+  previous: "前へ",
+  next: "次へ",
+  copy: "コピー",
+  loadFailed: "読み込めませんでした。",
+  saveFailed: "保存できませんでした。",
+  deleteFailed: "削除できませんでした。",
+  requestFailed: "リクエストに失敗しました。",
+  visibility: {
+    public: "公開",
+    unlisted: "限定公開",
+    protected: "保護",
+    private: "非公開",
+  },
+  providers: {
+    naver: "NAVER",
+    kakao: "Kakao",
+    linkedin: "LinkedIn",
+    x: "X",
+    google: "Google",
+    github: "GitHub",
+    facebook: "Facebook",
+  },
+  member: "会員",
+  guest: "ゲスト",
+};

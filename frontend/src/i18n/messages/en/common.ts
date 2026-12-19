@@ -1,0 +1,36 @@
+import type { Messages } from "../ko";
+
+export const common: Messages["common"] = {
+  save: "Save",
+  cancel: "Cancel",
+  delete: "Delete",
+  edit: "Edit",
+  close: "Close",
+  add: "Add",
+  search: "Search",
+  loading: "Loading",
+  previous: "Previous",
+  next: "Next",
+  copy: "Copy",
+  loadFailed: "Couldn't load.",
+  saveFailed: "Couldn't save.",
+  deleteFailed: "Couldn't delete.",
+  requestFailed: "The request failed.",
+  visibility: {
+    public: "Public",
+    unlisted: "Unlisted",
+    protected: "Protected",
+    private: "Private",
+  },
+  providers: {
+    naver: "Naver",
+    kakao: "Kakao",
+    linkedin: "LinkedIn",
+    x: "X",
+    google: "Google",
+    github: "GitHub",
+    facebook: "Facebook",
+  },
+  member: "Members",
+  guest: "Guests",
+};

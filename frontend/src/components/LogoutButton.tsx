@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import { Icon, faRightFromBracket } from "./icons";
 
 export function LogoutButton() {
   const router = useRouter();
+  const { m } = useI18n();
   return (
     <button
       type="button"
@@ -16,7 +18,7 @@ export function LogoutButton() {
         router.refresh();
       }}
     >
-      <Icon icon={faRightFromBracket} /> 로그아웃
+      <Icon icon={faRightFromBracket} /> {m.nav.logout}
     </button>
   );
 }
