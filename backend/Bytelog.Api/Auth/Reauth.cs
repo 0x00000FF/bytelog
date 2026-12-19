@@ -49,7 +49,8 @@ public sealed class Reauth(UserRepository users, IPasswordHasher hasher, LoginTh
         if (attempt.Delay > TimeSpan.Zero) await Task.Delay(attempt.Delay, ctx.RequestAborted);
 
         var pw = password ?? "";
-        if (pw.Length > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash!) == PasswordVerification.Failed)
+        // An empty one is wrong without asking the hasher (Argon2 refuses to take it).
+        if (pw.Length is 0 or > AuthEndpoints.MaxPasswordLength || hasher.Verify(pw, user.PasswordHash!) == PasswordVerification.Failed)
         {
             await throttle.FailAsync(key, attempt);
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = ["auth.wrong_password"] });
