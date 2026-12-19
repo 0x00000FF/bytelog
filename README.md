@@ -340,7 +340,7 @@ docker compose -f deploy/compose.yaml logs api | grep -A2 -i "setup token"   # �
   지운다. RSC 응답의 `x-nextjs-*`는 클라이언트 라우터가 읽으므로 남긴다(지우면 같은 페이지를 끝없이
   다시 받는다). 실제 도메인에는 HSTS(2년)를 붙인다.
 - **GeoIP**: `docker compose -f deploy/compose.yaml run --rm geoip`로 DB-IP Lite를 `storage`에 받는다.
-- **자동 번역**: 컨테이너에는 `claude`/`codex` CLI가 없으므로 LLM API 제공자를 쓴다.
+- **자동 번역**: 컨테이너에는 `claude` CLI가 없으므로 LLM API 제공자를 쓴다.
 - 저장소 루트의 `compose.yaml`은 개발용(로컬 API가 쓰는 DB·Redis·Mailpit)이다.
 
 ## 설치

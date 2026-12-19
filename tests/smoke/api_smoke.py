@@ -706,7 +706,7 @@ check("LLM settings start off: Anthropic with the default model, no keys",
           "providers": {p: {"apiKeySet": False, "model": "claude-opus-5-5" if p == "anthropic" else None} for p in PROVIDERS},
           "agent": None, "configured": False}, r)
 check("the configured server agents are listed with whether each is installed",
-      AGENTS.get("claude-code", {}).get("kind") == "claude" and AGENTS.get("codex", {}).get("kind") == "codex"
+      AGENTS.get("claude-code", {}).get("kind") == "claude" and "codex" not in AGENTS
       and all(isinstance(a["available"], bool) and set(a) == {"id", "kind", "available"} for a in AGENTS.values()), r.get("agents"))
 check("LLM settings are for admins", alice.get(LLM).status_code == 403 and anon.get(LLM).status_code == 401
       and alice.post(f"{LLM}/models", json={"provider": "openai"}).status_code == 403)

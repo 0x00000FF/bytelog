@@ -127,7 +127,13 @@ public sealed partial class AgentTranslator(AgentCatalog catalog, ILogger<AgentT
         return args;
     }
 
-    /// <summary>Codex: exec with the prompt on stdin, nothing of the user's config or rules, a read-only sandbox, a schema for the answer.</summary>
+    /// <summary>
+    /// Codex: exec with the prompt on stdin, nothing of the user's config or rules, a read-only
+    /// sandbox, a schema for the answer. Unlike Claude Code, its tools cannot all be switched off (as
+    /// of 0.177 it keeps command and agent tools whatever is disabled): what it is given can still
+    /// read the server user's files and reach the network. So no Codex agent is registered by default;
+    /// an operator who adds one under Translation:Agents should run the API where that is acceptable.
+    /// </summary>
     internal static List<string> CodexArgs(string root, string work, string? model)
     {
         var args = new List<string>
