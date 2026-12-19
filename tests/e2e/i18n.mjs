@@ -85,10 +85,11 @@ await ep.goto(`${WEB}/write`);
 await ep.waitForSelector(".title-input");
 check("en: composer has no Korean UI text", (await uiHangul(ep)).length === 0, (await uiHangul(ep)).join(" | "));
 await ep.fill(".title-input", "i18n check");
-await ep.click(".composer button[type=submit]");
-await ep.waitForSelector(".composer .error", { timeout: 15000 });
-const writeError = await ep.locator(".composer .error").innerText();
-check("en: validation error from the API in English", writeError.includes("Write something") && !writeError.includes("entry.empty"), writeError);
+// An empty body can't be published: the button waits and says why, in English.
+await ep.waitForSelector(".composer .publish-blocked", { timeout: 15000 });
+const writeError = await ep.locator(".composer .publish-blocked").innerText();
+check("en: an empty body is reported in English", writeError === "The body is empty."
+  && await ep.locator(".composer button[type=submit]").isDisabled(), writeError);
 
 for (const path of ["/admin", "/admin/posts", "/admin/comments", "/admin/tags", "/admin/categories", "/admin/visits", "/admin/settings"]) {
   await ep.goto(`${WEB}${path}`);

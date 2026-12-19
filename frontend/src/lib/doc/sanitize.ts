@@ -1,6 +1,6 @@
 import {
   DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES,
-  type ArchiveListing, type Block, type CellBorder, type Doc, type FileRef, type Inline, type Ref, type Row, type Shade,
+  type ArchiveListing, type Block, type CellBorder, type CodeSource, type Doc, type FileRef, type Inline, type Ref, type Row, type Shade,
   type TableCell,
 } from "./schema";
 
@@ -32,7 +32,9 @@ export function sanitizeDoc(raw: unknown): Doc | null {
     if (spans && spans.length === blocks.length && spans.every((n) => Number.isInteger(n) && n >= 1 && n <= 8)) row.spans = spans;
     return [row];
   });
-  return { v: DOC_VERSION, rows, refs };
+  const doc: Doc = { v: DOC_VERSION, rows, refs };
+  if (typeof o.thumbnail === "string" && isId(o.thumbnail)) doc.thumbnail = o.thumbnail;
+  return doc;
 }
 
 type O = Record<string, unknown>;
@@ -166,20 +168,43 @@ function block(v: unknown, refIds: Set<string>): Block[] {
     }
     case "video": {
       const s = obj(x.source);
+      const p = obj(x.poster);
+      const pf = p ? file(p.file) : null;
+      const pv = p ? obj(p.preview) : null;
+      const poster = pf || pv ? {
+        ...(pf ? { file: pf } : {}),
+        ...(pv && typeof pv.id === "string" && /^[0-9a-f-]{36}$/i.test(pv.id) && typeof pv.width === "number" && typeof pv.height === "number"
+          ? { preview: { id: pv.id, width: pv.width, height: pv.height } } : {}),
+      } : undefined;
       const f = s ? file(s.file) : null;
-      if (f) return [{ id, type: "video", source: { file: f }, caption }];
+      if (f) return [{ id, type: "video", source: { file: f }, caption, poster }];
       const e = s ? obj(s.embed) : null;
       if (e && e.provider === "youtube" && typeof e.id === "string" && /^[A-Za-z0-9_-]{11}$/.test(e.id))
-        return [{ id, type: "video", source: { embed: { provider: "youtube", id: e.id } }, caption }];
+        return [{ id, type: "video", source: { embed: { provider: "youtube", id: e.id } }, caption, poster }];
       if (e && e.provider === "vimeo" && typeof e.id === "string" && /^\d{1,20}$/.test(e.id))
-        return [{ id, type: "video", source: { embed: { provider: "vimeo", id: e.id } }, caption }];
+        return [{ id, type: "video", source: { embed: { provider: "vimeo", id: e.id } }, caption, poster }];
       return [];
     }
-    case "code":
-      return typeof x.code === "string"
-        ? [{ id, type: "code", language: typeof x.language === "string" && /^[A-Za-z0-9][A-Za-z0-9_+#.-]{0,39}$/.test(x.language) ? x.language : "plaintext",
-            code: x.code, filename: str(x.filename, 255), caption }]
-        : [];
+    case "code": {
+      if (typeof x.code !== "string") return [];
+      const ln = obj(x.lines);
+      const lines = ln && Number.isInteger(ln.start) && Number.isInteger(ln.end) && (ln.start as number) >= 1 && (ln.end as number) >= (ln.start as number)
+        ? { start: ln.start as number, end: ln.end as number } : undefined;
+      const so = obj(x.source);
+      let source: CodeSource | undefined;
+      if (so?.kind === "file") {
+        const f = file(so.file);
+        if (f) source = { kind: "file", file: f };
+      } else if (so?.kind === "git" && ["github", "gitlab", "gitea", "other"].includes(so.provider as string)
+        && typeof so.url === "string" && /^https:/.test(so.url) && httpUrl(so.url)) {
+        source = {
+          kind: "git", provider: so.provider as "github", host: str(so.host, 253) ?? "", repo: str(so.repo, 300) ?? "", path: str(so.path, 1000) ?? "",
+          commit: typeof so.commit === "string" && /^[0-9a-f]{0,64}$/.test(so.commit) ? so.commit : "", ref: str(so.ref, 255), url: so.url,
+        };
+      }
+      return [{ id, type: "code", language: typeof x.language === "string" && /^[A-Za-z0-9][A-Za-z0-9_+#.-]{0,39}$/.test(x.language) ? x.language : "plaintext",
+        code: x.code, filename: str(x.filename, 255), caption, lines, source }];
+    }
     case "file": {
       const f = file(x.file);
       return f ? [{ id, type: "file", file: f, archive: archive(x.archive) }] : [];

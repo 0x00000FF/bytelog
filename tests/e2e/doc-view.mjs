@@ -347,6 +347,7 @@ try {
   await lp.waitForFunction(() => Number(document.querySelector(".doc-lightbox-stage")?.dataset.scale) > 0 && document.querySelector(".doc-lightbox-img")?.complete);
   const stage = lp.locator(".doc-lightbox-stage");
   const scale = async () => Number(await stage.getAttribute("data-scale"));
+  await sleep(300);
   const fit = Number(await stage.getAttribute("data-fit"));
   check("lightbox: opens fitted, with backdrop and caption", Math.abs((await scale()) - fit) < 0.01 && await lp.locator(".doc-lightbox-backdrop").count() === 1
     && (await lp.locator(".doc-lightbox-caption").innerText()).includes("격자 무늬 사진"), `${await scale()} ${fit} ${await lp.locator(".doc-lightbox-caption").innerText()}`);
@@ -480,7 +481,7 @@ try {
   const vid = vp.locator("#b-pv .vp video");
   const prop = (name) => vid.evaluate((el, n) => el[n], name);
   // While playing the bar hides when the pointer rests: move first (as a person would), then click.
-  const press = async (sel) => { await vp.locator(sel).hover(); await sleep(150); await vp.locator(sel).click(); };
+  const press = async (sel) => { await vp.locator(sel).hover(); await sleep(150); await vp.locator(sel).click(); await sleep(200); };
   check("player: no native controls", (await vid.getAttribute("controls")) === null && await vp.locator("#b-pv video[controls]").count() === 0);
   check("player: poster from the poster image", (await vid.getAttribute("poster")) === `/api/files/${ustill.id}`);
   check("player: big play button while not started", await vp.locator("#b-pv .vp-big-play").isVisible());
@@ -512,6 +513,7 @@ try {
   await press("#b-pv .vp-speed");
   check("player: speed menu has the six speeds", (await vp.locator("#b-pv .vp-menu [role=menuitemradio]").count()) === 6 && await vp.locator("#b-pv select").count() === 0);
   await vp.locator("#b-pv .vp-menu [role=menuitemradio]", { hasText: "1.5×" }).click();
+  await sleep(200);
   check("player: speed 1.5", await prop("playbackRate") === 1.5 && (await vp.locator("#b-pv .vp-speed-value").innerText()) === "1.5×"
     && await vp.locator("#b-pv .vp-menu").count() === 0, `${await prop("playbackRate")} ${await vp.locator("#b-pv .vp-speed-value").innerText()} ${await vp.locator("#b-pv .vp-menu").count()}`);
   // Keys, with focus in the player.
@@ -684,7 +686,8 @@ try {
   await pp.waitForFunction(() => document.querySelector("#b-pvid video")?.src.startsWith("blob:")
     && document.querySelector("#b-pvid video")?.getAttribute("poster")?.startsWith("blob:"), null, { timeout: 20000 }).catch(() => {});
   check("protected video: decrypted blob, decrypted poster, the site's player", (await pp.locator("#b-pvid video").getAttribute("poster"))?.startsWith("blob:")
-    && (await pp.locator("#b-pvid video").getAttribute("controls")) === null);
+    && (await pp.locator("#b-pvid video").getAttribute("controls")) === null,
+    `${await pp.locator("#b-pvid video").getAttribute("src")} ${await pp.locator("#b-pvid video").getAttribute("poster")} ${await pp.locator("#b-pvid").innerHTML().then((h) => h.slice(0, 200))}`);
   await pp.locator("#b-pvid .vp-big-play").click();
   check("protected video: plays", await pp.waitForFunction(() => document.querySelector("#b-pvid video")?.currentTime > 0.4, null, { timeout: 15000 }).then(() => true, () => false));
   const [download] = await Promise.all([pp.waitForEvent("download", { timeout: 20000 }), pp.locator("#b-pfile button.doc-file-button").click()]);
