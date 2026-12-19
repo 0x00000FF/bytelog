@@ -30,9 +30,7 @@ public sealed class PasskeyService(NpgsqlDataSource db, IConnectionMultiplexer r
     private async Task<(Fido2 Fido, string Name)> RelyingPartyAsync(HttpContext ctx)
     {
         var site = await settings.GetSiteAsync();
-        var origin = site.SiteUrl is { } configured
-            ? new Uri(configured).GetLeftPart(UriPartial.Authority)
-            : $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+        var origin = Http.Locales.Origin(ctx, site.SiteUrl);
         var config = new Fido2Configuration
         {
             RPID = new Uri(origin).Host,

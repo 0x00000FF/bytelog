@@ -22,7 +22,16 @@ public static class Locales
         return ranked.Select(x => x.Lang).FirstOrDefault(Supported.Contains) ?? "ko";
     }
 
-    /// <summary>The site's public origin: the Site URL setting, or this request's origin behind the trusted proxy.</summary>
-    public static string Origin(HttpContext ctx, string? siteUrl) =>
-        siteUrl is { Length: > 0 } ? new Uri(siteUrl).GetLeftPart(UriPartial.Authority) : $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+    /// <summary>
+    /// The site's public origin: the Site URL setting, else the server's own (Site:Url, which the
+    /// Docker deployment sets), and only then this request's. The request's Host is whatever the
+    /// client sent, so a link mailed to someone must not depend on it wherever the address is known.
+    /// </summary>
+    public static string Origin(HttpContext ctx, string? siteUrl)
+    {
+        foreach (var known in new[] { siteUrl, ctx.RequestServices.GetService<IConfiguration>()?["Site:Url"] })
+            if (Uri.TryCreate(known, UriKind.Absolute, out var u) && u.Scheme is "http" or "https")
+                return u.GetLeftPart(UriPartial.Authority);
+        return $"{ctx.Request.Scheme}://{ctx.Request.Host}";
+    }
 }

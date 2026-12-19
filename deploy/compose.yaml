@@ -57,6 +57,8 @@ services:
       ConnectionStrings__Bytelog: Host=postgres;Port=5432;Database=bytelog;Username=bytelog;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       ConnectionStrings__Redis: redis:6379
       ReverseProxy__KnownProxies__0: ${BYTELOG_PROXY_IP:-172.30.66.10}
+      # Links in mail and passkeys use this address until the admin sets a Site URL: never the request's Host.
+      Site__Url: https://${BYTELOG_SITE}
       Visits__TimeZone: ${BYTELOG_TIMEZONE:-Asia/Seoul}
     volumes:
       - storage:/app/storage
