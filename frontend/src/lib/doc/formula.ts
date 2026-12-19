@@ -15,6 +15,10 @@
  *   primary    = number | string | TRUE | FALSE | cell | range | name "(" [ args ] ")" | "(" compare ")"
  *   cell       = [$]COL[$]ROW   (A1, $B$2; columns A..AZ)
  *   range      = cell ":" cell  (only as a function argument)
+ *              | ABOVE | BELOW | LEFT | RIGHT
+ *                 (like a word processor's table formulas: the cells above / below in the same
+ *                  column, or left / right in the same row, from the formula's own cell; header
+ *                  rows and columns are left out)
  *
  * Values are numbers, strings or booleans; errors are values too ("#REF!", "#DIV/0!", "#VALUE!",
  * "#NAME?", "#CYCLE!", "#ERROR!") and spread through whatever uses them, like a spreadsheet.
@@ -81,6 +85,7 @@ function tokenize(src: string): Tok[] | null {
 type Node =
   | { t: "lit"; v: Value } | { t: "cell"; row: number; col: number }
   | { t: "range"; r1: number; c1: number; r2: number; c2: number }
+  | { t: "dir"; dir: "ABOVE" | "BELOW" | "LEFT" | "RIGHT" }
   | { t: "un"; op: string; a: Node } | { t: "bin"; op: string; a: Node; b: Node } | { t: "pct"; a: Node }
   | { t: "call"; name: string; args: Node[] };
 
@@ -147,6 +152,7 @@ class Parser {
       }
       case "name": {
         if (t.v === "TRUE" || t.v === "FALSE") return { t: "lit", v: t.v === "TRUE" };
+        if ((t.v === "ABOVE" || t.v === "BELOW" || t.v === "LEFT" || t.v === "RIGHT") && this.peek()?.k !== "(") return { t: "dir", dir: t.v };
         if (this.peek()?.k !== "(") return { t: "lit", v: err("#NAME?") };
         this.take();
         const args: Node[] = [];
@@ -214,6 +220,10 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
   const parsed = new Map<string, Node | null>();
 
   const cellAt = (r: number, c: number): TableCell | null | undefined => table.cells[r]?.[c];
+  const headerRows = table.headerRows ?? 0;
+  const headerCols = table.headerCols ?? 0;
+  // The formula cell being evaluated, for ABOVE / BELOW / LEFT / RIGHT.
+  const at: [number, number][] = [];
 
   const valueOf = (r: number, c: number): Value => {
     if (r < 0 || c < 0 || r >= rows || c >= cols) return err("#REF!");
@@ -230,11 +240,24 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
     state.set(key, "busy");
     if (!parsed.has(key)) parsed.set(key, parseFormula(cell.formula));
     const node = parsed.get(key);
+    at.push([r, c]);
     const v = node ? evalNode(node) : err("#ERROR!");
+    at.pop();
     // A cycle anywhere in the chain marks every cell on it.
     results.set(key, v);
     state.set(key, "done");
     return v;
+  };
+
+  /** ABOVE / BELOW / LEFT / RIGHT as a range from the current formula cell (empty when there is none). */
+  const dirRange = (dir: Extract<Node, { t: "dir" }>["dir"]): Extract<Node, { t: "range" }> | null => {
+    const [r, c] = at[at.length - 1] ?? [0, 0];
+    switch (dir) {
+      case "ABOVE": return r - 1 >= headerRows ? { t: "range", r1: headerRows, c1: c, r2: r - 1, c2: c } : null;
+      case "BELOW": return r + 1 < rows ? { t: "range", r1: r + 1, c1: c, r2: rows - 1, c2: c } : null;
+      case "LEFT": return c - 1 >= headerCols ? { t: "range", r1: r, c1: headerCols, r2: r, c2: c - 1 } : null;
+      default: return c + 1 < cols ? { t: "range", r1: r, c1: c + 1, r2: r, c2: cols - 1 } : null;
+    }
   };
 
   const rangeValues = (n: Extract<Node, { t: "range" }>): Value[] | { error: FormulaError } => {
@@ -248,7 +271,13 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
   const flatArgs = (args: Node[]): Value[] | { error: FormulaError } => {
     const out: Value[] = [];
     for (const a of args) {
-      if (a.t === "range") {
+      if (a.t === "dir") {
+        const range = dirRange(a.dir);
+        if (!range) continue;
+        const vs = rangeValues(range);
+        if (!Array.isArray(vs)) return vs;
+        out.push(...vs);
+      } else if (a.t === "range") {
         const vs = rangeValues(a);
         if (!Array.isArray(vs)) return vs;
         out.push(...vs);
@@ -272,7 +301,7 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
     switch (n.t) {
       case "lit": return n.v;
       case "cell": return valueOf(n.row, n.col);
-      case "range": return err("#VALUE!"); // a range outside a function
+      case "range": case "dir": return err("#VALUE!"); // a range outside a function
       case "pct": { const a = toNumber(evalNode(n.a)); return isError(a) ? a : a / 100; }
       case "un": { const a = toNumber(evalNode(n.a)); return isError(a) ? a : n.op === "-" ? -a : a; }
       case "bin": {
@@ -316,7 +345,7 @@ export function evaluateTable(table: TableBlock): Map<string, Value> {
       const ns = numbersOf(vs);
       return Array.isArray(ns) ? f(ns) : ns;
     };
-    const arg = (i: number) => (args[i] ? (args[i].t === "range" ? err("#VALUE!") : evalNode(args[i])) : null);
+    const arg = (i: number) => (args[i] ? (args[i].t === "range" || args[i].t === "dir" ? err("#VALUE!") : evalNode(args[i])) : null);
     const num = (i: number) => toNumber(arg(i));
     switch (name) {
       case "SUM": return aggregate((ns) => finite(ns.reduce((s, x) => s + x, 0)));
