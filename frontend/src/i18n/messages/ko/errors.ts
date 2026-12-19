@@ -9,6 +9,8 @@ export const errors = {
   "entry.owner_only": "블로그 주인만 새 글을 쓸 수 있습니다.",
   "entry.edit_forbidden": "글쓴이만 고칠 수 있습니다.",
   "entry.delete_forbidden": "글쓴이나 관리자만 지울 수 있습니다.",
+  "entry.not_restorable": "복원할 수 없는 댓글입니다.",
+  "entry.restore_stale": "글의 보호 설정이 바뀌어 복원할 수 없습니다.",
   "reply.visibility": "댓글은 공개 또는 비공개만 고를 수 있습니다.",
   "reply.no_category": "댓글에는 카테고리를 정할 수 없습니다.",
   "reply.no_tags": "댓글에는 태그를 달 수 없습니다.",

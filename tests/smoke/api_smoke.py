@@ -267,7 +267,9 @@ check("child of tombstone still shown", r1a in [x["id"] for x in t["replies"]])
 create(alice, parentId=pub, body="곧 지울 댓글")
 leaf = create(alice, parentId=pub, body="지울 잎").json()["id"]
 alice.delete(f"{API}/api/entries/{leaf}")
-check("deleted leaf disappears", leaf not in [x["id"] for x in anon.get(f"{API}/api/entries/{pub}").json()["replies"]])
+leaf_mark = next((x for x in anon.get(f"{API}/api/entries/{pub}").json()["replies"] if x["id"] == leaf), None)
+check("a leaf its author deleted leaves the author's mark, nothing else", leaf_mark is not None and leaf_mark["deleted"]
+      and leaf_mark["deletedBy"] == "author" and leaf_mark["body"] == "" and leaf_mark["author"] is None, leaf_mark)
 check("tags endpoint counts listed roots", any(t["name"] == "csharp" for t in anon.get(f"{API}/api/tags").json()))
 # A deleted post takes its whole thread with it: replies, deeper replies and their history are gone
 # for everyone, the replies' own authors and admins included.
@@ -1379,11 +1381,12 @@ r = admin.put(f"{ENTRIES}/{lk}", json={"title": "댓글 잠긴 글", "visibility
                                         "protection": dict(enc(rk_salt), accessToken=new_token), "replies": rw3})
 check("new password with a new proof", r.status_code == 204, r.text)
 check("the old proof no longer opens the replies", anon.get(f"{ENTRIES}/{lk}", headers=proof(LK_TOKEN)).json()["replies"] == [])
-check("the new proof does", len(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json()["replies"]) == 3)
+def live_replies(t): return [x for x in t["replies"] if not x["deleted"]]  # a reply its author deleted stays as a mark
+check("the new proof does", len(live_replies(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json())) == 3)
 r = admin.put(f"{ENTRIES}/{lk}", json={"title": "댓글 잠긴 글", "visibility": "protected", "tags": ["잠금", "그대로"],
                                         "protection": enc(rk_salt)})
 check("an edit under the same key without a token keeps the proof", r.status_code == 204
-      and len(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json()["replies"]) == 3, r.text)
+      and len(live_replies(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json())) == 3, r.text)
 
 # legacy: protected before there were proofs (no token) -> nobody else until the author unlocks it
 lg = create(admin, title="예전 보호 글", visibility="protected", protection=prot_payload).json()["id"]
@@ -1414,7 +1417,7 @@ check("wrong proofs are rate-limited", codes.count(200) == 20 and codes[-1] == 4
 r = anon.get(f"{ENTRIES}/{lk}", headers={**proof(new_token), **xff})
 check("blocked client: even the right proof -> 429", r.status_code == 429 and r.json().get("detail") == "entry.access_throttled", r.status_code)
 check("blocked client without a proof still reads the post", anon.get(f"{ENTRIES}/{lk}", headers=xff).status_code == 200)
-check("other clients unaffected", len(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json()["replies"]) == 3)
+check("other clients unaffected", len(live_replies(anon.get(f"{ENTRIES}/{lk}", headers=proof(new_token)).json())) == 3)
 
 # link previews -------------------------------------------------------------------------------
 # A local stand-in site (pages with Open Graph tags, a PNG og:image, redirects, a PDF). The API reads
@@ -2170,6 +2173,90 @@ check("guestbook closed: an unrelated setting change keeps it closed",
 admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": [], "guestbook": True})
 check("guestbook: opened again", anon.get(GB).status_code == 200 and anon.get(f"{ENT}/{gb1}").status_code == 200)
 admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": ["github"]})
+
+# deleted comments: the author's mark, the admin's removal, reading and restoring them --------------
+# A comment its author deletes stays as a mark ("deleted by its author"), with nothing of it shown;
+# one an admin deletes goes (a mark only while replies hang under it). Its content stays for admins:
+# they read it (files included) and restore it, marked as restored. A deleted post takes it all along.
+E = f"{API}/api/entries"
+AE = f"{API}/api/admin/entries"
+def reply_of(s, post, rid): return next((x for x in s.get(f"{E}/{post}").json()["replies"] if x["id"] == rid), None)
+dp = create(admin, title="삭제 흔적 시험", body="본문").json()["id"]
+dfile = upload_bytes(alice, "note.txt", b"alice's attachment\n")
+r = create(alice, parentId=dp, body="앨리스가 지울 댓글", fileIds=[dfile["id"]])
+check("deletion: a comment with an attachment", r.status_code == 201, r.text)
+dc = r.json()["id"]
+check("deletion: its author deletes it", alice.delete(f"{E}/{dc}").status_code == 204)
+for who, s in (("a visitor", anon), ("another member", bob), ("its author", alice), ("an admin", admin)):
+    m = reply_of(s, dp, dc)
+    check(f"deletion: {who} sees the author's mark, nothing of the comment", m is not None and m["deleted"] and m["deletedBy"] == "author"
+          and m["body"] == "" and m["author"] is None and m["files"] == [] and not m["canDelete"], m)
+check("deletion: not counted as a comment", next(x for x in anon.get(E).json()["items"] if x["id"] == dp)["replyCount"] == 0)
+check("deletion: its attachment is the admin's (and its uploader's) only",
+      admin.get(f"{API}/api/files/{dfile['id']}").status_code == 200 and alice.get(f"{API}/api/files/{dfile['id']}").status_code == 200
+      and bob.get(f"{API}/api/files/{dfile['id']}").status_code == 404 and anon.get(f"{API}/api/files/{dfile['id']}").status_code == 404)
+check("deletion: its history is gone for its author", alice.get(f"{E}/{dc}/revisions").status_code == 404)
+
+o = admin.get(f"{AE}/{dc}/deleted").json()
+check("deletion: an admin reads what it said, who wrote and who deleted it", o["entry"]["body"] == "앨리스가 지울 댓글"
+      and o["entry"]["author"]["username"] == "alice" and [f["id"] for f in o["entry"]["files"]] == [dfile["id"]]
+      and o["deletedBy"] == "author" and o["deletedByName"] == "앨리스" and o["restorable"] and not o["hidden"] and o["deletedAt"], o)
+check("deletion: others may not read it", bob.get(f"{AE}/{dc}/deleted").status_code == 403 and anon.get(f"{AE}/{dc}/deleted").status_code == 401)
+live = create(bob, parentId=dp, body="살아 있는 댓글").json()["id"]
+check("deletion: a live comment has no deleted content", admin.get(f"{AE}/{live}/deleted").status_code == 404)
+lst = admin.get(AE, params={"kind": "comments", "deleted": "true", "pageSize": 100}).json()["items"]
+mine = next((x for x in lst if x["id"] == dc), None)
+check("deletion: the admin's list of deleted comments", mine is not None and mine["deletedBy"] == "author" and mine["snippet"] == "앨리스가 지울 댓글"
+      and mine["deletedAt"], mine)
+check("deletion: live lists leave it out", dc not in {x["id"] for x in admin.get(AE, params={"kind": "comments", "pageSize": 100}).json()["items"]})
+
+# An admin's removal: gone without a trace, a mark only while replies hang under it.
+lone = create(bob, parentId=dp, body="관리자가 지울 댓글").json()["id"]
+check("deletion: an admin deletes a comment", admin.delete(f"{E}/{lone}").status_code == 204)
+check("deletion: no trace of it", reply_of(anon, dp, lone) is None and reply_of(bob, dp, lone) is None)
+held = create(bob, parentId=dp, body="답글이 달린 댓글").json()["id"]
+under = create(alice, parentId=held, body="그 아래 답글").json()["id"]
+check("deletion: the admin deletes it in bulk", admin.post(f"{AE}/delete", json={"ids": [held]}).json() == 1)
+m = reply_of(anon, dp, held)
+check("deletion: with replies under it, an admin's mark holds their place", m is not None and m["deletedBy"] == "admin" and m["body"] == ""
+      and reply_of(anon, dp, under) is not None, m)
+check("deletion: the admin's deletions are listed too", {"admin"} <= {x["deletedBy"] for x in
+      admin.get(AE, params={"kind": "comments", "deleted": "true", "pageSize": 100}).json()["items"] if x["id"] in (lone, held)})
+
+# Restoring: as it was, marked as restored; the mark stays through its author's edits.
+check("deletion: only admins restore", bob.post(f"{AE}/{dc}/restore").status_code == 403 and anon.post(f"{AE}/{dc}/restore", headers=H).status_code == 401)
+check("deletion: an admin restores it", admin.post(f"{AE}/{dc}/restore").status_code == 204)
+m = reply_of(anon, dp, dc)
+check("deletion: back as it was, marked restored", m and not m["deleted"] and m["restored"] and m["body"] == "앨리스가 지울 댓글"
+      and m["author"]["username"] == "alice" and [f["id"] for f in m["files"]] == [dfile["id"]], m)
+check("deletion: its attachment is everyone's again", anon.get(f"{API}/api/files/{dfile['id']}").status_code == 200)
+check("deletion: its history came back with it", [x["revision"] for x in alice.get(f"{E}/{dc}/revisions").json()] == [1])
+check("deletion: restoring twice is not found", admin.post(f"{AE}/{dc}/restore").status_code == 404)
+check("deletion: its author edits it", alice.put(f"{E}/{dc}", json={"body": "앨리스가 고친 댓글", "fileIds": [dfile["id"]]}).status_code == 204)
+check("deletion: the restored mark stays after the edit", reply_of(anon, dp, dc)["restored"] is True)
+check("deletion: the admin's removal comes back too", admin.post(f"{AE}/{lone}/restore").status_code == 204 and reply_of(anon, dp, lone)["restored"])
+
+# A deleted post takes its deleted comments along: nothing to read, restore or download, even for admins.
+dp2 = create(admin, title="통째로 지울 글", body="본문").json()["id"]
+dfile2 = upload_bytes(alice, "note2.txt", b"second\n")
+dc2 = create(alice, parentId=dp2, body="글과 함께 사라질 댓글", fileIds=[dfile2["id"]]).json()["id"]
+alice.delete(f"{E}/{dc2}")
+admin.delete(f"{E}/{dp2}")
+check("deletion: under a deleted post, nothing for admins", admin.get(f"{AE}/{dc2}/deleted").status_code == 404
+      and admin.post(f"{AE}/{dc2}/restore").status_code == 404 and admin.get(f"{API}/api/files/{dfile2['id']}").status_code == 404
+      and dc2 not in {x["id"] for x in admin.get(AE, params={"kind": "comments", "deleted": "true", "pageSize": 100}).json()["items"]})
+
+# The guestbook's replies: the same.
+gbe = admin.post(f"{API}/api/guestbook", json={"format": "doc", "body": gb_text("1", {"t": "삭제 시험 방명록"})}).json()["id"]
+gbr = alice.post(E, json={"parentId": gbe, "format": "doc", "body": gb_text("1", {"t": "지울 방명록 답글"})}).json()["id"]
+alice.delete(f"{E}/{gbr}")
+gm = next(x for x in anon.get(GB).json()["items"] if x["entry"]["id"] == gbe)["replies"]
+check("deletion: a guestbook reply its author deleted leaves the mark", [(x["id"], x["deleted"], x["deletedBy"], x["body"]) for x in gm] == [(gbr, True, "author", "")], gm)
+check("deletion: the admin lists, reads and restores it", gbr in {x["id"] for x in admin.get(AE, params={"kind": "guestbook", "deleted": "true"}).json()["items"]}
+      and "지울 방명록 답글" in admin.get(f"{AE}/{gbr}/deleted").json()["entry"]["body"] and admin.post(f"{AE}/{gbr}/restore").status_code == 204
+      and next(x for x in anon.get(GB).json()["items"] if x["entry"]["id"] == gbe)["replies"][0]["restored"] is True)
+admin.delete(f"{E}/{gbe}")
+admin.delete(f"{E}/{dp}")
 
 # storage ---------------------------------------------------------------------------------------
 r = admin.get(f"{API}/api/admin/storage")

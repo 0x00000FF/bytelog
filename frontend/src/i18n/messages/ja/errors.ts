@@ -10,6 +10,8 @@ export const errors: Messages["errors"] = {
   "entry.owner_only": "ブログのオーナーだけが新しい記事を書けます。",
   "entry.edit_forbidden": "投稿者だけが編集できます。",
   "entry.delete_forbidden": "投稿者か管理者だけが削除できます。",
+  "entry.not_restorable": "このコメントは復元できません。",
+  "entry.restore_stale": "記事の保護設定が変わったため、このコメントは復元できません。",
   "reply.visibility": "コメントは公開か非公開のみ選べます。",
   "reply.no_category": "コメントにはカテゴリーを設定できません。",
   "reply.no_tags": "コメントにはタグを付けられません。",

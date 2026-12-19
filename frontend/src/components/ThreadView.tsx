@@ -20,6 +20,7 @@ import { ClientDocView } from "./doc/ClientDocView";
 import { ProtectedGate } from "./ProtectedGate";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
+import { DeletedReply } from "./DeletedReply";
 import {
   Icon, faCircleExclamation, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faRotateLeft, faSpinner, faTrash,
 } from "./icons";
@@ -257,7 +258,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
   const current = done.find((t) => t.lang === shown) ?? null;
 
   if (entry.deleted) {
-    return <article className="entry deleted"><p className="muted">{m.entry.deletedNotice}</p></article>;
+    return <DeletedReply entry={entry} me={me} />;
   }
 
   const remove = async () => {
@@ -293,6 +294,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
           <time dateTime={entry.createdAt}>{dateTime(entry.createdAt)}</time>
         </Link>
         {entry.updatedAt !== entry.createdAt && <span className="muted">{m.entry.edited}</span>}
+        {entry.restored && <span className="badge badge-restored">{m.entry.restored}</span>}
         <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility} />
       </div>
       {extra}

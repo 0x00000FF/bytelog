@@ -74,6 +74,10 @@ export const admin: Messages["admin"] = {
     untitledComment: "(comment)",
     guestbookEntry: "Guestbook",
     guestbookReply: "(reply)",
+    state: "State",
+    live: "Live",
+    deleted: "Deleted",
+    deletedAt: "Deleted",
   },
   visits: {
     includeBots: "Include bots",

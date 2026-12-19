@@ -108,6 +108,10 @@ export interface Entry {
   thumbnail?: Thumbnail | null;
   /** What the entry's thread is: a post with its comments, or a guestbook entry with its replies. */
   kind?: EntryKind;
+  /** A deleted reply: withdrawn by its author (its mark stays) or removed by an admin; null for older ones. */
+  deletedBy?: "author" | "admin" | null;
+  /** An admin brought the reply back after it was deleted. */
+  restored?: boolean;
 }
 
 export type BodyFormat = "text" | "doc";

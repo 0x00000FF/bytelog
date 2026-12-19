@@ -14,6 +14,18 @@ export const entry: Messages["entry"] = {
   history: "履歴",
   confirmDeletePost: "この記事を削除しますか？コメントは残ります。",
   confirmDeleteReply: "このコメントを削除しますか？",
+  deletedByAuthor: "削除されたコメントです。",
+  deletedByAdmin: "管理者が削除したコメントです。",
+  restored: "管理者が復元したコメント",
+  deletedComment: {
+    showOriginal: "元の内容を見る",
+    hideOriginal: "元の内容を閉じる",
+    restore: "復元",
+    confirmRestore: "このコメントを復元しますか？",
+    byAuthor: "投稿者が削除",
+    byAdmin: "管理者が削除",
+    hidden: "非公開コメント",
+  },
   references: "参考文献",
   sidebar: {
     rss: "RSS で購読",

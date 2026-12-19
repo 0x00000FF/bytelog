@@ -159,7 +159,8 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
     /// Keeps the replies a viewer may see in a thread. A reply is listed when it is public, or the
     /// viewer wrote it, or it is private and the viewer wrote the post (or, in a guestbook thread,
     /// is an admin: <paramref name="adminSeesPrivate"/>); anything else hides its whole subtree.
-    /// Tombstones stay only when something below them is shown.
+    /// A reply its author deleted stays as a mark in its place; other tombstones only when something
+    /// below them is shown.
     /// </summary>
     internal static List<EntryRow> Prune(
         EntryRow root, IReadOnlyList<EntryRow> descendants, Viewer viewer, long postAuthorId, bool adminSeesPrivate = false)
@@ -176,7 +177,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
                     || (c.Vis == Visibility.Private && (viewer.UserId == postAuthorId || adminSeesPrivate));
                 if (listed && Visit(c)) anyChild = true;
             }
-            var shown = !node.IsDeleted || anyChild;
+            var shown = !node.IsDeleted || anyChild || node.DeletedBy == "author";
             if (shown) keep.Add(node.Id);
             return shown;
         }
@@ -185,15 +186,41 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         return descendants.Where(d => keep.Contains(d.Id)).ToList();
     }
 
+    /// <summary>
+    /// A deleted reply for an admin: its kept content (unless it is a private reply the admin may not
+    /// read), who deleted it and when. Null when it is not a deleted reply, or its post is gone.
+    /// </summary>
+    public async Task<Admin.DeletedEntryDto?> GetDeletedAsync(string publicId, Viewer admin)
+    {
+        if (!admin.IsAdmin || !PublicId.IsValid(publicId)) return null;
+        var e = await entries.GetAsync(publicId);
+        if (e is not { IsDeleted: true, ParentId: not null } || e.RootPublicId is null) return null;
+        if (await entries.GetAsync(e.RootPublicId) is not { IsDeleted: false }) return null;
+        var info = await entries.GetDeletionAsync(e.Id);
+        if (info is null) return null;
+        // The post is live, so a block here means a private reply this admin could not read before either.
+        var hidden = (await entries.GetChainAccessAsync([e.Id], admin.UserId, viewerIsAdmin: true))
+            .GetValueOrDefault(e.Id, ChainAccess.Missing).PrivateBlocked;
+        var parts = await entries.GetPartsAsync([e.Id]);
+        var targets = parts.References.SelectMany(g => g).Where(r => r.TargetId is not null).Select(r => r.TargetId!.Value).ToList();
+        var targetAccess = await entries.GetChainAccessAsync(targets, admin.UserId);
+        var dto = ToDto(e, parts, targetAccess, admin, Array.Empty<Translation.TranslationRow>().ToLookup(t => 0L), showDeleted: true)
+            with { Deleted = true, CanEdit = false, CanDelete = false, DeletedBy = e.DeletedBy };
+        if (hidden) dto = dto with { Title = null, Body = "", Files = [], References = [], Protection = null };
+        return new Admin.DeletedEntryDto(dto, info.AuthorEmail, info.DeletedAt, info.DeletedBy, info.ByName,
+            Restorable: info.DeletedBy is not null, Hidden: hidden);
+    }
+
     private static EntryDto ToDto(
         EntryRow e, EntryParts parts, IReadOnlyDictionary<long, ChainAccess> targetAccess, Viewer viewer,
-        ILookup<long, Translation.TranslationRow> translated)
+        ILookup<long, Translation.TranslationRow> translated, bool showDeleted = false)
     {
         var mine = viewer.UserId == e.AuthorId;
-        if (e.IsDeleted)
+        if (e.IsDeleted && !showDeleted)
         {
             return new EntryDto(e.PublicId, e.ParentPublicId, e.RootPublicId, e.Depth, e.Visibility, null,
-                null, "", null, [], [], [], null, Deleted: true, CanEdit: false, CanDelete: false, e.CreatedAt, e.UpdatedAt, e.Revision);
+                null, "", null, [], [], [], null, Deleted: true, CanEdit: false, CanDelete: false, e.CreatedAt, e.UpdatedAt, e.Revision,
+                Kind: e.Kind, DeletedBy: e.DeletedBy);
         }
 
         var isProtected = e.Ciphertext is not null;
@@ -226,7 +253,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision,
             e.ParentId is null ? e.Lang : null, e.ParentId is null ? e.TranslateTo : null,
             e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null, e.Format,
-            e.IsGuestbook ? null : Docs.EntryThumbnails.Dto(e), e.Kind);
+            e.IsGuestbook ? null : Docs.EntryThumbnails.Dto(e), e.Kind, Restored: e.RestoredAt is not null);
     }
 
     /// <summary>

@@ -30,13 +30,27 @@ public sealed class AdminEntryRow
     public long ReplyCount { get; init; }
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
+    public DateTime? DeletedAt { get; init; }
+    public string? DeletedBy { get; init; }
+    public DateTime? RestoredAt { get; init; }
 }
 
 /// <param name="Hidden">Someone else's private content: only metadata is shown, even to admins.</param>
+/// <param name="DeletedAt">The deleted list: when the reply was deleted.</param>
+/// <param name="DeletedBy">"author" or "admin"; null for a reply deleted before its content was kept (nothing to restore).</param>
+/// <param name="Restored">An admin brought it back after it was deleted.</param>
 public sealed record AdminEntryDto(
     string Id, string? RootId, bool IsReply, string Visibility, string? Title, string? Snippet, string? Category,
     AuthorDto Author, string? Email, string? ClientIp, string? UserAgent, int Revision, long ReplyCount,
-    DateTime CreatedAt, DateTime UpdatedAt, bool Hidden);
+    DateTime CreatedAt, DateTime UpdatedAt, bool Hidden, DateTime? DeletedAt = null, string? DeletedBy = null, bool Restored = false);
+
+/// <summary>
+/// A deleted reply as an admin reads it: its content (none when it is someone else's private reply the
+/// admin may not read: <paramref name="Hidden"/>), who deleted it and when, and whether it can come back.
+/// </summary>
+/// <param name="Restorable">Its content was kept (replies deleted before that kept nothing).</param>
+public sealed record DeletedEntryDto(
+    EntryDto Entry, string? Email, DateTime DeletedAt, string? DeletedBy, string? DeletedByName, bool Restorable, bool Hidden);
 
 public sealed record BulkDeleteInput(string[]? Ids);
 public sealed record TagRenameInput(string? Name);
@@ -61,6 +75,8 @@ public static class AdminEndpoints
     {
         admin.MapGet("/entries", ListEntries);
         admin.MapPost("/entries/delete", DeleteEntries);
+        admin.MapGet("/entries/{id}/deleted", GetDeleted);
+        admin.MapPost("/entries/{id}/restore", Restore);
         admin.MapGet("/tags", ListTags);
         admin.MapPut("/tags/{name}", RenameTag);
         admin.MapDelete("/tags/{name}", DeleteTag);
@@ -72,7 +88,7 @@ public static class AdminEndpoints
 
     private static async Task<Ok<PageDto<AdminEntryDto>>> ListEntries(
         NpgsqlDataSource db, EntryRepository entries, ClaimsPrincipal user,
-        string? kind, string? visibility, string? q, int? page, int? pageSize)
+        string? kind, string? visibility, string? q, int? page, int? pageSize, bool? deleted)
     {
         var p = Math.Max(page ?? 1, 1);
         var size = Math.Clamp(pageSize ?? 30, 1, 100);
@@ -81,9 +97,13 @@ public static class AdminEndpoints
         var adminId = user.Id()!.Value;
         var vis = visibility is "public" or "unlisted" or "protected" or "private" ? visibility : null;
         var pattern = string.IsNullOrWhiteSpace(q) ? null : "%" + q.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
-        var args = new { section, vis, pattern, adminId, offset = (p - 1) * size, limit = size };
+        // Deleted: replies deleted under a live post (a deleted post took its thread with it).
+        var args = new { section, vis, pattern, adminId, deleted = deleted == true, offset = (p - 1) * size, limit = size };
         const string filter = """
-            e.deleted_at IS NULL
+            (CASE WHEN @deleted
+                  THEN e.deleted_at IS NOT NULL AND e.parent_id IS NOT NULL
+                       AND (SELECT r.deleted_at FROM entries r WHERE r.id = e.root_id) IS NULL
+                  ELSE e.deleted_at IS NULL END)
             AND (CASE @section WHEN 'guestbook' THEN e.kind = 'guestbook'
                                WHEN 'comments' THEN e.kind = 'post' AND e.parent_id IS NOT NULL
                                ELSE e.kind = 'post' AND e.parent_id IS NULL END)
@@ -104,13 +124,13 @@ public static class AdminEndpoints
                    (SELECT r.user_agent FROM entry_revisions r WHERE r.entry_id = e.id ORDER BY r.revision LIMIT 1) AS user_agent,
                    e.revision,
                    (SELECT count(*) FROM entries x WHERE x.parent_id = e.id AND x.deleted_at IS NULL) AS reply_count,
-                   e.created_at, e.updated_at
+                   e.created_at, e.updated_at, e.deleted_at, e.deleted_by, e.restored_at
             FROM entries e
             JOIN users u ON u.id = e.author_id
             LEFT JOIN entries rt ON rt.id = e.root_id
             LEFT JOIN categories c ON c.id = e.category_id
             WHERE {filter}
-            ORDER BY e.created_at DESC, e.id DESC
+            ORDER BY CASE WHEN @deleted THEN e.deleted_at END DESC NULLS LAST, e.created_at DESC, e.id DESC
             OFFSET @offset LIMIT @limit
             """, args)).AsList();
         var total = await conn.ExecuteScalarAsync<long>(
@@ -125,21 +145,49 @@ public static class AdminEndpoints
             var author = AuthorDto.Of(r.Username, r.DisplayName, null, r.AuthorKind, r.Provider, null, r.ClientIp);
             return new AdminEntryDto(r.Id, r.RootId, r.IsReply, r.Visibility,
                 hidden ? null : r.Title, hidden || r.Visibility == "protected" ? null : r.Snippet, r.CategoryName,
-                author, r.Email, r.ClientIp, r.UserAgent, r.Revision, r.ReplyCount, r.CreatedAt, r.UpdatedAt, hidden);
+                author, r.Email, r.ClientIp, r.UserAgent, r.Revision, r.ReplyCount, r.CreatedAt, r.UpdatedAt, hidden,
+                r.DeletedAt, r.DeletedBy, r.RestoredAt is not null);
         }).ToList();
         return TypedResults.Ok(new PageDto<AdminEntryDto>(items, p, size, total));
     }
 
     private static async Task<Results<Ok<int>, ValidationProblem>> DeleteEntries(
-        BulkDeleteInput input, EntryRepository entries)
+        BulkDeleteInput input, EntryRepository entries, ClaimsPrincipal user)
     {
         var ids = (input.Ids ?? []).Where(PublicId.IsValid).Distinct().ToArray();
         if (ids.Length is 0 or > 100)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["ids"] = ["admin.bulk_ids|100"] });
         var deleted = 0;
         foreach (var id in ids)
-            if (await entries.GetAsync(id) is { IsDeleted: false } e && await entries.DeleteAsync(e.Id)) deleted++;
+            if (await entries.GetAsync(id) is { IsDeleted: false } e
+                && await entries.DeleteAsync(e.Id, EntryRepository.DeletedByOf(e.AuthorId, user.Id()), user.Id()))
+                deleted++;
         return TypedResults.Ok(deleted);
+    }
+
+    /// <summary>A deleted reply's content, for an admin to read before restoring it. 404 when its post is gone.</summary>
+    private static async Task<Results<Ok<DeletedEntryDto>, NotFound>> GetDeleted(string id, EntryService svc, ClaimsPrincipal user)
+    {
+        var d = await svc.GetDeletedAsync(id, EntryEndpoints.ToViewer(user));
+        return d is null ? TypedResults.NotFound() : TypedResults.Ok(d);
+    }
+
+    /// <summary>
+    /// Brings back a deleted reply as it was, marked as restored by an admin. An ordinary, reversible
+    /// moderation step (it shows what its author or an admin took down): no password asked again.
+    /// </summary>
+    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> Restore(
+        string id, EntryRepository entries, ClaimsPrincipal user)
+    {
+        var e = PublicId.IsValid(id) ? await entries.GetAsync(id) : null;
+        if (e is null || !e.IsDeleted || e.ParentId is null) return TypedResults.NotFound();
+        if (e.RootPublicId is null || await entries.GetAsync(e.RootPublicId) is not { IsDeleted: false }) return TypedResults.NotFound();
+        return await entries.RestoreAsync(e.Id, user.Id()!.Value) switch
+        {
+            EntryWriteStatus.Ok => TypedResults.NoContent(),
+            EntryWriteStatus.RestoreStale => TypedResults.Problem("entry.restore_stale", statusCode: StatusCodes.Status409Conflict),
+            _ => TypedResults.Problem("entry.not_restorable", statusCode: 422),
+        };
     }
 
     // ---- tags ----------------------------------------------------------------------------------

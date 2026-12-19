@@ -14,6 +14,18 @@ export const entry: Messages["entry"] = {
   history: "History",
   confirmDeletePost: "Delete this post? Its comments will remain.",
   confirmDeleteReply: "Delete this comment?",
+  deletedByAuthor: "This comment was deleted.",
+  deletedByAdmin: "An admin removed this comment.",
+  restored: "Restored by an admin",
+  deletedComment: {
+    showOriginal: "Show original",
+    hideOriginal: "Hide original",
+    restore: "Restore",
+    confirmRestore: "Restore this comment?",
+    byAuthor: "Deleted by its author",
+    byAdmin: "Removed by an admin",
+    hidden: "Private comment",
+  },
   references: "References",
   sidebar: {
     rss: "Subscribe via RSS",

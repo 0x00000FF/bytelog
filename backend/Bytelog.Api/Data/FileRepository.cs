@@ -74,7 +74,11 @@ public sealed class FileRepository(NpgsqlDataSource db)
 
     /// <summary>Live entries the file is attached to (internal ids).</summary>
     /// <summary>The post (thread root) of each live entry the file is attached to, with what guards a protected one.</summary>
-    public async Task<IReadOnlyList<(long EntryId, PostAccess Post)>> GetAttachedPostsAsync(Guid id)
+    /// <param name="includeDeletedReplies">
+    /// Also replies deleted with their content kept (admins read and restore those). The caller still
+    /// applies the thread's access rules: a deleted post takes its replies' files with it.
+    /// </param>
+    public async Task<IReadOnlyList<(long EntryId, PostAccess Post)>> GetAttachedPostsAsync(Guid id, bool includeDeletedReplies = false)
     {
         await using var conn = await db.OpenConnectionAsync();
         var rows = await conn.QueryAsync<(long EntryId, long PostId, bool Protected, long AuthorId, byte[]? AccessHash)>("""
@@ -82,8 +86,9 @@ public sealed class FileRepository(NpgsqlDataSource db)
             FROM entry_files ef
             JOIN entries e ON e.id = ef.entry_id
             JOIN entries r ON r.id = coalesce(e.root_id, e.id)
-            WHERE ef.file_id = @id AND e.deleted_at IS NULL
-            """, new { id });
+            WHERE ef.file_id = @id
+              AND (e.deleted_at IS NULL OR (@includeDeletedReplies AND e.parent_id IS NOT NULL AND e.deleted_by IS NOT NULL))
+            """, new { id, includeDeletedReplies });
         return rows.Select(r => (r.EntryId, new PostAccess(r.PostId, r.Protected, r.AuthorId, r.AccessHash))).ToList();
     }
 

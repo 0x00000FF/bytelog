@@ -74,6 +74,10 @@ export const admin: Messages["admin"] = {
     untitledComment: "（コメント）",
     guestbookEntry: "ゲストブック",
     guestbookReply: "（返信）",
+    state: "状態",
+    live: "公開中",
+    deleted: "削除済み",
+    deletedAt: "削除",
   },
   visits: {
     includeBots: "ボットを含める",

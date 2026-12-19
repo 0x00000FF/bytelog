@@ -14,6 +14,7 @@ import { ClientDocView } from "./doc/ClientDocView";
 import { GuestbookComposer } from "./GuestbookComposer";
 import { SignInOptions } from "./SignInOptions";
 import { VisibilityBadge } from "./VisibilityBadge";
+import { DeletedReply } from "./DeletedReply";
 import { Icon, faChevronLeft, faChevronRight, faClockRotateLeft, faLock, faPen, faReply, faTrash } from "./icons";
 import "@/styles/guestbook.css";
 
@@ -105,7 +106,7 @@ function GuestbookEntry({ entry, locked = false, me, options, standalone = false
   const isRoot = entry.parentId === null;
 
   if (entry.deleted) {
-    return <article className="entry guestbook-entry deleted"><p className="muted">{m.entry.deletedNotice}</p></article>;
+    return <DeletedReply entry={entry} me={me} className="entry guestbook-entry" />;
   }
 
   const remove = async () => {
@@ -129,6 +130,7 @@ function GuestbookEntry({ entry, locked = false, me, options, standalone = false
             ? <time dateTime={entry.createdAt}>{dateTime(entry.createdAt)}</time>
             : <Link href={entryHref(entry.id)} className="permalink"><time dateTime={entry.createdAt}>{dateTime(entry.createdAt)}</time></Link>}
           {!locked && entry.updatedAt !== entry.createdAt && <span className="muted">{m.entry.edited}</span>}
+          {entry.restored && <span className="badge badge-restored">{m.entry.restored}</span>}
           <VisibilityBadge visibility={entry.visibility} />
         </div>
       </header>

@@ -13,6 +13,18 @@ export const entry = {
   history: "기록",
   confirmDeletePost: "이 글을 삭제할까요? 댓글은 남습니다.",
   confirmDeleteReply: "이 댓글을 삭제할까요?",
+  deletedByAuthor: "삭제된 댓글입니다.",
+  deletedByAdmin: "관리자가 삭제한 댓글입니다.",
+  restored: "관리자가 복원한 댓글",
+  deletedComment: {
+    showOriginal: "원래 내용 보기",
+    hideOriginal: "원래 내용 닫기",
+    restore: "복원",
+    confirmRestore: "이 댓글을 복원할까요?",
+    byAuthor: "작성자가 삭제",
+    byAdmin: "관리자가 삭제",
+    hidden: "비공개 댓글",
+  },
   references: "레퍼런스",
   sidebar: {
     rss: "RSS 구독",

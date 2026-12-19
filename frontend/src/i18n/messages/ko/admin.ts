@@ -74,6 +74,10 @@ export const admin = {
     untitledComment: "(댓글)",
     guestbookEntry: "방명록",
     guestbookReply: "(답글)",
+    state: "상태",
+    live: "게시됨",
+    deleted: "삭제됨",
+    deletedAt: "삭제",
   },
   visits: {
     includeBots: "봇 포함",

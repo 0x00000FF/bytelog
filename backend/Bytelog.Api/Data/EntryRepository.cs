@@ -56,6 +56,13 @@ public sealed class EntryRow
     public DateTime CreatedAt { get; init; }
     public DateTime UpdatedAt { get; init; }
     public DateTime? DeletedAt { get; init; }
+    /// <summary>
+    /// A deleted reply: "author" (its author withdrew it: a mark stays in its place) or "admin". Either
+    /// way its content is kept for admins. Null for posts and for replies deleted before this was kept.
+    /// </summary>
+    public string? DeletedBy { get; init; }
+    /// <summary>An admin brought the reply back after it was deleted (the last time).</summary>
+    public DateTime? RestoredAt { get; init; }
     public long ReplyCount { get; init; }
 
     public Visibility Vis => VisibilityNames.FromDb(Visibility);
@@ -150,9 +157,17 @@ public enum EntryWriteStatus
     /// <summary>A reply changed after the client read it.</summary>
     ReplyConflict,
     InvalidFiles, InvalidReferences, InvalidCategory,
+    /// <summary>Restoring: the reply is not deleted, or kept nothing to bring back, or its thread is gone.</summary>
+    NotRestorable,
+    /// <summary>Restoring: the thread's protection changed since the reply was deleted (it can't be read under the new key).</summary>
+    RestoreStale,
     /// <summary>The content was checked as a post but the thread is a guestbook entry's, or the other way round.</summary>
     KindMismatch,
 }
+
+/// <summary>A deleted reply's deletion, for admins.</summary>
+/// <param name="DeletedBy">"author" or "admin"; null for a reply deleted before its content was kept.</param>
+public sealed record DeletionInfo(DateTime DeletedAt, string? DeletedBy, string? ByUsername, string? ByName, string? AuthorEmail);
 
 /// <summary>A reply re-encoded by the post's author when the post's protection changes.</summary>
 public sealed record ReplyRewrite(string PublicId, int Revision, EntryDraft Draft);
@@ -171,7 +186,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         host(e.client_ip) AS client_ip, e.visibility, e.kind,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body, e.format,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.lang, e.translate_to,
-        e.created_at, e.updated_at, e.deleted_at,
+        e.created_at, e.updated_at, e.deleted_at, e.deleted_by, e.restored_at,
         th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images
         """;
 
@@ -817,24 +832,36 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     }
 
     /// <summary>
-    /// Soft delete: the row stays as a tombstone so replies keep their place, but its content,
-    /// ciphertext and parts are removed. Detached files become orphans for a later cleanup.
+    /// Deletes an entry. A post: the row stays as a tombstone, its content, ciphertext, parts, history
+    /// and translations are removed, and its whole thread goes with it (see <see cref="GetChainAccessAsync"/>).
+    /// A reply: only marked deleted, by its author or an admin (<paramref name="deletedBy"/>); everything
+    /// it held stays for admins to read and restore (<see cref="RestoreAsync"/>), and nobody else sees it.
     /// </summary>
-    public async Task<bool> DeleteAsync(long id)
+    public async Task<bool> DeleteAsync(long id, string deletedBy = "author", long? byUser = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
-        var n = await conn.ExecuteAsync("""
-            UPDATE entries
-            SET title = CASE WHEN parent_id IS NULL THEN '' ELSE NULL END,
-                body = '', body_text = NULL, category_id = NULL, kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
-                deleted_at = now(), updated_at = now()
-            WHERE id = @id AND deleted_at IS NULL
-            """, new { id }, tx);
-        if (n != 1) return false;
+        var isReply = await conn.ExecuteScalarAsync<bool?>(
+            "SELECT parent_id IS NOT NULL FROM entries WHERE id = @id AND deleted_at IS NULL FOR UPDATE", new { id }, tx);
+        if (isReply is null) return false;
+        if (isReply.Value)
+        {
+            await conn.ExecuteAsync("""
+                UPDATE entries SET deleted_at = now(), deleted_by = @deletedBy, deleted_by_user = @byUser
+                WHERE id = @id AND deleted_at IS NULL
+                """, new { id, deletedBy, byUser }, tx);
+            await tx.CommitAsync();
+            return true;
+        }
 
+        await conn.ExecuteAsync("""
+            UPDATE entries
+            SET title = '', body = '', body_text = NULL, category_id = NULL, kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
+                deleted_at = now(), updated_at = now()
+            WHERE id = @id
+            """, new { id }, tx);
         await DeletePartsAsync(conn, tx, id);
-        // Deleted content must not survive in the history or in translations either.
+        // A deleted post's content must not survive in the history or in translations either.
         await conn.ExecuteAsync("""
             DELETE FROM entry_revisions WHERE entry_id = @id;
             DELETE FROM entry_translations WHERE entry_id = @id;
@@ -842,6 +869,61 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             """, new { id }, tx);
         await tx.CommitAsync();
         return true;
+    }
+
+    /// <summary>
+    /// Brings back a reply deleted with its content kept, as it was (author, content, files, history),
+    /// and records who brought it back. Not when its post is gone, or when the post's protection changed
+    /// since (the reply would be ciphertext under a key the thread no longer has, or plain in a protected thread).
+    /// </summary>
+    public async Task<EntryWriteStatus> RestoreAsync(long id, long adminId)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        var row = await conn.QuerySingleOrDefaultAsync<(long? RootId, string? DeletedBy, int? Iterations, byte[]? Salt, bool Encrypted)>("""
+            SELECT root_id, deleted_by, kdf_iterations, kdf_salt, ciphertext IS NOT NULL FROM entries
+            WHERE id = @id AND parent_id IS NOT NULL AND deleted_at IS NOT NULL
+            FOR UPDATE
+            """, new { id }, tx);
+        if (row == default || row.DeletedBy is null || row.RootId is null) return EntryWriteStatus.NotRestorable;
+        var root = await conn.QuerySingleOrDefaultAsync<(string Visibility, int? Iterations, byte[]? Salt, bool Gone)>("""
+            SELECT visibility, kdf_iterations, kdf_salt, deleted_at IS NOT NULL FROM entries WHERE id = @rootId FOR SHARE
+            """, new { rootId = row.RootId }, tx);
+        if (root == default || root.Gone) return EntryWriteStatus.NotRestorable;
+        if (!RestoreFits(root.Visibility == "protected", root.Iterations, root.Salt, row.Encrypted, row.Iterations, row.Salt))
+            return EntryWriteStatus.RestoreStale;
+        await conn.ExecuteAsync("""
+            UPDATE entries SET deleted_at = NULL, deleted_by = NULL, deleted_by_user = NULL, restored_at = now(), restored_by = @adminId
+            WHERE id = @id
+            """, new { id, adminId }, tx);
+        await tx.CommitAsync();
+        return EntryWriteStatus.Ok;
+    }
+
+    /// <summary>
+    /// Whether a deleted reply still fits its thread: encrypted under the post's current key (same salt and
+    /// iterations) when the post is protected, plain when it is not.
+    /// </summary>
+    internal static bool RestoreFits(bool threadProtected, int? threadIterations, byte[]? threadSalt, bool encrypted, int? iterations, byte[]? salt) =>
+        threadProtected
+            ? encrypted && iterations == threadIterations && salt is not null && threadSalt is not null && salt.AsSpan().SequenceEqual(threadSalt)
+            : !encrypted;
+
+    /// <summary>Who a deletion is by: the reply's author withdrawing it, or an admin taking it down.</summary>
+    public static string DeletedByOf(long authorId, long? deleterId) => authorId == deleterId ? "author" : "admin";
+
+    /// <summary>Who deleted a reply and when, as admins see it (null when the entry is not a deleted reply).</summary>
+    public async Task<DeletionInfo?> GetDeletionAsync(long id)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.QuerySingleOrDefaultAsync<DeletionInfo>("""
+            SELECT e.deleted_at AS "DeletedAt", e.deleted_by AS "DeletedBy", u.username AS "ByUsername",
+                   coalesce(u.display_name, u.username) AS "ByName", a.email AS "AuthorEmail"
+            FROM entries e
+            JOIN users a ON a.id = e.author_id
+            LEFT JOIN users u ON u.id = e.deleted_by_user
+            WHERE e.id = @id AND e.parent_id IS NOT NULL AND e.deleted_at IS NOT NULL
+            """, new { id });
     }
 
     /// <summary>

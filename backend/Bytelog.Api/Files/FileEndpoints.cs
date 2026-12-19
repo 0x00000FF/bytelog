@@ -126,8 +126,10 @@ public static class FileEndpoints
         var viewerId = user.Id();
         if (row.UploaderId != viewerId && !await profiles.IsAvatarAsync(id))
         {
-            var attached = await files.GetAttachedPostsAsync(id);
-            var access = await entries.GetChainAccessAsync(attached.Select(a => a.EntryId).ToList(), viewerId);
+            // Admins also see what deleted comments held (to read them before restoring).
+            var attached = await files.GetAttachedPostsAsync(id, includeDeletedReplies: user.IsAdmin());
+            // Admins read the guestbook's private entries, so their pictures too.
+            var access = await entries.GetChainAccessAsync(attached.Select(a => a.EntryId).ToList(), viewerId, viewerIsAdmin: user.IsAdmin());
             var visible = attached.Where(a => !access.GetValueOrDefault(a.EntryId, ChainAccess.Missing).PrivateBlocked).ToList();
             if (visible.Count == 0) return TypedResults.NotFound();
             if (visible.All(a => a.Post.Protected))

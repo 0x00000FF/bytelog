@@ -10,6 +10,8 @@ export const errors: Messages["errors"] = {
   "entry.owner_only": "Only the blog owner can write new posts.",
   "entry.edit_forbidden": "Only the author can edit this.",
   "entry.delete_forbidden": "Only the author or an admin can delete this.",
+  "entry.not_restorable": "This comment can't be restored.",
+  "entry.restore_stale": "The post's protection changed since, so this comment can't be restored.",
   "reply.visibility": "Comments can only be public or private.",
   "reply.no_category": "Comments can't have a category.",
   "reply.no_tags": "Comments can't have tags.",

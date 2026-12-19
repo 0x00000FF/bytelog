@@ -210,7 +210,8 @@ public static class EntryEndpoints
         if (existing.AuthorId != viewerId && !user.IsAdmin())
             return TypedResults.Problem("entry.delete_forbidden", statusCode: StatusCodes.Status403Forbidden);
 
-        if (!await repo.DeleteAsync(existing.Id)) return TypedResults.NotFound();
+        // Its author withdrawing a reply leaves a mark in its place; an admin's removal leaves none.
+        if (!await repo.DeleteAsync(existing.Id, EntryRepository.DeletedByOf(existing.AuthorId, viewerId), viewerId)) return TypedResults.NotFound();
         await thumbs.RefreshAsync(existing.Id);   // a deleted post keeps no picture of itself
         return TypedResults.NoContent();
     }

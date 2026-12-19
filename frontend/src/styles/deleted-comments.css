@@ -1,0 +1,10 @@
+/* Deleted comments: the mark in their place, an admin's look at what they said, the restored badge. */
+.entry.deleted .entry-actions { margin-top: 0.25rem; }
+.deleted-original { margin-top: 0.5rem; padding: 0.75rem 0.9rem; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); }
+.deleted-original .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; margin-bottom: 0.5rem; }
+.deleted-original-title { margin: 0 0 0.35rem; font-size: 1rem; }
+.badge-restored { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.admin-table .restore-button { white-space: nowrap; }
+@media (max-width: 640px) {
+  .deleted-original { padding: 0.6rem 0.65rem; }
+}
