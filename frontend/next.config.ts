@@ -11,6 +11,9 @@ const nextConfig: NextConfig = {
   // The Docker image (frontend/Dockerfile) runs the self-contained server Next.js traces for it.
   output: process.env.BYTELOG_STANDALONE ? "standalone" : undefined,
   cacheComponents: true,
+  // app/global-not-found.tsx: addresses no route claims get a real 404 status. (With Cache Components
+  // a page's own notFound() runs after the prerendered shell went out with a 200.)
+  experimental: { globalNotFound: true },
   partialPrefetching: true,
   poweredByHeader: false,
   async rewrites() {

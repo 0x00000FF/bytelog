@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, isLocale, pickLocale } from "@/i18n/config";
 import { authGate } from "@/lib/auth-gate";
 import { isSetupPath, setupState } from "@/lib/setup-gate";
+import { LOCALE_HEADER } from "@/i18n/locale-header";
 import { loadCsp, newNonce, withNonce } from "@/lib/csp";
 
 /**
@@ -54,9 +55,11 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set("x-nonce", nonce);
 
   const locale = pickLocale(request.cookies.get(LOCALE_COOKIE)?.value, request.headers.get("accept-language"));
+  // For pages outside [lang] (the global 404): the language they are shown in.
+  requestHeaders.set(LOCALE_HEADER, locale);
   const url = request.nextUrl.clone();
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
-  // Installed: served by the catch-all, exactly as an address no route claims.
+  // Installed: an address no route claims, so the global 404 page (a real 404, like any unknown address).
   if (wizard && setup !== "setup") url.pathname = `/${locale}/_missing${pathname}`;
   const res = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
   res.headers.set("Vary", "Cookie, Accept-Language");

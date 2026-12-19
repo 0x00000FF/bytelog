@@ -40,15 +40,17 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
   return (
     <>
       <ol className="entry-list">
-        {page.items.map((e) => (
+        {page.items.map((e) => {
+          // In a sentence the original's language is named in the page's language ("Translated from Korean").
+          const from = e.lang ? fmt(m.translate.translatedFrom, { lang: new Intl.DisplayNames([locale], { type: "language" }).of(e.lang) ?? LOCALE_NAMES[e.lang] }) : m.translate.translated;
+          return (
           <li key={e.id} className={`entry-card${e.thumbnail ? " has-thumb" : ""}`}>
             <div className="entry-card-text">
             <h2 className="entry-card-title">
               <Link href={`/e/${e.id}`} lang={e.translated ? locale : e.lang ?? undefined}>{e.title}</Link>
               {e.translated && (
                 <span className="translated-mark" role="img"
-                  aria-label={e.lang ? fmt(m.translate.translatedFrom, { lang: LOCALE_NAMES[e.lang] }) : m.translate.translated}
-                  title={e.lang ? fmt(m.translate.translatedFrom, { lang: LOCALE_NAMES[e.lang] }) : m.translate.translated}>
+                  aria-label={from} title={from}>
                   <Icon icon={faLanguage} />
                 </span>
               )}{" "}
@@ -77,7 +79,8 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
             </div>
             <EntryThumb thumb={e.thumbnail} href={`/e/${e.id}`} />
           </li>
-        ))}
+          );
+        })}
       </ol>
       {pages > 1 && (
         <nav className="pager">

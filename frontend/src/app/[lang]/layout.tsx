@@ -58,36 +58,44 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
+/** What every page sits in: providers and the header. Also the global 404 page's (app/global-not-found). */
+export async function SiteFrame({ children }: { children: React.ReactNode }) {
   await connection();
   const [locale, site] = await Promise.all([getLocale(), getSite()]);
   return (
+    <I18nProvider locale={locale} messages={MESSAGES[locale]}>
+      <ConfirmProvider>
+        <Suspense fallback={null}>
+          <VisitTracker />
+        </Suspense>
+        <header className="site-header">
+          <div className="container header-inner">
+            <div className="header-start">
+              <Link href="/" className="brand">
+                <Icon icon={faFeather} /> {site.name}
+              </Link>
+              <LanguageMenu />
+            </div>
+            <Suspense fallback={<SearchBoxFallback />}>
+              <SearchBox />
+            </Suspense>
+            <Suspense fallback={<nav className="nav" />}>
+              <HeaderNav />
+            </Suspense>
+          </div>
+        </header>
+        {children}
+      </ConfirmProvider>
+    </I18nProvider>
+  );
+}
+
+export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
+  const locale = await getLocale();
+  return (
     <html lang={locale} className={`${dotum.variable} ${batang.variable}`}>
       <body>
-        <I18nProvider locale={locale} messages={MESSAGES[locale]}>
-          <ConfirmProvider>
-            <Suspense fallback={null}>
-              <VisitTracker />
-            </Suspense>
-            <header className="site-header">
-              <div className="container header-inner">
-                <div className="header-start">
-                  <Link href="/" className="brand">
-                    <Icon icon={faFeather} /> {site.name}
-                  </Link>
-                  <LanguageMenu />
-                </div>
-                <Suspense fallback={<SearchBoxFallback />}>
-                  <SearchBox />
-                </Suspense>
-                <Suspense fallback={<nav className="nav" />}>
-                  <HeaderNav />
-                </Suspense>
-              </div>
-            </header>
-            {children}
-          </ConfirmProvider>
-        </I18nProvider>
+        <SiteFrame>{children}</SiteFrame>
       </body>
     </html>
   );
