@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n/client";
 import type { CodeSource, FileRef, ImageExif, VideoPoster, VideoSource } from "@/lib/doc/schema";
 import { FileCard } from "../doc/FileCard";
+import { VideoPlayer } from "../doc/VideoPlayer";
 import { LANGUAGES, languageName } from "../doc/highlight";
 import { Icon, faArrowsRotate, faCamera, faImage, faLink, faPen, faTrash, faUpDown, faVimeo, faXmark, faYoutube } from "../icons";
 import { frameOf } from "./poster";
@@ -281,17 +282,19 @@ function VideoControls({ node }: { node: PMNode }) {
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); setPanel(false); } catch { /* the editor reports upload errors */ } finally { setBusy(false); } };
   return (
     <div className="ed-video-view" onFocus={() => selectOnFocus(host, id)} onKeyDown={(e) => fieldKeys(e, host, id)}>
-      {url
-        ? <video ref={video} className="ed-video-player" src={url} poster={posterUrl ?? undefined} controls preload="metadata" aria-label={file?.name ?? m.editor.kinds.video}
-          onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-          onLoadedMetadata={(e) => setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} />
-        : <div className="ed-image-loading"><span className="ed-upload-spinner" /></div>}
+      <VideoPlayer className="ed-video-player" src={url} poster={posterUrl} title={file?.name ?? m.editor.kinds.video} />
       <div className="ed-video-tools">
         <button type="button" className="link-button" aria-expanded={panel} onClick={() => setPanel(!panel)}>
           <Icon icon={faCamera} /> {m.editor.video.poster}
         </button>
         {panel && (
           <div className="ed-poster-panel">
+            {/* Its own frame to pick from, apart from the player. */}
+            {url && (
+              <video ref={video} className="ed-poster-frame" src={url} muted playsInline preload="auto" aria-label={m.editor.video.scrub}
+                onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+                onLoadedMetadata={(e) => setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} />
+            )}
             <input type="range" min={0} max={duration} step={0.04} value={time} aria-label={m.editor.video.scrub}
               onChange={(e) => { const v = video.current; if (v) { v.pause(); v.currentTime = Number(e.target.value); setTime(v.currentTime); } }} />
             <button type="button" className="secondary" disabled={busy || !duration}

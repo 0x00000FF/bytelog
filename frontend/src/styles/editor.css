@@ -282,3 +282,4 @@ a.ed-embed-source:hover { text-decoration: underline; }
 @media (prefers-color-scheme: dark) {
   .ed-block.ed-active:is(.ed-image, .ed-video, .ed-table, .ed-code-block, .ed-file, .ed-link-card, .ed-math, .ed-upload, .ed-divider) { background-color: transparent; }
 }
+.ed-poster-frame { display: block; width: 12rem; max-width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; flex: none; }
