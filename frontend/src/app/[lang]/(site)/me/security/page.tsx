@@ -1,48 +1,70 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
+import { PasswordPromptProvider } from "@/components/PasswordPrompt";
 import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
-import { LoginHistory } from "./LoginHistory";
-import { PasswordForm } from "./PasswordForm";
-import { SessionList } from "./SessionList";
-import { TwoFactor } from "./TwoFactor";
-import type { Security, Session } from "./types";
+import { AccountHead } from "../_account/AccountTabs";
+import { EmailSettings } from "../_account/EmailSettings";
+import { LinkedAccounts } from "../_account/LinkedAccounts";
+import { Passkeys } from "../_account/Passkeys";
+import { PasswordForm } from "../_account/PasswordForm";
+import { TwoFactor } from "../_account/TwoFactor";
+import type { ProviderOption } from "@/lib/types";
+import type { EmailState, Identity, Passkey, Security } from "../_account/types";
 
 export async function generateMetadata() {
   const { m } = await getI18n();
   return { title: m.account.title, robots: { index: false } };
 }
 
-async function requireUser() {
+/** Email, password and two-step verification (password accounts only), passkeys. */
+async function Sections() {
   const { user } = await getAuthState();
   if (!user) redirect("/login?next=/me/security");
-}
-
-/** Password and two-step verification: only for accounts that sign in with a password. */
-async function Credentials() {
-  await requireUser();
-  const [security, { m }] = await Promise.all([apiGet<Security>("/api/me/security"), getI18n()]);
-  if (!security?.hasPassword) return null;
+  const [security, email, passkeys, identities, signIn, { m }] = await Promise.all([
+    apiGet<Security>("/api/me/security"),
+    apiGet<EmailState>("/api/me/email"),
+    apiGet<Passkey[]>("/api/me/passkeys"),
+    apiGet<Identity[]>("/api/me/identities"),
+    apiGet<ProviderOption[]>("/api/auth/sign-in-options"),
+    getI18n(),
+  ]);
+  if (!security) return null;
+  const t = m.account;
   return (
-    <>
-      <section>
-        <h2>{m.account.password.title}</h2>
-        <PasswordForm />
+    <PasswordPromptProvider account={{ username: user.username, name: user.name, avatarUrl: user.avatarUrl }}>
+      <section className="email-section">
+        <h2>{t.email.title}</h2>
+        {email && <EmailSettings initial={email} canChange={security.hasPassword} mustVerify={!!user.mustVerifyEmail} />}
       </section>
-      <section>
-        <h2>{m.account.twoFactor.title}</h2>
-        <TwoFactor initial={security.twoFactor} />
+      {security.hasPassword ? (
+        <>
+          <section>
+            <h2>{t.password.title}</h2>
+            <PasswordForm />
+          </section>
+          <section>
+            <h2>{t.twoFactor.title}</h2>
+            <TwoFactor initial={security.twoFactor} />
+          </section>
+        </>
+      ) : (
+        <p className="muted">{m.errors["account.no_password"]}</p>
+      )}
+      <section className="passkey-section">
+        <h2>{t.passkeys.title}</h2>
+        <Passkeys initial={passkeys ?? []} hasPassword={security.hasPassword} />
       </section>
-    </>
+      {((identities?.length ?? 0) > 0 || (signIn?.length ?? 0) > 0) && (
+        <section className="identity-section">
+          <h2>{t.identities.title}</h2>
+          <LinkedAccounts initial={identities ?? []} providers={signIn ?? []} hasPassword={security.hasPassword} />
+        </section>
+      )}
+    </PasswordPromptProvider>
   );
-}
-
-async function Sessions() {
-  await requireUser();
-  const sessions = await apiGet<Session[]>("/api/me/sessions");
-  return <SessionList sessions={sessions ?? []} />;
 }
 
 export default async function Page() {
@@ -50,26 +72,18 @@ export default async function Page() {
   const t = m.account;
   return (
     <>
-      <h1 className="page-title">{t.title}</h1>
+      <AccountHead active="security" />
       <div className="security-page">
         <Suspense fallback={
           <>
+            <section><h2>{t.email.title}</h2><Loading /></section>
             <section><h2>{t.password.title}</h2><Loading /></section>
             <section><h2>{t.twoFactor.title}</h2><Loading /></section>
+            <section><h2>{t.passkeys.title}</h2><Loading /></section>
           </>
         }>
-          <Credentials />
+          <Sections />
         </Suspense>
-        <section>
-          <h2>{t.sessions.title}</h2>
-          <Suspense fallback={<Loading />}>
-            <Sessions />
-          </Suspense>
-        </section>
-        <section>
-          <h2>{t.logins.title}</h2>
-          <LoginHistory />
-        </section>
       </div>
     </>
   );

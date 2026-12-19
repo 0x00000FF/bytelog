@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useConfirm } from "@/components/ConfirmDialog";
-import { Icon, faCheck, faCircleExclamation, faCopy, faFileArrowDown, faKey, faSpinner, faXmark } from "@/components/icons";
+import { Icon, faCheck, faCircleExclamation, faCopy, faFileArrowDown, faKey, faShieldHalved, faSpinner, faXmark } from "@/components/icons";
+import { usePasswordPrompt } from "@/components/PasswordPrompt";
 import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import type { TwoFactorState } from "./types";
@@ -15,7 +15,6 @@ interface Setup {
 
 type Step =
   | { kind: "idle" }
-  | { kind: "password"; action: "setup" | "regenerate" | "disable" }
   | { kind: "scan"; setup: Setup }
   | { kind: "codes"; codes: string[] };
 
@@ -30,11 +29,10 @@ function useCopied() {
 
 export function TwoFactor({ initial }: { initial: TwoFactorState }) {
   const { m, plur, errorText } = useI18n();
-  const confirm = useConfirm();
+  const askPassword = usePasswordPrompt();
   const t = m.account.twoFactor;
   const [state, setState] = useState(initial);
   const [step, setStep] = useState<Step>({ kind: "idle" });
-  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -42,7 +40,6 @@ export function TwoFactor({ initial }: { initial: TwoFactorState }) {
 
   const go = (next: Step) => {
     setStep(next);
-    setPassword("");
     setCode("");
     setErrors([]);
   };
@@ -59,24 +56,36 @@ export function TwoFactor({ initial }: { initial: TwoFactorState }) {
     }
   }
 
-  async function withPassword(e: React.FormEvent) {
-    e.preventDefault();
-    if (step.kind !== "password") return;
-    const { action } = step;
-    if (action === "disable" && !(await confirm({ message: t.confirmDisable, confirmLabel: t.disable, danger: true }))) return;
-    await run(async () => {
-      if (action === "setup") {
-        go({ kind: "scan", setup: await api<Setup>("/api/me/2fa/setup", { method: "POST", json: { password } }) });
-      } else if (action === "regenerate") {
-        const { recoveryCodes } = await api<{ recoveryCodes: string[] }>("/api/me/2fa/recovery-codes", { method: "POST", json: { password } });
-        setState((s) => ({ ...s, recoveryCodesLeft: recoveryCodes.length }));
-        go({ kind: "codes", codes: recoveryCodes });
-      } else {
-        await api("/api/me/2fa/disable", { method: "POST", json: { password } });
-        setState({ enabled: false, recoveryCodesLeft: 0 });
-        go({ kind: "idle" });
-      }
-    });
+  /** Setting up, new recovery codes and turning off all start with the current password, in a dialog. */
+  async function withPassword(action: "setup" | "regenerate" | "disable") {
+    const r = m.account.reauth[action];
+    setErrors([]);
+    try {
+      await askPassword(
+        {
+          title: r.title,
+          description: <><p>{r.what}</p><p>{r.then}</p></>,
+          confirmLabel: r.confirm,
+          danger: action === "disable",
+          icon: action === "regenerate" ? faKey : faShieldHalved,
+        },
+        async (password) => {
+          if (action === "setup") {
+            go({ kind: "scan", setup: await api<Setup>("/api/me/2fa/setup", { method: "POST", json: { password } }) });
+          } else if (action === "regenerate") {
+            const { recoveryCodes } = await api<{ recoveryCodes: string[] }>("/api/me/2fa/recovery-codes", { method: "POST", json: { password } });
+            setState((st) => ({ ...st, recoveryCodesLeft: recoveryCodes.length }));
+            go({ kind: "codes", codes: recoveryCodes });
+          } else {
+            await api("/api/me/2fa/disable", { method: "POST", json: { password } });
+            setState({ enabled: false, recoveryCodesLeft: 0 });
+            go({ kind: "idle" });
+          }
+        },
+      );
+    } catch (err) {
+      setErrors(errorText(err, m.common.requestFailed));
+    }
   }
 
   async function enable(e: React.FormEvent) {
@@ -105,33 +114,19 @@ export function TwoFactor({ initial }: { initial: TwoFactorState }) {
         <span className="spacer" />
         {step.kind === "idle" && (state.enabled ? (
           <>
-            <button type="button" className="secondary small" onClick={() => go({ kind: "password", action: "regenerate" })}>
+            <button type="button" className="secondary small" onClick={() => void withPassword("regenerate")}>
               <Icon icon={faKey} /> {t.regenerate}
             </button>
-            <button type="button" className="secondary small" onClick={() => go({ kind: "password", action: "disable" })}>
+            <button type="button" className="secondary small" onClick={() => void withPassword("disable")}>
               {t.disable}
             </button>
           </>
         ) : (
-          <button type="button" className="small" onClick={() => go({ kind: "password", action: "setup" })}>{t.setUp}</button>
+          <button type="button" className="small" onClick={() => void withPassword("setup")}>{t.setUp}</button>
         ))}
       </div>
 
-      {step.kind === "password" && (
-        <form noValidate className="security-form security-step" onSubmit={withPassword}>
-          <label>
-            <span>{m.account.password.current}</span>
-            <input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
-          </label>
-          {errorList}
-          <div className="actions">
-            <button type="submit" className={step.action === "disable" ? "danger" : undefined} disabled={busy}>
-              {busy && <Icon icon={faSpinner} spin />} {step.action === "disable" ? t.disable : t.next}
-            </button>
-            {cancel}
-          </div>
-        </form>
-      )}
+      {step.kind === "idle" && errorList}
 
       {step.kind === "scan" && (
         <form noValidate className="security-form security-step" onSubmit={enable}>
