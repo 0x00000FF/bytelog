@@ -169,6 +169,7 @@ export const errors: Messages["errors"] = {
   "llm.agent_unavailable": "サーバーにエージェントが見つかりません。",
   "translate.untrusted": "サーバーエージェントで翻訳できるのは管理者が書いた投稿だけです。",
   "translate.timeout": "翻訳がタイムアウトしました。",
+  "translate.quota": "本日の自動翻訳の回数を使い切りました。",
   "sso.taken": "このアカウントはすでに別のアカウントと連携しています。",
   "sso.provider_linked": "このサービスはすでに連携しています。",
   "sso.last_method": "ほかにログインする方法がないため解除できません。",

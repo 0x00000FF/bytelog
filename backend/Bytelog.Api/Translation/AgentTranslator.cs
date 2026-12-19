@@ -24,6 +24,11 @@ public sealed class TranslationOptions
 {
     public const string Section = "Translation";
     public List<AgentConfig> Agents { get; set; } = [];
+    /// <summary>
+    /// Translations made in a day for one author who is not an admin. Each is a call paid for with
+    /// the site's key, and every saved edit asks for new ones.
+    /// </summary>
+    public int MemberDailyLimit { get; set; } = 30;
 }
 
 /// <summary>An agent as the admin page sees it.</summary>

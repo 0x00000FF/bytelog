@@ -168,6 +168,7 @@ export const errors = {
   "llm.agent_unavailable": "서버에서 에이전트를 찾을 수 없습니다.",
   "translate.untrusted": "관리자가 쓴 글만 서버 에이전트로 번역할 수 있습니다.",
   "translate.timeout": "번역 시간이 초과되었습니다.",
+  "translate.quota": "오늘 자동 번역할 수 있는 횟수를 모두 썼습니다.",
   "sso.taken": "이미 다른 계정에 연결된 계정입니다.",
   "sso.provider_linked": "이 서비스는 이미 연결되어 있습니다.",
   "sso.last_method": "로그인할 다른 방법이 없어 해제할 수 없습니다.",

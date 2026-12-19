@@ -283,3 +283,26 @@ public class ClaudeTranslatorTests
     public async Task A_bad_request_is_a_generic_error()
         => Assert.Equal("llm.error", (await RunAsync(Error(400, "invalid_request_error"))).Outcome.Error);
 }
+
+public class TranslationBudgetTests
+{
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 12, 19, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
+    public void AMemberGetsSoManyADayAndTheDayMovesOn()
+    {
+        var clock = new Clock();
+        var budget = new Bytelog.Api.Translation.TranslationBudget(3, clock);
+        Assert.True(budget.TrySpend(7) && budget.TrySpend(7) && budget.TrySpend(7));
+        Assert.False(budget.TrySpend(7));
+        Assert.True(budget.TrySpend(8));           // another author has their own
+        clock.Now += TimeSpan.FromHours(23);
+        Assert.False(budget.TrySpend(7));
+        clock.Now += TimeSpan.FromHours(1);
+        Assert.True(budget.TrySpend(7));
+    }
+}

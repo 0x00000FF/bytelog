@@ -169,6 +169,7 @@ export const errors: Messages["errors"] = {
   "llm.agent_unavailable": "The agent isn't installed on the server.",
   "translate.untrusted": "Only posts written by an admin can be translated by a server agent.",
   "translate.timeout": "Translation timed out.",
+  "translate.quota": "Today's automatic translations are used up.",
   "sso.taken": "That account is already linked to another account.",
   "sso.provider_linked": "This service is already linked.",
   "sso.last_method": "It's your only way to sign in, so it can't be removed.",

@@ -7,8 +7,9 @@ namespace Bytelog.Api.Translation;
 /// </summary>
 public sealed class TranslationWorker(
     TranslationQueue queue, TranslationRepository repo, LlmSettingsStore settings, LlmTranslator translator,
-    TimeProvider clock, ILogger<TranslationWorker> log) : BackgroundService
+    TimeProvider clock, ILogger<TranslationWorker> log, Microsoft.Extensions.Options.IOptions<TranslationOptions> options) : BackgroundService
 {
+    private readonly TranslationBudget _budget = new(options.Value.MemberDailyLimit, clock);
     private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(15);
     private TimeSpan _backoff = MinBackoff;
@@ -61,6 +62,12 @@ public sealed class TranslationWorker(
             {
                 // A post is untrusted text; a server agent only ever sees what an admin wrote.
                 await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, TranslationOutcome.Fail("translate.untrusted"));
+                continue;
+            }
+
+            if (!source.AuthorIsAdmin && !_budget.TrySpend(source.AuthorId))
+            {
+                await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, TranslationOutcome.Fail("translate.quota"));
                 continue;
             }
 

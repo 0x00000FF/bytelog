@@ -30,7 +30,7 @@ public sealed class TranslationRow
 /// <summary>The post as the worker translates it.</summary>
 /// <param name="AuthorIsAdmin">The author is an admin now (a server agent translates only theirs).</param>
 public sealed record TranslationSource(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin = false,
-    string Format = Docs.BodyFormats.Text);
+    string Format = Docs.BodyFormats.Text, long AuthorId = 0);
 
 public sealed class TranslationRepository(NpgsqlDataSource db)
 {
@@ -72,13 +72,13 @@ public sealed class TranslationRepository(NpgsqlDataSource db)
     public async Task<TranslationSource?> GetSourceAsync(long entryId)
     {
         await using var conn = await db.OpenConnectionAsync();
-        var row = await conn.QuerySingleOrDefaultAsync<(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin, string Format)>("""
+        var row = await conn.QuerySingleOrDefaultAsync<(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin, string Format, long AuthorId)>("""
             SELECT e.lang, e.title, e.body, e.revision, (e.parent_id IS NULL AND e.ciphertext IS NULL) AS translatable,
-                   COALESCE(u.is_admin, false) AS author_is_admin, e.format
+                   COALESCE(u.is_admin, false) AS author_is_admin, e.format, e.author_id
             FROM entries e LEFT JOIN users u ON u.id = e.author_id
             WHERE e.id = @entryId AND e.deleted_at IS NULL
             """, new { entryId });
-        return row == default ? null : new TranslationSource(row.Lang, row.Title, row.Body, row.Revision, row.Translatable, row.AuthorIsAdmin, row.Format);
+        return row == default ? null : new TranslationSource(row.Lang, row.Title, row.Body, row.Revision, row.Translatable, row.AuthorIsAdmin, row.Format, row.AuthorId);
     }
 
     /// <summary>Stores a finished translation, unless the row moved on meanwhile (see <see cref="TranslationRules.ShouldStore"/>).</summary>
