@@ -139,7 +139,7 @@ export function EmailSettings({ initial, canChange, mustVerify }: { initial: Ema
       {sent && <p className="success email-sent" role="status"><Icon icon={faCheck} /> {t.sent}</p>}
 
       {editing && (
-        <form noValidate className="security-form security-step" onSubmit={change}>
+        <form method="post" noValidate className="security-form security-step" onSubmit={change}>
           <label>
             <span>{t.newAddress}</span>
             <input type="email" name="email" autoComplete="email" value={address} onChange={(e) => setAddress(e.target.value)} required autoFocus />

@@ -61,7 +61,7 @@ export function IntegrationsForm() {
 
   const keySet = !!s?.apiKeySet;
   return (
-    <form noValidate className="settings-list site-settings llm-settings integrations-settings"
+    <form method="post" noValidate className="settings-list site-settings llm-settings integrations-settings"
       onSubmit={(e) => { e.preventDefault(); if (apiKey.trim()) void save(apiKey.trim(), "save"); }}>
       {loadError && <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>}
       <section>

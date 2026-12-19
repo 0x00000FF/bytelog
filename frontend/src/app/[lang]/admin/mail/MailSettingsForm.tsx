@@ -122,7 +122,7 @@ export function MailSettingsForm() {
 
   return (
     <div className="mail-settings-page">
-      <form noValidate className="settings-list site-settings mail-settings"
+      <form method="post" noValidate className="settings-list site-settings mail-settings"
         onSubmit={(e) => { e.preventDefault(); void put(password || null, "save"); }}>
         {loadError && <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>}
         <section>
@@ -213,7 +213,7 @@ export function MailSettingsForm() {
         </div>
       </form>
 
-      <form noValidate className="settings-list site-settings mail-test" onSubmit={sendTest}>
+      <form method="post" noValidate className="settings-list site-settings mail-test" onSubmit={sendTest}>
         <section>
           <h2>{t.test}</h2>
           <ul className="setting-rows">

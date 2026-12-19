@@ -78,7 +78,7 @@ export function SiteSettingsForm() {
   const pending = !d && !loadError && <Loading />;
 
   return (
-    <form noValidate className="settings-list site-settings" onSubmit={save}>
+    <form method="post" noValidate className="settings-list site-settings" onSubmit={save}>
       {loadError && <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>}
       <section>
         <h2>{t.general}</h2>

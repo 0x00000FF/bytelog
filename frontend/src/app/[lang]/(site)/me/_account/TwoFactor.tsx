@@ -129,7 +129,7 @@ export function TwoFactor({ initial }: { initial: TwoFactorState }) {
       {step.kind === "idle" && errorList}
 
       {step.kind === "scan" && (
-        <form noValidate className="security-form security-step" onSubmit={enable}>
+        <form method="post" noValidate className="security-form security-step" onSubmit={enable}>
           <div className="totp-setup">
             {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL from the API */}
             <img className="totp-qr" src={step.setup.qr} alt={t.qrAlt} width={176} height={176} />

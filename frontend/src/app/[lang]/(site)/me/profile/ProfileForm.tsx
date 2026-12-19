@@ -55,7 +55,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
   }
 
   return (
-    <form noValidate className="profile-form" onSubmit={save}>
+    <form method="post" noValidate className="profile-form" onSubmit={save}>
       <div className="avatar-edit">
         <Avatar name={displayName || profile.username} url={shownUrl} size={96} />
         <div className="avatar-actions">

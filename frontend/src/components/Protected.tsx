@@ -96,7 +96,7 @@ export function ProtectedContent({ protection, children, onUnlocked }: {
   if (checking) return null;
 
   return (
-    <form noValidate
+    <form method="post" noValidate
       className="unlock"
       onSubmit={(e) => {
         e.preventDefault();

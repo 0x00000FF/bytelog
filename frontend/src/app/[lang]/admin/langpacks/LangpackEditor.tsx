@@ -275,7 +275,7 @@ export function LangpackEditor({ code }: { code: string }) {
   const pack = detail.pack;
 
   return (
-    <form noValidate className="langpack-editor" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+    <form method="post" noValidate className="langpack-editor" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <h1 className="admin-title">
         <span lang={pack.code} dir={pack.dir}>{pack.name}</span> <code className="langpack-code">{pack.code}</code>
         {pack.builtin && <> <span className="badge">{t.builtin}</span></>}

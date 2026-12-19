@@ -50,7 +50,7 @@ export function ProtectedGate({ post, onUnlock }: { post: Entry; onUnlock: (pass
               <time dateTime={post.createdAt}>{dateTime(post.createdAt)}</time>
             </div>
           </header>
-          <form noValidate className="auth-form unlock" onSubmit={submit}>
+          <form method="post" noValidate className="auth-form unlock" onSubmit={submit}>
             <label className="auth-field">
               <span className="auth-label">{m.common.password}</span>
               <span className="auth-input">

@@ -147,7 +147,7 @@ function NewPack({ onCreated }: { onCreated: (p: AdminPack) => void }) {
   }
 
   return (
-    <form noValidate className="settings-list langpack-new" onSubmit={create}>
+    <form method="post" noValidate className="settings-list langpack-new" onSubmit={create}>
       <section>
         <h2>{t.create}</h2>
         <ul className="setting-rows">

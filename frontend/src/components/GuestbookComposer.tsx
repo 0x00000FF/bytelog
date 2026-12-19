@@ -158,7 +158,7 @@ export function GuestbookComposer({
   }
 
   return (
-    <form noValidate className={`composer guestbook-composer${compact ? " compact" : ""}`} onSubmit={submit}>
+    <form method="post" noValidate className={`composer guestbook-composer${compact ? " compact" : ""}`} onSubmit={submit}>
       {offer && (
         <div className="draft-offer">
           <span><Icon icon={faFloppyDisk} /> {fmt(m.composer.draft.offer, { date: dateTime(offer.updatedAt) })}</span>

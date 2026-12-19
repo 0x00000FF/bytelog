@@ -155,7 +155,7 @@ export function LlmSettingsForm() {
   const inList = !!models?.some((x) => x.id === model.trim());
 
   return (
-    <form noValidate className="settings-list site-settings llm-settings"
+    <form method="post" noValidate className="settings-list site-settings llm-settings"
       onSubmit={(e) => { e.preventDefault(); void put(apiKey.trim() || null, "save"); }}>
       {loadError && <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>}
       <section>

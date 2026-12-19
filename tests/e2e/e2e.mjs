@@ -503,6 +503,19 @@ await page.click('header a.brand');
 await page.waitForSelector("aside.sidebar", { state: "visible", timeout: 5000 }).catch(() => {});
 check("site sidebar comes back after leaving admin", await page.locator("aside.sidebar").isVisible());
 
+// A form sent before the page's scripts run (slow network, quick hands) goes as a POST: no
+// password in the address bar, the history or any log.
+{
+  const nojs = await browser.newContext({ javaScriptEnabled: false });
+  const np = await nojs.newPage();
+  await np.goto(`${WEB}/login`);
+  await np.fill('input[name="username"]', "someone");
+  await np.fill('input[type="password"]', "secret-before-hydration");
+  await Promise.all([np.waitForLoadState("load"), np.click('.auth-form button[type="submit"]')]);
+  check("a login form sent before hydration keeps the password out of the URL", !np.url().includes("secret-before-hydration"), np.url());
+  await nojs.close();
+}
+
 // Feeds: a filter the API refuses is a missing feed (404), never a server error.
 for (const f of ["rss.xml", "atom.xml"]) {
   const codes = await Promise.all(["tag=%ZZ", "tag=%E0%A4%A", "category=%ZZ"].map(async (q) => (await fetch(`${WEB}/${f}?${q}`)).status));

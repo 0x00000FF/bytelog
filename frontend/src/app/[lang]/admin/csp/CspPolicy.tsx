@@ -39,7 +39,7 @@ export function CspPolicy() {
   return (
     <>
       {loadError && <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>}
-      <form noValidate className="settings-list csp-settings" onSubmit={save}>
+      <form method="post" noValidate className="settings-list csp-settings" onSubmit={save}>
         <section>
           <h2>{t.mode}</h2>
           {s ? (

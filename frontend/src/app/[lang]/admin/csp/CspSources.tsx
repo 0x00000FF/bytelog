@@ -67,7 +67,7 @@ export function CspSources() {
   }
 
   return (
-    <form noValidate className="settings-list csp-settings" onSubmit={save}>
+    <form method="post" noValidate className="settings-list csp-settings" onSubmit={save}>
       {loadError && <p className="error"><Icon icon={faCircleExclamation} /> {m.common.loadFailed}</p>}
 
       <section className="csp-presets">

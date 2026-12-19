@@ -454,7 +454,7 @@ export function CategoryManager() {
 
       <div className="sr-only" role="status" aria-live="assertive">{said}</div>
 
-      <form noValidate
+      <form method="post" noValidate
         className="row new-category"
         onSubmit={async (e) => {
           e.preventDefault();

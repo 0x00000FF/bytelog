@@ -218,7 +218,7 @@ export function AuthForm({ mode, requireEmail = false, alternatives, notice, foo
       )}
       {sent && <div className="auth-alert ok auth-sent" role="status"><Icon icon={faCheck} /><p>{m.auth.verificationSent}</p></div>}
 
-      <form noValidate className="auth-form" onSubmit={submit}>
+      <form method="post" noValidate className="auth-form" onSubmit={submit}>
         {step === "password" ? (
           <>
             <Field icon={faUser} label={m.auth.username}>

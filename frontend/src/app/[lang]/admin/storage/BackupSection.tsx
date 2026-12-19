@@ -101,7 +101,7 @@ export function BackupSection({ onRecorded }: { onRecorded: () => void }) {
   return (
     <section>
       <h2><Icon icon={faBoxArchive} /> {t.title}</h2>
-      <form noValidate className="backup-form" onSubmit={submit}>
+      <form method="post" noValidate className="backup-form" onSubmit={submit}>
         <ul className="setting-rows">
           <li>
             <label className="check">

@@ -41,7 +41,7 @@ export function PasswordForm() {
   }
 
   return (
-    <form noValidate className="security-box security-form password-form" onSubmit={submit}>
+    <form method="post" noValidate className="security-box security-form password-form" onSubmit={submit}>
       <label>
         <span>{t.current}</span>
         <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />

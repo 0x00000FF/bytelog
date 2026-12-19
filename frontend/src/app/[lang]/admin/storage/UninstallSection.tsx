@@ -164,7 +164,7 @@ export function UninstallSection({ onBackupFirst }: { onBackupFirst: () => void 
         onCancel={(e) => { e.preventDefault(); close(); }}
         onClick={(e) => { if (e.target === dialog.current) close(); }}>
         {step && (
-          <form noValidate onSubmit={submit}>
+          <form method="post" noValidate onSubmit={submit}>
             <header className="password-prompt-head">
               <span className="password-prompt-emblem danger" aria-hidden="true"><Icon icon={faTrash} /></span>
               <h2 id={`${id}-title`}>{t.dialogTitle}</h2>

@@ -142,7 +142,7 @@ function CredentialEditor({ provider, onClose, onSaved }: {
   }
 
   return (
-    <form noValidate className="credential-editor" onSubmit={(e) => {
+    <form method="post" noValidate className="credential-editor" onSubmit={(e) => {
       e.preventDefault();
       void run(() => api<CommentSettings>(`/api/admin/settings/oauth/${provider.key}`, { method: "PUT", json: { clientId, clientSecret: secret } }));
     }}>
@@ -213,7 +213,7 @@ function OidcEditor({ provider, settings, onClose, onSaved }: {
   }
 
   return (
-    <form noValidate className="credential-editor oidc-editor" onSubmit={(e) => {
+    <form method="post" noValidate className="credential-editor oidc-editor" onSubmit={(e) => {
       e.preventDefault();
       void run(() => api<CommentSettings>("/api/admin/settings/oidc", {
         method: "PUT", json: { displayName, issuer, clientId, clientSecret: secret, scopes },

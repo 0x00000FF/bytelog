@@ -149,7 +149,7 @@ export function Passkeys({ initial, hasPassword }: { initial: Passkey[]; hasPass
                 <tr key={p.id} data-passkey={p.id}>
                   <td className="passkey-name">
                     {renaming?.id === p.id ? (
-                      <form noValidate className="passkey-rename" onSubmit={rename}>
+                      <form method="post" noValidate className="passkey-rename" onSubmit={rename}>
                         <input name="passkeyName" aria-label={t.name} value={renaming.name} maxLength={NAME_MAX} autoFocus autoComplete="off"
                           onChange={(e) => setRenaming({ id: p.id, name: e.target.value })}
                           onKeyDown={(e) => { if (e.key === "Escape") setRenaming(null); }} />
@@ -203,7 +203,7 @@ export function Passkeys({ initial, hasPassword }: { initial: Passkey[]; hasPass
       )}
 
       {step.kind === "name" && (
-        <form noValidate className="security-box security-form passkey-step" onSubmit={create}>
+        <form method="post" noValidate className="security-box security-form passkey-step" onSubmit={create}>
           <label>
             <span>{t.name}</span>
             <input name="passkeyName" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX} required autoFocus autoComplete="off" />

@@ -125,7 +125,7 @@ export function PasswordPromptProvider({ account, children }: { account: PromptA
         onClick={(e) => { if (e.target === dialog.current) cancel(); }}
       >
         {o && (
-          <form noValidate onSubmit={submit}>
+          <form method="post" noValidate onSubmit={submit}>
             <header className="password-prompt-head">
               <span className={`password-prompt-emblem${o.danger ? " danger" : ""}`} aria-hidden="true">
                 <Icon icon={o.icon ?? faShieldHalved} />
