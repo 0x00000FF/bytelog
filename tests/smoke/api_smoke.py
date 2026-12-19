@@ -2395,6 +2395,76 @@ check("deletion: the admin lists, reads and restores it", gbr in {x["id"] for x 
 admin.delete(f"{E}/{gbe}")
 admin.delete(f"{E}/{dp}")
 
+# deleting a post: its whole thread goes ----------------------------------------------------------
+# Every reply and deeper reply goes with the post, as completely: content, history, files, drafts;
+# nothing left for admins to read or restore. Files nothing else uses go too, rows and bytes. When
+# the runner says where (BYTELOG_SMOKE_FILES: the API's Files:Path; BYTELOG_SMOKE_DB: its database,
+# read through the compose file's postgres), the bytes on disk and the rows are checked as well.
+import subprocess
+SMOKE_FILES = os.environ.get("BYTELOG_SMOKE_FILES")
+SMOKE_DB = os.environ.get("BYTELOG_SMOKE_DB")
+COMPOSE = os.environ.get("BYTELOG_SMOKE_COMPOSE") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "compose.yaml")
+def on_disk(fid):
+    n = fid.replace("-", "")
+    return os.path.exists(os.path.join(SMOKE_FILES, n[:2], n[2:4], n))
+def sql(q):
+    return subprocess.run(["docker", "compose", "-f", COMPOSE, "exec", "-T", "postgres", "psql", "-U", "bytelog", "-d", SMOKE_DB, "-qAt", "-c", q],
+                          capture_output=True, text=True, check=True).stdout.strip()
+tp = create(admin, title="통째로 지울 글", body="글 본문", tags=["통째로"]).json()["id"]
+f_only = upload_bytes(alice, "only.txt", b"only in this thread\n")
+f_old = upload_bytes(alice, "old.txt", b"only in an old version\n")
+f_shared = upload_bytes(alice, "shared.txt", b"also elsewhere\n")
+tr = create(alice, parentId=tp, body="첫 댓글", fileIds=[f_old["id"]]).json()["id"]
+check("purge: a comment edited (its old version shows another file)", alice.put(f"{E}/{tr}", json={"body": "고친 댓글", "fileIds": [f_only["id"], f_shared["id"]]}).status_code == 204)
+tdeep = create(bob, parentId=tr, body="대댓글").json()["id"]
+twd = create(bob, parentId=tp, body="bob이 지운 댓글").json()["id"]
+bob.delete(f"{E}/{twd}")
+keep = create(alice, parentId=pub, body="다른 글에서도 쓰는 파일", fileIds=[f_shared["id"]]).json()["id"]
+alice.post(f"{API}/api/drafts", json={"target": f"reply:{tr}", "title": "", "sealed": False, "data": {"v": 1, "body": "답글 임시저장"}})
+thread_ids = [tp, tr, tdeep, twd]
+if SMOKE_DB:
+    internal = sql(f"SELECT string_agg(id::text, ',') FROM entries WHERE public_id IN ({','.join(repr(x) for x in thread_ids)})")
+    check("purge (db): the thread has content, history and files before", sql(f"SELECT count(*) FROM entry_revisions WHERE entry_id IN ({internal})") != "0"
+          and sql(f"SELECT count(*) FROM entry_files WHERE entry_id IN ({internal})") != "0")
+
+check("purge: the admin deletes the post", admin.delete(f"{E}/{tp}").status_code == 204)
+check("purge: the post and every reply are gone, for everyone", all(s.get(f"{E}/{x}").status_code == 404 for x in thread_ids for s in (anon, admin, alice)))
+check("purge: nothing left for admins to read or restore", all(admin.get(f"{AE}/{x}/deleted").status_code == 404 and admin.post(f"{AE}/{x}/restore").status_code == 404
+      for x in (tr, twd)) and not {tr, twd, tdeep} & {x["id"] for x in admin.get(AE, params={"kind": "comments", "deleted": "true", "pageSize": 100}).json()["items"]})
+check("purge: no history left, even for the author", alice.get(f"{E}/{tr}/revisions").status_code == 404)
+check("purge: the thread's drafts are gone", not any(d["target"] == f"reply:{tr}" for d in alice.get(f"{API}/api/drafts").json()))
+check("purge: files only the thread used are gone, even for their uploader",
+      all(s.get(f"{API}/api/files/{f['id']}").status_code == 404 for f in (f_only, f_old) for s in (alice, admin)))
+check("purge: a file another comment shows stays", anon.get(f"{API}/api/files/{f_shared['id']}").status_code == 200
+      and alice.get(f"{API}/api/files/{f_shared['id']}").status_code == 200)
+if SMOKE_FILES:
+    check("purge (disk): their bytes are gone, the shared file's stay", not on_disk(f_only["id"]) and not on_disk(f_old["id"]) and on_disk(f_shared["id"]))
+else:
+    print("  (purge: BYTELOG_SMOKE_FILES not set: the files on disk are not checked)")
+if SMOKE_DB:
+    check("purge (db): no content, history, files, tags or references left in the thread",
+          sql(f"""SELECT count(*) FROM entries WHERE id IN ({internal})
+                  AND (body <> '' OR ciphertext IS NOT NULL OR deleted_at IS NULL OR deleted_by IS NOT NULL OR (parent_id IS NOT NULL AND title IS NOT NULL))""") == "0"
+          and all(sql(f"SELECT count(*) FROM {t} WHERE entry_id IN ({internal})") == "0"
+                  for t in ("entry_revisions", "entry_files", "entry_tags", "entry_references", "entry_translations", "entry_thumbnails"))
+          and sql(f"SELECT count(*) FROM files WHERE id IN ('{f_only['id']}', '{f_old['id']}')") == "0"
+          and sql(f"SELECT count(*) FROM files WHERE id = '{f_shared['id']}'") == "1" and sql("SELECT count(*) FROM file_purges") == "0")
+else:
+    print("  (purge: BYTELOG_SMOKE_DB not set: the rows are checked through the API only)")
+
+# The admin's bulk delete and the guestbook do the same.
+bp = create(admin, title="일괄로 지울 글", body="본문").json()["id"]
+bf = upload_bytes(bob, "bulk.txt", b"bulk\n")
+br = create(bob, parentId=bp, body="일괄 삭제될 댓글", fileIds=[bf["id"]]).json()["id"]
+check("purge: bulk-deleting a post takes its thread", admin.post(f"{AE}/delete", json={"ids": [bp]}).json() == 1
+      and bob.get(f"{E}/{br}").status_code == 404 and bob.get(f"{API}/api/files/{bf['id']}").status_code == 404)
+ge = alice.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "지울 방명록"})}).json()["id"]
+gr = admin.post(E, json={"parentId": ge, "format": "doc", "body": gb_text("1", {"t": "방명록 답글"})}).json()["id"]
+check("purge: deleting a guestbook entry takes its replies", alice.delete(f"{E}/{ge}").status_code == 204
+      and admin.get(f"{E}/{gr}").status_code == 404 and admin.get(f"{AE}/{gr}/deleted").status_code == 404
+      and ge not in {x["entry"]["id"] for x in anon.get(GB).json()["items"]})
+admin.delete(f"{E}/{keep}")
+
 # storage ---------------------------------------------------------------------------------------
 r = admin.get(f"{API}/api/admin/storage")
 st = r.json() if r.ok else {}

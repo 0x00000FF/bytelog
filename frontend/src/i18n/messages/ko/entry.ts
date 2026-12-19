@@ -11,7 +11,7 @@ export const entry = {
   edited: "(수정됨)",
   reply: "답글",
   history: "기록",
-  confirmDeletePost: "이 글을 삭제할까요? 댓글은 남습니다.",
+  confirmDeletePost: "이 글을 삭제할까요? 댓글도 모두 삭제됩니다.",
   confirmDeleteReply: "이 댓글을 삭제할까요?",
   deletedByAuthor: "삭제된 댓글입니다.",
   deletedByAdmin: "관리자가 삭제한 댓글입니다.",

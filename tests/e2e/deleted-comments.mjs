@@ -1,7 +1,8 @@
 // Deleted comments: a comment its author deletes leaves "deleted" in its place (nothing else of it);
 // one an admin deletes goes, with a mark only while replies hang under it. Admins read what a deleted
 // comment said and restore it, from the post and from the admin's comment list; a restored comment
-// says so. The guestbook's replies the same. Phone width too. Cleans up after itself.
+// says so. The guestbook's replies the same. Deleting the post takes every comment along. Phone width
+// too. Cleans up after itself.
 //
 //   node deleted-comments.mjs [screenshot-dir]      (dev site on :3000, API on :5080)
 import { chromium } from "playwright-core";
@@ -139,8 +140,19 @@ await phone.locator(`#e-${held}`).waitFor();
 check("phone: nothing runs off the side", await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
 await phone.screenshot({ path: `${SHOTS}/deleted-comments-phone.png`, fullPage: true });
 
+// ---- deleting the post takes the whole thread, deleted comments included ----------------------------------
+const goner = await comment(mp, `지워질 댓글 ${RUN}`);
+await api(mp, "DELETE", `/api/entries/${goner}`);
+await ap.goto(`${WEB}/e/${post}`);
+await ap.locator(".entry-page .entry-actions button", { hasText: "삭제" }).click();
+await confirmDialog(ap, true);
+await ap.waitForURL(`${WEB}/`);
+check("the post's comments are gone with it", (await Promise.all([withdrawn, removed, held, goner].map(async (id) => (await api(ap, "GET", `/api/entries/${id}`)).status)))
+  .every((st) => st === 404));
+check("…nothing left for the admin to read or restore", (await api(ap, "GET", `/api/admin/entries/${goner}/deleted`)).status === 404
+  && (await api(ap, "POST", `/api/admin/entries/${goner}/restore`)).status === 404);
+
 // ---- clean up -------------------------------------------------------------------------------------------
-await api(ap, "DELETE", `/api/entries/${post}`);
 if (gb) await api(ap, "DELETE", `/api/entries/${gb}`);
 check("no native dialogs", nativeDialogs.length === 0, nativeDialogs);
 check("no page errors", pageErrors.length === 0, pageErrors.slice(0, 3));

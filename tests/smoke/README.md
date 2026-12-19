@@ -43,3 +43,8 @@ the API is started to reach them (Development only) and the runner says so:
 | the above, plus `CodeEmbeds__GitHubApi=http://127.0.0.1:5191` and `CodeEmbeds__GitHubRaw=http://127.0.0.1:5191/raw` | `BYTELOG_SMOKE_GIT_STANDIN=5191` | code embeds |
 | the first, plus `LinkPreviews__YouTubeThumbs=http://127.0.0.1:5192` and `LinkPreviews__VimeoOEmbed=http://127.0.0.1:5192/api/oembed.json` | `BYTELOG_SMOKE_VIDEO_STANDIN=5192` | video posters |
 | `YouTube__ApiBase=http://127.0.0.1:5193/youtube/v3` | `BYTELOG_SMOKE_YOUTUBE_STANDIN=5193` | YouTube search |
+
+Deleting a post (its whole thread goes) is checked through the API; give the runner the API's files
+folder as `BYTELOG_SMOKE_FILES` (its `Files:Path`) and its database name as `BYTELOG_SMOKE_DB` (read
+with `docker compose exec postgres psql`; `BYTELOG_SMOKE_COMPOSE` names another compose file) to check
+the bytes on disk and the rows as well.

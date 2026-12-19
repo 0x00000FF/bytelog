@@ -12,7 +12,7 @@ export const entry: Messages["entry"] = {
   edited: "(編集済み)",
   reply: "返信",
   history: "履歴",
-  confirmDeletePost: "この記事を削除しますか？コメントは残ります。",
+  confirmDeletePost: "この記事を削除しますか？コメントもすべて削除されます。",
   confirmDeleteReply: "このコメントを削除しますか？",
   deletedByAuthor: "削除されたコメントです。",
   deletedByAdmin: "管理者が削除したコメントです。",

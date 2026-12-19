@@ -177,7 +177,7 @@ public sealed record ReplyRewrite(string PublicId, int Revision, EntryDraft Draf
 /// an entry and its tags, files and references are always written in one transaction.
 /// Only public ids leave this class in DTOs; internal ids are for joins.
 /// </summary>
-public sealed class EntryRepository(NpgsqlDataSource db, Translation.TranslationQueue translations)
+public sealed class EntryRepository(NpgsqlDataSource db, Translation.TranslationQueue translations, Files.FilePurger purger)
 {
     private const string EntryColumns = """
         e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
@@ -832,8 +832,10 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     }
 
     /// <summary>
-    /// Deletes an entry. A post: the row stays as a tombstone, its content, ciphertext, parts, history
-    /// and translations are removed, and its whole thread goes with it (see <see cref="GetChainAccessAsync"/>).
+    /// Deletes an entry. A post: it and every reply under it are wiped in one transaction (database
+    /// function <c>bytelog_wipe_thread</c>, migration 0031): content, ciphertext, parts, history,
+    /// translations, thumbnails and the thread's drafts; rows stay as empty tombstones. Files nothing else
+    /// uses go too, their bytes right after the commit (<see cref="Files.FilePurger"/>).
     /// A reply: only marked deleted, by its author or an admin (<paramref name="deletedBy"/>); everything
     /// it held stays for admins to read and restore (<see cref="RestoreAsync"/>), and nobody else sees it.
     /// </summary>
@@ -854,20 +856,10 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             return true;
         }
 
-        await conn.ExecuteAsync("""
-            UPDATE entries
-            SET title = '', body = '', body_text = NULL, category_id = NULL, kdf_iterations = NULL, kdf_salt = NULL, cipher_iv = NULL, ciphertext = NULL,
-                deleted_at = now(), updated_at = now()
-            WHERE id = @id
-            """, new { id }, tx);
-        await DeletePartsAsync(conn, tx, id);
-        // A deleted post's content must not survive in the history or in translations either.
-        await conn.ExecuteAsync("""
-            DELETE FROM entry_revisions WHERE entry_id = @id;
-            DELETE FROM entry_translations WHERE entry_id = @id;
-            UPDATE entries SET translate_to = '{}' WHERE id = @id;
-            """, new { id }, tx);
+        await conn.ExecuteAsync("SELECT bytelog_wipe_thread(@id)", new { id }, tx);
         await tx.CommitAsync();
+        try { await purger.PurgeAsync(); }
+        catch (Exception e) when (e is NpgsqlException or IOException) { /* the purge service tries again */ }
         return true;
     }
 

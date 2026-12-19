@@ -80,6 +80,8 @@ builder.Services.AddSingleton<Bytelog.Api.Translation.LlmTranslator>();
 Bytelog.Api.Translation.LlmHttp.Configure(builder.Services);
 builder.Services.AddHostedService<Bytelog.Api.Translation.TranslationWorker>();
 builder.Services.AddSingleton<FileStorage>();
+builder.Services.AddSingleton<Bytelog.Api.Files.FilePurger>();
+builder.Services.AddHostedService<Bytelog.Api.Files.FilePurgeService>(); // bytes of files a deleted thread took along
 Bytelog.Api.Maintenance.BackupEndpoints.AddBackups(builder.Services); // backups: one-time download tickets, the writer, the record
 Bytelog.Api.Maintenance.UninstallEndpoints.AddUninstall(builder.Services); // removing the install: one-time tokens, the uninstaller
 // Cookie and 2FA-ticket keys live with the site's storage (removing the install removes them too).
