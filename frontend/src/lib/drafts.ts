@@ -2,6 +2,7 @@
 
 import { api } from "./api-client";
 import type { EncryptedFileRef, Sealed } from "./protected-crypto";
+import type { Locale } from "@/i18n/config";
 import type { FileInfo, Visibility } from "./types";
 import type { ReferenceRow } from "@/components/ReferenceEditor";
 
@@ -16,6 +17,9 @@ export interface ComposerState {
   refs: ReferenceRow[];
   plainFiles: FileInfo[];
   encryptedFiles: EncryptedFileRef[];
+  /** Posts: the language written in and the languages to translate into (absent in older drafts). */
+  lang?: Locale;
+  translateTo?: Locale[];
 }
 
 export interface DraftSummary {

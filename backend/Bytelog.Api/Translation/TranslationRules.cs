@@ -123,6 +123,12 @@ public static class TranslationRules
     }
 
     /// <summary>
+    /// A server agent runs on the server with the server user's files in reach, and a post could try to
+    /// steer it: so it translates only posts whose author is an admin.
+    /// </summary>
+    public static bool MayTranslateWith(string provider, bool authorIsAdmin) => provider != LlmProviders.Agent || authorIsAdmin;
+
+    /// <summary>
     /// A finished translation is stored only if its row still asks for exactly that: still pending,
     /// for the revision that was translated, from the language the post is still written in. An
     /// edit in the meantime re-queued the row at a newer revision, and that run will store instead.

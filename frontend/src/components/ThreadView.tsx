@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/i18n/client";
+import { LOCALE_NAMES, type Locale } from "@/i18n/config";
 import { api } from "@/lib/api-client";
 import { categoryHref, entryHref } from "@/lib/format";
 import { openPayload } from "@/lib/protected-crypto";
-import type { CommentOptions, Entry, Me, Protection, Thread, ThreadKey } from "@/lib/types";
+import type { CommentOptions, Entry, EntryTranslation, Me, Protection, Thread, ThreadKey } from "@/lib/types";
 import { GuestReply } from "./GuestReply";
 import { SignInOptions } from "./SignInOptions";
 import { Composer } from "./Composer";
@@ -16,7 +17,9 @@ import { Files, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
-import { Icon, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faTrash } from "./icons";
+import {
+  Icon, faCircleExclamation, faClockRotateLeft, faFolder, faPen, faQuoteLeft, faReply, faRotateLeft, faSpinner, faTrash,
+} from "./icons";
 import { useConfirm } from "./ConfirmDialog";
 
 const NO_OPTIONS: CommentOptions = { members: true, guests: false, providers: [] };
@@ -159,12 +162,18 @@ function ReplyBox({ parent, replyKey, startOpen = false, onClose }: {
 function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
   entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean;
 }) {
-  const { m, dateTime, errorText } = useI18n();
+  const { m, dateTime, errorText, locale } = useI18n();
   const confirm = useConfirm();
   const router = useRouter();
   const [replying, setReplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isRoot = entry.parentId === null;
+  // A post's finished translations; the one in the page's language is shown first.
+  const translations = isRoot && !entry.protection ? entry.translations ?? [] : [];
+  const done = translations.filter((t) => t.status === "done" && t.lang !== entry.lang);
+  const [shown, setShown] = useState<Locale | null>(() =>
+    entry.lang !== locale && done.some((t) => t.lang === locale) ? locale : null);
+  const current = done.find((t) => t.lang === shown) ?? null;
 
   if (entry.deleted) {
     return <article className="entry deleted"><p className="muted">{m.entry.deletedNotice}</p></article>;
@@ -182,9 +191,9 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
   };
 
   const TitleTag = isPage ? "h1" : "h3";
-  const header = (title: string | null | undefined) => (
+  const header = (title: string | null | undefined, lang?: string, extra?: React.ReactNode) => (
     <header>
-      {title && <TitleTag className="entry-title">{isPage ? title : <Link href={entryHref(entry.id)}>{title}</Link>}</TitleTag>}
+      {title && <TitleTag className="entry-title" lang={lang}>{isPage ? title : <Link href={entryHref(entry.id)}>{title}</Link>}</TitleTag>}
       <div className="meta">
         {entry.category && (
           <Link href={categoryHref(entry.category.slug)} className="category-link">
@@ -198,8 +207,10 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
         {entry.updatedAt !== entry.createdAt && <span className="muted">{m.entry.edited}</span>}
         <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility} />
       </div>
+      {extra}
     </header>
   );
+  const shownLang = (current?.lang ?? entry.lang) || undefined;
 
   return (
     <article className={`entry${isPage ? " entry-page" : " entry-reply"}`}>
@@ -219,8 +230,9 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
         </>
       ) : (
         <>
-          {header(entry.title)}
-          <PlainText text={entry.body} />
+          {header(current ? current.title ?? entry.title : entry.title, shownLang,
+            (done.length > 0 || translations.some((t) => t.status !== "done")) && <TranslationBar entry={entry} done={done} shown={shown} onShow={setShown} />)}
+          <PlainText text={current ? current.body : entry.body} lang={shownLang} />
           <Files files={entry.files} />
           <References refs={entry.references} />
         </>
@@ -248,5 +260,74 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false }: {
         ? <ReplyBox parent={entry} replyKey={replyKey} startOpen onClose={() => setReplying(false)} />
         : <GuestReply parentId={entry.id} replyKey={replyKey} onDone={() => setReplying(false)} />)}
     </article>
+  );
+}
+
+/**
+ * A post's language switch (the original and each finished translation), and for its author and
+ * admins the translations still on the way or failed.
+ */
+function TranslationBar({ entry, done, shown, onShow }: {
+  entry: Entry; done: EntryTranslation[]; shown: Locale | null; onShow: (lang: Locale | null) => void;
+}) {
+  const { m, error: errorMessage, errorText } = useI18n();
+  const router = useRouter();
+  const [retrying, setRetrying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const waiting = (entry.translations ?? []).filter((t) => t.status !== "done");
+  const pending = waiting.some((t) => t.status === "pending");
+
+  // Pick up translations as they finish (for a few minutes).
+  useEffect(() => {
+    if (!pending) return;
+    let n = 0;
+    const timer = setInterval(() => {
+      if (++n > 20) clearInterval(timer);
+      else if (document.visibilityState === "visible") router.refresh();
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [pending, router]);
+
+  const retry = async () => {
+    setRetrying(true);
+    setError(null);
+    try {
+      await api(`/api/entries/${entry.id}/translations/retry`, { method: "POST" });
+      router.refresh();
+    } catch (e) {
+      setError(errorText(e, m.translate.retryFailed).join(" "));
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  return (
+    <div className="translation-bar">
+      {done.length > 0 && (
+        <div className="segmented lang-switch" role="group" aria-label={m.translate.switcher}>
+          <button type="button" className={shown === null ? "selected" : undefined} aria-pressed={shown === null} onClick={() => onShow(null)}>
+            {entry.lang ? <><span lang={entry.lang}>{LOCALE_NAMES[entry.lang]}</span> <span className="original-mark">{m.translate.original}</span></> : m.translate.original}
+          </button>
+          {done.map((t) => (
+            <button key={t.lang} type="button" lang={t.lang} className={shown === t.lang ? "selected" : undefined}
+              aria-pressed={shown === t.lang} onClick={() => onShow(t.lang)}>
+              {LOCALE_NAMES[t.lang]}
+            </button>
+          ))}
+        </div>
+      )}
+      {waiting.map((t) => (
+        <span key={t.lang} className={`translation-status ${t.status}`} title={t.error ? errorMessage(t.error) : undefined}>
+          <Icon icon={t.status === "pending" ? faSpinner : faCircleExclamation} spin={t.status === "pending"} />
+          <span lang={t.lang}>{LOCALE_NAMES[t.lang]}</span> · {m.translate.status[t.status as "pending" | "failed"]}
+        </span>
+      ))}
+      {waiting.some((t) => t.status === "failed") && (
+        <button type="button" className="link-button" onClick={retry} disabled={retrying}>
+          <Icon icon={retrying ? faSpinner : faRotateLeft} spin={retrying} /> {m.translate.retry}
+        </button>
+      )}
+      {error && <span className="error">{error}</span>}
+    </div>
   );
 }

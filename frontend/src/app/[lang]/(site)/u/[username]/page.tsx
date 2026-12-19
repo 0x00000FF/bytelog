@@ -5,7 +5,7 @@ import { Avatar } from "@/components/Avatar";
 import { EntryList } from "@/components/EntryList";
 import { Loading } from "@/components/Loading";
 import { INTL_LOCALE } from "@/i18n/config";
-import { getI18n } from "@/i18n/server";
+import { getI18n, getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { EntrySummary, Page, Profile } from "@/lib/types";
 
@@ -38,9 +38,9 @@ async function ProfileHead({ params }: { params: Params }) {
 
 async function Posts({ params, searchParams }: { params: Params; searchParams: PageProps<"/[lang]/u/[username]">["searchParams"] }) {
   const username = decodeURIComponent((await params).username);
-  const sp = await searchParams;
+  const [sp, lang] = await Promise.all([searchParams, getLocale()]);
   const page = typeof sp.page === "string" ? sp.page : "1";
-  const posts = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ author: username, page })}`);
+  const posts = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ author: username, page, lang })}`);
   return posts && posts.total > 0 && <EntryList page={posts} basePath={`/u/${encodeURIComponent(username)}`} />;
 }
 

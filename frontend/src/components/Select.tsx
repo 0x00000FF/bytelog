@@ -9,6 +9,8 @@ export interface SelectOption<T extends string> {
   /** Plain text for type-ahead when `label` is not a string. */
   text?: string;
   lang?: string;
+  /** Listed but not choosable. */
+  disabled?: boolean;
 }
 
 /**
@@ -50,9 +52,10 @@ export function Select<T extends string>({ value, options, onChange, label, clas
 
   const show = () => { setActive(selectedIndex); setOpen(true); };
   const pick = (i: number) => {
+    if (options[i]?.disabled) return;
     setOpen(false);
     trigger.current?.focus();
-    if (options[i] && options[i].value !== value) onChange(options[i].value);
+    if (options[i] && !options[i].disabled && options[i].value !== value) onChange(options[i].value);
   };
   const textOf = (o: SelectOption<T>) => (o.text ?? (typeof o.label === "string" ? o.label : String(o.value))).toLowerCase();
 
@@ -111,6 +114,7 @@ export function Select<T extends string>({ value, options, onChange, label, clas
               data-index={i}
               role="option"
               aria-selected={o.value === value}
+              aria-disabled={o.disabled || undefined}
               lang={o.lang}
               className={i === active ? "active" : undefined}
               onPointerEnter={() => setActive(i)}

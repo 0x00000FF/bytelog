@@ -2,6 +2,7 @@ using System.Text;
 using Anthropic;
 using Anthropic.Exceptions;
 using Anthropic.Models.Beta.Messages;
+using Anthropic.Models.Models;
 
 namespace Bytelog.Api.Translation;
 
@@ -112,5 +113,30 @@ public sealed class ClaudeTranslator(ILogger<ClaudeTranslator> log)
         return TranslationRules.TryParse(text.ToString(), title is not null, body.Length > 0, out var tTitle, out var tBody)
             ? new TranslationOutcome(true, tTitle, tBody)
             : TranslationOutcome.Fail("translate.invalid");
+    }
+
+    /// <summary>The models the key can use, newest first as the API lists them.</summary>
+    public async Task<LlmModelList> ListModelsAsync(string apiKey, CancellationToken ct)
+    {
+        using var client = BaseUrl is null
+            ? new AnthropicClient { ApiKey = apiKey, MaxRetries = 0, Timeout = LlmHttp.ListTimeout }
+            : new AnthropicClient { ApiKey = apiKey, BaseUrl = BaseUrl, MaxRetries = 0, Timeout = LlmHttp.ListTimeout };
+        var models = new List<LlmModel>();
+        try
+        {
+            var page = await client.Models.List(new ModelListParams { Limit = 1000 }, ct);
+            await foreach (var m in page.Paginate(ct))
+                if (LlmProviders.IsModelId(m.ID)) models.Add(new LlmModel(m.ID, m.DisplayName));
+        }
+        catch (AnthropicUnauthorizedException) { return LlmModelList.Fail("llm.auth"); }
+        catch (AnthropicForbiddenException) { return LlmModelList.Fail("llm.auth"); }
+        catch (AnthropicRateLimitException) { return LlmModelList.Fail("llm.rate_limited"); }
+        catch (Exception e) when (e is AnthropicServiceException or AnthropicIOException or HttpRequestException
+            or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            log.LogInformation("Model list from anthropic failed: {Type}", e.GetType().Name);
+            return LlmModelList.Fail("llm.models_unavailable");
+        }
+        return new LlmModelList(models.DistinctBy(m => m.Id).ToList());
     }
 }

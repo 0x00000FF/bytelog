@@ -13,5 +13,7 @@ import { errors } from "./errors";
 import { account } from "./account";
 import { users } from "./users";
 import { site } from "./site";
+import { logins } from "./logins";
+import { translate } from "./translate";
 
-export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site };
+export const ja: Messages = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate };

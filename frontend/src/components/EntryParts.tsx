@@ -7,9 +7,9 @@ import { Citation, type CitationProps } from "./Citation";
 import { Icon, faFileArrowDown, faQuoteLeft } from "./icons";
 
 /** Plain text only: React escapes it, CSS keeps line breaks. Never rendered as markup. */
-export function PlainText({ text }: { text: string }) {
+export function PlainText({ text, lang }: { text: string; lang?: string }) {
   if (!text) return null;
-  return <div className="plain body-text">{text}</div>;
+  return <div className="plain body-text" lang={lang}>{text}</div>;
 }
 
 export function Files({ files }: { files: FileInfo[] }) {

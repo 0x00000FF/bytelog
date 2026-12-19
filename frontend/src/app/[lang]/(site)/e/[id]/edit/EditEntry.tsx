@@ -37,6 +37,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
   }
 
   const payload = unlocked?.payload ?? null;
+  const language = { lang: entry.lang, translateTo: entry.translateTo };
   const initial: ComposerInitial = payload
     ? {
         visibility: entry.visibility,
@@ -49,6 +50,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
         encryptedFiles: payload.files,
         password: unlocked!.password,
         protection: isRoot && entry.protection ? { salt: entry.protection.salt, iterations: entry.protection.iterations } : undefined,
+        ...language,
       }
     : {
         visibility: entry.visibility,
@@ -59,6 +61,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
         references: referenceInputs(entry),
         plainFiles: entry.files,
         encryptedFiles: [],
+        ...language,
       };
 
   const threadKey = !isRoot && postProtection && unlocked

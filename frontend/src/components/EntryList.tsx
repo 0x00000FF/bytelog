@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useI18n } from "@/i18n/client";
+import { LOCALE_NAMES } from "@/i18n/config";
 import { categoryHref } from "@/lib/format";
 import type { EntrySummary, Page } from "@/lib/types";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
-import { Icon, faChevronLeft, faChevronRight, faFolder, faReply, faTag } from "./icons";
+import { Icon, faChevronLeft, faChevronRight, faFolder, faLanguage, faReply, faTag } from "./icons";
+import "@/styles/translate.css";
 
 export function TagList({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
@@ -29,7 +31,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
   query?: Record<string, string>;
   showAllBadges?: boolean;
 }) {
-  const { m, dateTime } = useI18n();
+  const { m, fmt, dateTime, locale } = useI18n();
   if (page.items.length === 0) return <p className="empty">{m.entry.noPosts}</p>;
   const pages = Math.max(1, Math.ceil(page.total / page.pageSize));
   const href = (p: number) => `${basePath}?${new URLSearchParams({ ...query, page: String(p) })}`;
@@ -40,9 +42,17 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
         {page.items.map((e) => (
           <li key={e.id} className="entry-card">
             <h2 className="entry-card-title">
-              <Link href={`/e/${e.id}`}>{e.title}</Link> <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
+              <Link href={`/e/${e.id}`} lang={e.translated ? locale : e.lang ?? undefined}>{e.title}</Link>
+              {e.translated && (
+                <span className="translated-mark" role="img"
+                  aria-label={e.lang ? fmt(m.translate.translatedFrom, { lang: LOCALE_NAMES[e.lang] }) : m.translate.translated}
+                  title={e.lang ? fmt(m.translate.translatedFrom, { lang: LOCALE_NAMES[e.lang] }) : m.translate.translated}>
+                  <Icon icon={faLanguage} />
+                </span>
+              )}{" "}
+              <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
             </h2>
-            {e.excerpt && <p className="excerpt plain">{e.excerpt}</p>}
+            {e.excerpt && <p className="excerpt plain" lang={e.translated ? locale : e.lang ?? undefined}>{e.excerpt}</p>}
             <div className="meta">
               {e.category && (
                 <Link href={categoryHref(e.category.slug)} className="category-link">

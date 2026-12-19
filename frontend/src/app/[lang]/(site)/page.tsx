@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
 import { Loading } from "@/components/Loading";
 import { Icon, faTag } from "@/components/icons";
+import { getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { EntrySummary, Page } from "@/lib/types";
 
@@ -15,10 +16,10 @@ async function TagHeading({ searchParams }: { searchParams: SearchParams }) {
 }
 
 async function Entries({ searchParams }: { searchParams: SearchParams }) {
-  const sp = await searchParams;
+  const [sp, lang] = await Promise.all([searchParams, getLocale()]);
   const tag = tagOf(sp);
   const page = typeof sp.page === "string" ? sp.page : "1";
-  const data = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ page, ...(tag ? { tag } : {}) })}`);
+  const data = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ page, lang, ...(tag ? { tag } : {}) })}`);
   return data && <EntryList page={data} basePath="/" query={tag ? { tag } : {}} />;
 }
 

@@ -138,45 +138,27 @@ public class TranslationRulesTests
 }
 
 /// <summary>Runs the translator against a local stand-in for the Messages API that answers with a canned stream.</summary>
+[Collection(StandIn.Collection)]
 public class ClaudeTranslatorTests
 {
     private sealed record Seen(string Body, string? Beta, string? Auth);
 
     private static async Task<(TranslationOutcome Outcome, Seen Request)> RunAsync(
-        Func<HttpListenerResponse, Task> answer, string model = "claude-opus-5-5", string? title = "제목", string body = "본문")
+        Func<StandIn.Response, Task> answer, string model = "claude-opus-5-5", string? title = "제목", string body = "본문")
     {
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        using var http = new HttpListener();
-        http.Prefixes.Add($"http://127.0.0.1:{port}/");
-        http.Start();
-
-        Seen? seen = null;
         // Every request gets the same answer (the SDK retries some errors itself).
-        var server = Task.Run(async () =>
+        var server = new StandIn((_, res) => answer(res));
+        TranslationOutcome outcome;
+        await using (server)
         {
-            while (http.IsListening)
-            {
-                HttpListenerContext ctx;
-                try { ctx = await http.GetContextAsync(); }
-                catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
-                using var reader = new StreamReader(ctx.Request.InputStream);
-                seen = new Seen(await reader.ReadToEndAsync(), ctx.Request.Headers["anthropic-beta"], ctx.Request.Headers["authorization"]);
-                await answer(ctx.Response);
-                ctx.Response.Close();
-            }
-        });
-
-        var translator = new ClaudeTranslator(NullLogger<ClaudeTranslator>.Instance) { BaseUrl = $"http://127.0.0.1:{port}" };
-        var outcome = await translator.TranslateAsync("sk-ant-api03-test", model, "ko", "en", title, body, CancellationToken.None);
-        http.Stop();
-        await server;
-        return (outcome, seen!);
+            var translator = new ClaudeTranslator(NullLogger<ClaudeTranslator>.Instance) { BaseUrl = server.Url };
+            outcome = await translator.TranslateAsync("sk-ant-api03-test", model, "ko", "en", title, body, CancellationToken.None);
+        }
+        var last = server.Last;
+        return (outcome, new Seen(last.Body, last.Headers.GetValueOrDefault("anthropic-beta"), last.Headers.GetValueOrDefault("authorization")));
     }
 
-    private static Func<HttpListenerResponse, Task> Stream(string stopReason, params string[] blocks) => async res =>
+    private static Func<StandIn.Response, Task> Stream(string stopReason, params string[] blocks) => async res =>
     {
         res.ContentType = "text/event-stream";
         var sse = new StringBuilder();
@@ -214,7 +196,7 @@ public class ClaudeTranslatorTests
         await res.OutputStream.WriteAsync(bytes);
     };
 
-    private static Func<HttpListenerResponse, Task> Error(int status, string type) => async res =>
+    private static Func<StandIn.Response, Task> Error(int status, string type) => async res =>
     {
         res.StatusCode = status;
         res.ContentType = "application/json";

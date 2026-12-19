@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
+import { LOCALE_NAMES, LOCALES, isLocale, type Locale } from "@/i18n/config";
 import { ApiError, api, uploadFile } from "@/lib/api-client";
 import {
   deleteDraft, draftTarget, findDraft, loadDraft, storeDraft, type ComposerState, type DraftSummary,
@@ -17,7 +18,7 @@ import { ReferenceEditor, toInput, toRow, type ReferenceRow } from "./ReferenceE
 import { useCryptoErrorText } from "./Protected";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
-import { Icon, faFolder, faCircleExclamation, faFloppyDisk, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
+import { Icon, faFolder, faCircleExclamation, faFloppyDisk, faGlobe, faLanguage, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
 import { Select } from "./Select";
 
 export interface ComposerInitial {
@@ -32,7 +33,15 @@ export interface ComposerInitial {
   password?: string;
   /** A protected post's current salt and iterations: kept while its password stays the same. */
   protection?: { salt: string; iterations: number };
+  /** Posts: the language written in (null for older posts) and the languages to translate into. */
+  lang?: Locale | null;
+  translateTo?: Locale[] | null;
 }
+
+/** The languages a post in `lang` can be translated into. */
+const othersOf = (lang: Locale) => LOCALES.filter((l) => l !== lang);
+const targetsFor = (lang: Locale, list: readonly string[] | null | undefined) =>
+  othersOf(lang).filter((l) => list?.includes(l));
 
 const EMPTY: ComposerInitial = {
   visibility: "public", title: "", body: "", tags: [], references: [], plainFiles: [], encryptedFiles: [],
@@ -65,7 +74,7 @@ export function Composer({
   /** Resume this draft (new posts). Reply and edit drafts are found by their target. */
   draftId?: string;
 }) {
-  const { m, fmt, plur, dateTime, errorText } = useI18n();
+  const { m, fmt, plur, dateTime, errorText, locale } = useI18n();
   const cryptoErrorText = useCryptoErrorText();
   const allowed: Visibility[] = isRoot ? ["public", "unlisted", "protected", "private"] : ["public", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
@@ -78,6 +87,9 @@ export function Composer({
     api<Category[]>("/api/categories").then((c) => { if (live) setCategories(c); }).catch(() => {});
     return () => { live = false; };
   }, [isRoot]);
+  const [lang, setLang] = useState<Locale>(isLocale(initial.lang) ? initial.lang : locale);
+  /** Empty: no automatic translation. */
+  const [translateTo, setTranslateTo] = useState<Locale[]>(() => targetsFor(lang, initial.translateTo));
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
   const [tags, setTags] = useState<string[]>(initial.tags);
@@ -113,8 +125,8 @@ export function Composer({
   const saving = useRef(false);
 
   const state: ComposerState = useMemo(() => ({
-    v: 1, visibility, category, title, body, tags, refs, plainFiles, encryptedFiles,
-  }), [visibility, category, title, body, tags, refs, plainFiles, encryptedFiles]);
+    v: 1, visibility, category, title, body, tags, refs, plainFiles, encryptedFiles, ...(isRoot ? { lang, translateTo } : {}),
+  }), [visibility, category, title, body, tags, refs, plainFiles, encryptedFiles, isRoot, lang, translateTo]);
   const stateJson = useMemo(() => JSON.stringify(state), [state]);
   // Opening an editor must not create a draft by itself: compare against the state it opened with.
   const pristineJson = useRef(stateJson);
@@ -130,9 +142,14 @@ export function Composer({
     setRefs(s.refs ?? []);
     setPlainFiles(s.plainFiles ?? []);
     setEncryptedFiles(s.encryptedFiles ?? []);
+    if (isRoot) {
+      const l = isLocale(s.lang) ? s.lang : isLocale(initial.lang) ? initial.lang : locale;
+      setLang(l);
+      setTranslateTo(targetsFor(l, s.translateTo ?? initial.translateTo));
+    }
     savedJson.current = JSON.stringify({ ...s, v: 1 });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- allowed depends only on isRoot
-  }, [isRoot]);
+  }, [isRoot, locale, initial.lang, initial.translateTo]);
 
   const openSealed = useCallback(async (sealed: Sealed, pw: string) => {
     const s = (await openDraft(pw, sealed)) as ComposerState;
@@ -270,11 +287,13 @@ export function Composer({
           : after !== null && after.salt === before.salt && after.iterations === before.iterations;
         if (!sameKey) replies = await rekey(after ? { password, salt: after.salt, iterations: after.iterations } : null);
       }
+      // Posts name their language; protected posts are never translated.
+      const language = isRoot ? { lang, translateTo: isProtected ? [] : translateTo } : {};
       let id: string;
       if (mode === "create") {
         id = (await api<{ id: string }>("/api/entries", { method: "POST", json: { ...input, parentId } })).id;
       } else {
-        await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...(replies ? { replies } : {}) } });
+        await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...language, ...(replies ? { replies } : {}) } });
         id = entryId!;
       }
       if (draftId) await deleteDraft(draftId).catch(() => {});
@@ -355,6 +374,46 @@ export function Composer({
           prefix={<Icon icon={faFolder} className="muted" />}
           options={[{ value: "", label: m.composer.noCategory }, ...categories.map((c) => ({ value: c.slug, label: c.name }))]}
         />
+      )}
+
+      {isRoot && (
+        <div className="translate-options">
+          <Select<Locale>
+            className="lang-select"
+            label={m.translate.language}
+            value={lang}
+            onChange={(l) => {
+              setLang(l);
+              if (translateTo.length > 0) setTranslateTo(othersOf(l));
+            }}
+            prefix={<Icon icon={faGlobe} className="muted" />}
+            options={LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l], lang: l }))}
+          />
+          {!isProtected && (
+            <>
+              <label className="check">
+                <input type="checkbox" checked={translateTo.length > 0}
+                  onChange={(e) => setTranslateTo(e.target.checked ? othersOf(lang) : [])} />
+                <Icon icon={faLanguage} className="muted" /> {m.translate.auto}
+              </label>
+              {translateTo.length > 0 && (
+                <fieldset className="visibility-picker translate-targets">
+                  <legend className="sr-only">{m.translate.targets}</legend>
+                  {othersOf(lang).map((l) => {
+                    const on = translateTo.includes(l);
+                    return (
+                      <label key={l} className={on ? "selected" : ""} lang={l}>
+                        <input type="checkbox" checked={on}
+                          onChange={() => setTranslateTo(on ? translateTo.filter((x) => x !== l) : othersOf(lang).filter((x) => x === l || translateTo.includes(x)))} />
+                        {LOCALE_NAMES[l]}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              )}
+            </>
+          )}
+        </div>
       )}
 
       {(isRoot || !compact) && (

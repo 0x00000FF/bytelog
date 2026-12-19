@@ -6,7 +6,7 @@ namespace Bytelog.Api.Translation;
 /// leaves its row pending and the post is tried again after a growing pause.
 /// </summary>
 public sealed class TranslationWorker(
-    TranslationQueue queue, TranslationRepository repo, LlmSettingsStore settings, ClaudeTranslator translator,
+    TranslationQueue queue, TranslationRepository repo, LlmSettingsStore settings, LlmTranslator translator,
     TimeProvider clock, ILogger<TranslationWorker> log) : BackgroundService
 {
     private static readonly TimeSpan MinBackoff = TimeSpan.FromSeconds(30);
@@ -44,8 +44,8 @@ public sealed class TranslationWorker(
     private async Task ProcessAsync(long entryId, CancellationToken ct)
     {
         var s = await settings.GetAsync();
-        if (!s.Configured) return;   // stays pending until translation is switched on
-        var key = settings.OpenKey(s)!;
+        // Stays pending until translation is switched on with a provider it can call.
+        if (!s.Configured || settings.Target(s) is not { } target) return;
 
         foreach (var lang in await repo.PendingLangsAsync(entryId))
         {
@@ -57,8 +57,14 @@ public sealed class TranslationWorker(
                 return;
             }
             if (source.Lang == lang) continue;
+            if (!TranslationRules.MayTranslateWith(target.Provider, source.AuthorIsAdmin))
+            {
+                // A post is untrusted text; a server agent only ever sees what an admin wrote.
+                await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, TranslationOutcome.Fail("translate.untrusted"));
+                continue;
+            }
 
-            var outcome = await translator.TranslateAsync(key, s.Model, source.Lang, lang, source.Title, source.Body, ct);
+            var outcome = await translator.TranslateAsync(target, source.Lang, lang, source.Title, source.Body, ct);
             if (outcome.RetryLater)
             {
                 var wait = _backoff;
@@ -68,7 +74,7 @@ public sealed class TranslationWorker(
                 return;
             }
             _backoff = MinBackoff;
-            var stored = await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, s.Model, outcome);
+            var stored = await repo.StoreAsync(entryId, lang, source.Revision, source.Lang, target.Label, outcome);
             log.LogInformation("Translation of entry {EntryId} into {Lang}: {Result}", entryId, lang,
                 !stored ? "superseded" : outcome.Ok ? "done" : outcome.Error);
         }
