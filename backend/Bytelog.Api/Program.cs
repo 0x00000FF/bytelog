@@ -23,6 +23,7 @@ builder.Services.Configure<LoginThrottleOptions>(config.GetSection(LoginThrottle
 builder.Services.Configure<AuthOptions>(config.GetSection(AuthOptions.Section));
 builder.Services.Configure<BlogOptions>(config.GetSection(BlogOptions.Section));
 builder.Services.Configure<FileStorageOptions>(config.GetSection(FileStorageOptions.Section));
+builder.Services.Configure<ImageOptions>(config.GetSection(ImageOptions.Section));
 
 // ---- data ----------------------------------------------------------------------------------
 DefaultTypeMap.MatchNamesWithUnderscores = true;

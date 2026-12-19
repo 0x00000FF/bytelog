@@ -51,6 +51,8 @@ export const errors = {
   "file.too_many": "첨부는 {0}개까지 할 수 있습니다.",
   "file.invalid": "올바르지 않은 첨부입니다.",
   "file.not_allowed": "직접 올린 첨부만 쓸 수 있습니다.",
+  "file.image_decode": "사진을 읽지 못했습니다.",
+  "file.image_too_large": "사진이 너무 큽니다. {0}메가픽셀까지 올릴 수 있습니다.",
 
   // references
   "reference.too_many": "레퍼런스는 {0}개까지 달 수 있습니다.",

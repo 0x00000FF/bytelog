@@ -26,9 +26,9 @@ public static class FileEndpoints
     /// With encrypted=true the bytes are AES-GCM ciphertext made in the browser for a protected entry:
     /// the server stores them without a name or type, both of which live inside the entry's ciphertext.
     /// </summary>
-    private static async Task<Results<Created<FileDto>, ValidationProblem, ProblemHttpResult>> Upload(
+    private static async Task<Results<Created<UploadedFileDto>, ValidationProblem, ProblemHttpResult>> Upload(
         HttpRequest request, bool? encrypted, FileStorage storage, FileRepository files, ClaimsPrincipal user,
-        CancellationToken ct)
+        Microsoft.Extensions.Options.IOptions<ImageOptions> imageOptions, CancellationToken ct)
     {
         if (!request.HasFormContentType)
             return TypedResults.Problem("file.missing", statusCode: StatusCodes.Status415UnsupportedMediaType);
@@ -53,12 +53,45 @@ public static class FileEndpoints
         }
 
         var isEncrypted = encrypted == true;
+        var name = isEncrypted ? EncryptedFileName : SafeFileName(file.FileName);
+        var contentType = isEncrypted ? "application/octet-stream" : ContentSniffer.Sniff(stored.Head);
+        ExifSummary? exif = null;
+        if (!isEncrypted && contentType.StartsWith("image/", StringComparison.Ordinal))
+        {
+            // Phone pictures (HEIC/HEIF, JPEG XL) become JPEG, and an AVIF loses its location; the
+            // stored file is the result, so its size and SHA-256 are the ones the client records.
+            try
+            {
+                var options = imageOptions.Value;
+                byte[]? bytes = null;
+                if (ImageConversion.Handles(contentType))
+                {
+                    bytes = await storage.ReadAllAsync(id, ct);
+                    var converted = await Task.Run(() => ImageConversion.Convert(bytes, contentType, options), ct);
+                    if (converted is not null)
+                    {
+                        stored = await storage.ReplaceAsync(id, converted.Bytes, ct);
+                        bytes = converted.Bytes;
+                        name = WithExtension(name, converted.Extension);
+                        contentType = converted.ContentType;
+                    }
+                }
+                if (ContentSniffer.IsInlineSafe(contentType))
+                    exif = ImageConversion.ReadExif(bytes ?? await storage.ReadAllAsync(id, ct), options);
+            }
+            catch (ImageDecodeException e)
+            {
+                storage.Delete(id);
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["file"] = [e.Code] });
+            }
+        }
+
         var row = new FileRow
         {
             Id = id,
             UploaderId = user.Id()!.Value,
-            FileName = isEncrypted ? EncryptedFileName : SafeFileName(file.FileName),
-            ContentType = isEncrypted ? "application/octet-stream" : ContentSniffer.Sniff(stored.Head),
+            FileName = name,
+            ContentType = contentType,
             SizeBytes = stored.Size,
             Sha256 = stored.Sha256,
             Encrypted = isEncrypted,
@@ -66,7 +99,8 @@ public static class FileEndpoints
         await files.InsertAsync(row);
 
         var url = EntryService.FileUrl(id);
-        return TypedResults.Created(url, new FileDto(id, row.FileName, row.ContentType, row.SizeBytes, row.Encrypted, url));
+        return TypedResults.Created(url, new UploadedFileDto(id, row.FileName, row.ContentType, row.SizeBytes, row.Encrypted, url,
+            Convert.ToHexStringLower(row.Sha256), exif));
     }
 
     /// <summary>
@@ -104,6 +138,15 @@ public static class FileEndpoints
         headers[HeaderNames.ContentDisposition] = disposition.ToString();
 
         return TypedResults.Stream(stream, inline ? row.ContentType : "application/octet-stream", enableRangeProcessing: true);
+    }
+
+    /// <summary>"IMG_0001.HEIC" → "IMG_0001.jpg".</summary>
+    internal static string WithExtension(string name, string extension)
+    {
+        var stem = Path.GetFileNameWithoutExtension(name);
+        if (string.IsNullOrWhiteSpace(stem)) stem = "image";
+        var result = stem + extension;
+        return result.Length > 200 ? stem[..(200 - extension.Length)] + extension : result;
     }
 
     private static string SafeFileName(string? raw)

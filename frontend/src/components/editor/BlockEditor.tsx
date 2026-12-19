@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
-import { MAX_REFS, newId, type Block, type CodeSource, type Doc, type FileRef, type Ref } from "@/lib/doc/schema";
+import { MAX_REFS, newId, type Block, type CodeSource, type Doc, type FileRef, type ImageExif, type Ref } from "@/lib/doc/schema";
 import { openFile as openShared } from "@/lib/doc/files";
 import {
   Icon, faBold, faBook, faCode, faGripVertical, faImage, faItalic, faLink, faMinus, faPaperclip, faPlus,
@@ -23,7 +23,10 @@ import {
 } from "./commands";
 import { docToNode, inlineNodes, reparseBlock, sanitizeInlines } from "./convert";
 import { archiveFormatOf, readArchive } from "./archive";
-import { isImageFile, isVideoFile, parseVideoUrl, prepareUpload, sha256Hex, singleUrl, type UploadKind } from "./files";
+import {
+  IMAGE_ACCEPT, VIDEO_ACCEPT, browserJpeg, isImageFile, isVideoFile, needsConversion, parseVideoUrl, prepareUpload, sha256Hex, singleUrl,
+  type UploadKind,
+} from "./files";
 import { InlineHostContext, type InlineHost } from "./inline";
 import { editorKeymap } from "./keymap";
 import { groupsOf } from "./layout";
@@ -52,7 +55,14 @@ import "@/styles/editor.css";
 
 const n = schema.nodes;
 
-export interface UploadResult { id: string; key?: string; iv?: string }
+/**
+ * An upload: its id (and key/iv when encrypted). Plain uploads also say what the server stored —
+ * an HEIC is kept as a JPEG, GPS removed — so the block records those bytes, not the ones sent.
+ */
+export interface UploadResult {
+  id: string; key?: string; iv?: string;
+  sha256?: string; size?: number; type?: string; name?: string; exif?: ImageExif;
+}
 
 export interface BlockEditorProps {
   /** Read once; give the component a new key to load another document. */
@@ -61,6 +71,8 @@ export interface BlockEditorProps {
   onChange: (doc: Doc, meta?: { silent?: boolean }) => void;
   /** Uploads one file (encrypted when the post is protected). */
   upload: (file: File) => Promise<UploadResult>;
+  /** Uploads are encrypted (a protected post): the server can't convert images, the browser does what it can. */
+  encrypted?: boolean;
   /** Uploads and other work in flight; publishing waits for zero. */
   onBusy?: (count: number) => void;
   /** The post's language: the default for placeholder text. */
@@ -153,7 +165,7 @@ const markActive = (state: EditorState, type: MarkType) => {
   return empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
 };
 
-export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }: BlockEditorProps) {
+export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, encrypted = false }: BlockEditorProps) {
   const { m, fmt, errorText } = useI18n();
   const t = m.editor;
   const confirm = useConfirm();
@@ -187,8 +199,8 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
   const pickers = {
     image: useRef<HTMLInputElement>(null), video: useRef<HTMLInputElement>(null), file: useRef<HTMLInputElement>(null), code: useRef<HTMLInputElement>(null),
   };
-  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText });
-  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText }; });
+  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText, encrypted });
+  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText, encrypted }; });
 
   const labels = useRef<Labels>(null!);
   labels.current = {
@@ -324,19 +336,28 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
     }
     await Promise.all(jobs.map((job) => work(async () => {
       try {
-        const prepared = await prepareUpload(job.file, job.kind);
+        let source = job.file;
+        let kind = job.kind;
+        // HEIC/JPEG XL: the server converts plain uploads; a protected post's can only be converted here.
+        if (kind === "image" && needsConversion(source) && latest.current.encrypted) {
+          const jpeg = await browserJpeg(source);
+          if (jpeg) source = jpeg; else kind = "file";
+        }
+        const prepared = await prepareUpload(source, kind);
         const up = await latest.current.upload(prepared.file);
-        localFiles.current.set(up.id, prepared.file);
+        // An image the server converted is shown from its copy; the original stays the local preview otherwise.
+        if (!up.type || up.type === prepared.file.type) localFiles.current.set(up.id, prepared.file);
         const ref: FileRef = {
-          id: up.id, name: job.file.name.slice(0, 200), type: job.file.type || "application/octet-stream", size: prepared.file.size,
-          sha256: prepared.sha256, ...(up.key && up.iv ? { key: up.key, iv: up.iv } : {}),
+          id: up.id, name: (up.name ?? source.name).slice(0, 200), type: up.type ?? (source.type || "application/octet-stream"),
+          size: up.size ?? prepared.file.size, sha256: up.sha256 ?? prepared.sha256, ...(up.key && up.iv ? { key: up.key, iv: up.iv } : {}),
         };
         const cap = () => n.caption.create();
-        const node = job.kind === "image" ? n.image.create({ id: job.id, file: ref, alt: "", exif: prepared.exif ?? null }, cap())
-          : job.kind === "video" ? n.video.create({ id: job.id, source: { file: ref } }, cap())
+        const exif = up.exif ?? prepared.exif ?? null;
+        const node = kind === "image" ? n.image.create({ id: job.id, file: ref, alt: "", exif }, cap())
+          : kind === "video" ? n.video.create({ id: job.id, source: { file: ref } }, cap())
             : n.file.create({ id: job.id, file: ref, archive: prepared.archive ?? null });
         replaceBlock(job.id, node);
-        if (job.kind === "video") {
+        if (kind === "video") {
           // A poster from a frame about a second in.
           await captureFrame(prepared.file).then((frame) => uploadPoster(job.id, frame, false)).catch(() => {});
         }
@@ -1481,8 +1502,8 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged }
             <RefList refs={refsOf(state)} numbers={info!.refs} sites={siteCounts} onJump={jumpTo} />
           )}
 
-          <input ref={pickers.image} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden className="ed-pick-image" onChange={pick("image")} />
-          <input ref={pickers.video} type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime" hidden className="ed-pick-video" onChange={pick("video")} />
+          <input ref={pickers.image} type="file" accept={IMAGE_ACCEPT} multiple hidden className="ed-pick-image" onChange={pick("image")} />
+          <input ref={pickers.video} type="file" accept={VIDEO_ACCEPT} hidden className="ed-pick-video" onChange={pick("video")} />
           <input ref={pickers.file} type="file" multiple hidden className="ed-pick-file" onChange={pick("file")} />
           <input ref={pickers.code} type="file" hidden className="ed-pick-code" onChange={(e) => {
             const f = e.target.files?.[0];

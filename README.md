@@ -405,4 +405,5 @@ node tests/e2e/protected.mjs                  # 보호된 글의 댓글: 잠김,
 [MIT](LICENSE). GeoIP 조회에 쓰는 DB-IP Lite 데이터베이스는 저장소에 들어 있지 않으며
 (`scripts/fetch-geoip.sh`로 받는다) [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따른다.
 기본 사이트 아이콘(`backend/Bytelog.Api/Settings/DefaultIcon/`)은 [Font Awesome](https://fontawesome.com) Free의 feather 아이콘으로 그렸으며 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따른다.
+휴대폰 사진(HEIC/HEIF, JPEG XL, AVIF) 변환에 쓰는 [Magick.NET](https://github.com/dlemstra/Magick.NET)은 Apache-2.0이며, 그 네이티브 라이브러리에 포함된 libheif와 libde265는 [LGPL-3.0](https://www.gnu.org/licenses/lgpl-3.0.html)을 따른다.
 KoPubWorld 글꼴은 저장소에 들어 있지 않고 npm 패키지(`font-kopubworld`)로 받으며, 그 글꼴의 라이선스를 따른다.

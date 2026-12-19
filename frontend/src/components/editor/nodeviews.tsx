@@ -310,7 +310,7 @@ function VideoControls({ node }: { node: PMNode }) {
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); setPanel(false); } catch { /* the editor reports upload errors */ } finally { setBusy(false); } };
   return (
     <div className="ed-video-view" onFocus={() => selectOnFocus(host, id)} onKeyDown={(e) => fieldKeys(e, host, id)}>
-      <VideoPlayer className="ed-video-player" src={url} poster={posterUrl} title={file?.name ?? m.editor.kinds.video} />
+      <VideoPlayer className="ed-video-player" src={url} poster={posterUrl} title={file?.name ?? m.editor.kinds.video} downloadName={file?.name} />
       <div className="ed-video-tools">
         <button type="button" className="link-button" aria-expanded={panel} onClick={() => setPanel(!panel)}>
           <Icon icon={faCamera} /> {m.editor.video.poster}

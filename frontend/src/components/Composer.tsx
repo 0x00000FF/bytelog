@@ -514,7 +514,7 @@ export function Composer({
         <BlockEditor key={docKey} initial={doc} lang={lang} flagged={flagged}
           onChange={(d, meta) => { if (meta?.silent) silentChange.current = true; setDoc(d); }}
           onBusy={setDocBusy}
-          upload={(f) => uploadForDoc(f, isProtected)} />
+          upload={(f) => uploadForDoc(f, isProtected)} encrypted={isProtected} />
       ) : (
         <>
         <textarea

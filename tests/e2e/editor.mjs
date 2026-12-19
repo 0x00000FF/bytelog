@@ -885,6 +885,56 @@ if (run("linkbar")) {
     doc.rows.map((r) => r.blocks.map((b) => b.type)));
 }
 
+// ---- phone formats: an iPhone photo (HEIC) becomes a JPEG on the server, GPS gone; an iPhone video (.mov) ----
+if (run("heic")) {
+  const HEIC = fileURLToPath(new URL("./fixtures/photo.heic", import.meta.url));
+  const MOV = fileURLToPath(new URL("./fixtures/clip.mov", import.meta.url));
+  await newPost("아이폰 사진");
+  await ed().click();
+  await page.keyboard.type("아이폰으로 찍은 사진");
+  await page.keyboard.press("Control+Enter");
+  check("the image picker takes HEIC", (await page.locator(".ed-pick-image").getAttribute("accept")).includes(".heic"));
+  await page.setInputFiles(".ed-pick-image", { name: "IMG_0001.HEIC", mimeType: "image/heic", buffer: readFileSync(HEIC) });
+  await idle();
+  await page.waitForFunction(() => { const img = document.querySelector(".ed-row > .ed-image img"); return img?.complete && img.naturalWidth > 0; }, null, { timeout: 30000 });
+  check("a HEIC photo becomes an image block, shown", true);
+  const exifLine = await page.locator(".ed-row > .ed-image .doc-exif").innerText();
+  check("its EXIF shows (camera, lens, f-number, ISO)", exifLine.includes("TestCam 1") && exifLine.includes("TestLens") && exifLine.includes("f/1.8") && exifLine.includes("ISO 200"), exifLine);
+  await page.locator(".ed-row > .ed-image .ed-caption").click();
+  await page.keyboard.press("Control+Enter");
+  await page.click('.ed-tool[aria-label="동영상"]');
+  await page.locator(".ed-video-insert .ed-tab-action").click();
+  check("the video picker takes .mov", (await page.locator(".ed-pick-video").getAttribute("accept")).includes(".mov"));
+  await page.setInputFiles(".ed-pick-video", { name: "IMG_0002.MOV", mimeType: "video/quicktime", buffer: readFileSync(MOV) });
+  await idle();
+  check("an iPhone .mov becomes a video block", (await page.locator(".ed-row > .ed-video .ed-video-player").count()) === 1);
+  const id = await publish();
+  const doc = await docOf(id);
+  const image = blocks(doc).find((b) => b.type === "image");
+  check("saved as a JPEG (name, type), upright (240 × 320)", image?.file.type === "image/jpeg" && image.file.name === "IMG_0001.jpg"
+    && image.width === 240 && image.height === 320, image);
+  check("…with its camera EXIF and nothing about the place", image?.exif?.model === "TestCam 1" && image.exif.iso === 200
+    && !JSON.stringify(image.exif).toLowerCase().includes("gps"), image?.exif);
+  const stored = Buffer.from(await (await page.request.get(`${WEB}/api/files/${image.file.id}`)).body());
+  check("the stored file is that JPEG (hash matches)", stored[0] === 0xff && stored[1] === 0xd8 && sha256(stored) === image.file.sha256);
+  const video = blocks(doc).find((b) => b.type === "video");
+  check("the .mov saved as a video", !!video?.source?.file && video.source.file.type.startsWith("video/"), video?.source);
+  await page.waitForSelector(".doc-image img, .doc-figure img", { timeout: 30000 });
+  check("the post shows the photo", await page.locator(".doc-figure img").first().evaluate((img) => img.complete && img.naturalWidth > 0).catch(() => false));
+  const pageExif = await page.locator(".doc-exif").first().innerText().catch(() => "");
+  check("…with its camera details", pageExif.includes("TestCam 1"), pageExif);
+  // A protected post's files are encrypted before upload, so the server can't convert them: the browser
+  // makes the JPEG if it can read HEIC (Safari), else (Chrome) the photo is attached as a file.
+  await newPost("보호된 아이폰 사진");
+  await page.click('label:has-text("보호됨")');
+  await ed().click();
+  await page.setInputFiles(".ed-pick-image", { name: "IMG_0003.HEIC", mimeType: "image/heic", buffer: readFileSync(HEIC) });
+  await idle();
+  const asImage = await page.locator(".ed-row > .ed-image").count(), asFile = await page.locator(".ed-row > .ed-file").count();
+  check("a protected post: HEIC becomes a browser-made JPEG or an attached file", asImage + asFile === 1
+    && (asImage === 0 || (await page.locator(".ed-row > .ed-image img").count()) === 1), { asImage, asFile });
+}
+
 // ---- placeholder text (lorem ipsum) ------------------------------------------------------------------
 if (run("lorem")) {
   await newPost("로렘");

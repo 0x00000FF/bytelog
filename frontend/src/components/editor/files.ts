@@ -10,11 +10,45 @@ export async function sha256Hex(data: Blob | ArrayBuffer): Promise<string> {
 }
 
 /** Images an image block shows (the server serves only these inline). */
-export const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+export const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 export const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/ogg", "video/quicktime"]);
 
-export const isImageFile = (f: { type: string }) => IMAGE_TYPES.has(f.type);
-export const isVideoFile = (f: { type: string }) => VIDEO_TYPES.has(f.type);
+/** Phone and new formats the server turns into JPEG at upload (HEIC/HEIF from iPhones, JPEG XL). */
+const CONVERTED_TYPES = new Set(["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence", "image/jxl"]);
+const CONVERTED_EXT = /\.(heic|heif|hif|jxl)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif)$/i;
+const VIDEO_EXT = /\.(mp4|m4v|webm|mov)$/i;
+
+/** What the image picker offers (browsers often give HEIC files no type, hence the extensions). */
+export const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/avif,image/heic,image/heif,image/jxl,.heic,.heif,.avif,.jxl";
+export const VIDEO_ACCEPT = "video/mp4,video/webm,video/ogg,video/quicktime,.mov,.m4v";
+
+/** An image the server must convert before it can be shown (HEIC/HEIF/JPEG XL). */
+export const needsConversion = (f: { type: string; name?: string }) => CONVERTED_TYPES.has(f.type) || CONVERTED_EXT.test(f.name ?? "");
+export const isImageFile = (f: { type: string; name?: string }) =>
+  IMAGE_TYPES.has(f.type) || needsConversion(f) || (!f.type && IMAGE_EXT.test(f.name ?? ""));
+export const isVideoFile = (f: { type: string; name?: string }) =>
+  VIDEO_TYPES.has(f.type) || ((!f.type || f.type === "application/octet-stream") && VIDEO_EXT.test(f.name ?? ""));
+
+/**
+ * For a protected post (the server only ever sees ciphertext and can't convert): HEIC/JPEG XL as a
+ * JPEG made by the browser, if it can decode it (Safari can). Orientation is applied; metadata
+ * (GPS included) is not carried over. Null when the browser can't read it.
+ */
+export async function browserJpeg(file: File): Promise<File | null> {
+  try {
+    const bmp = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+    return blob ? new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg", lastModified: file.lastModified }) : null;
+  } catch {
+    return null;
+  }
+}
 
 export type UploadKind = "image" | "video" | "file";
 

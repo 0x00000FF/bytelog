@@ -77,6 +77,29 @@ public sealed class FileStorage
         }
     }
 
+    /// <summary>Puts other bytes in place of a stored file (a converted picture); the original is gone.</summary>
+    public async Task<StoredFile> ReplaceAsync(Guid id, byte[] bytes, CancellationToken ct)
+    {
+        var final = PathFor(id);
+        var temp = final + ".tmp-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            await File.WriteAllBytesAsync(temp, bytes, ct);
+            File.Move(temp, final, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temp);
+            throw;
+        }
+        return new StoredFile(bytes.Length, SHA256.HashData(bytes), bytes[..Math.Min(64, bytes.Length)]);
+    }
+
+    /// <summary>A stored file's bytes (uploads are at most <see cref="MaxBytes"/>).</summary>
+    public Task<byte[]> ReadAllAsync(Guid id, CancellationToken ct) => File.ReadAllBytesAsync(PathFor(id), ct);
+
+    public void Delete(Guid id) => File.Delete(PathFor(id));
+
     public Stream? OpenRead(Guid id)
     {
         var path = PathFor(id);
@@ -109,8 +132,17 @@ public static class ContentSniffer
         {
             var brand = head[8..12];
             if (brand.SequenceEqual("M4A "u8)) return "audio/mp4";
+            if (brand.SequenceEqual("avif"u8) || brand.SequenceEqual("avis"u8)) return "image/avif";
+            // mif1/msf1 are generic HEIF brands: an AVIF names "avif" among its compatible brands.
+            if ((brand.SequenceEqual("mif1"u8) || brand.SequenceEqual("msf1"u8)) && CompatibleBrands(head).Any(b => b is "avif" or "avis")) return "image/avif";
+            foreach (var b in HeifBrands) if (brand.SequenceEqual(b)) return "image/heic";
+            // QuickTime (an iPhone's .mov): the same boxes as MP4, and browsers play it as MP4.
+            if (brand.SequenceEqual("qt  "u8)) return "video/mp4";
             foreach (var b in Mp4Brands) if (brand.SequenceEqual(b)) return "video/mp4";
         }
+        // JPEG XL: a bare codestream, or the ISO BMFF container.
+        if (head.StartsWith((ReadOnlySpan<byte>)[0xFF, 0x0A])) return "image/jxl";
+        if (head.StartsWith((ReadOnlySpan<byte>)[0x00, 0x00, 0x00, 0x0C, 0x4A, 0x58, 0x4C, 0x20, 0x0D, 0x0A, 0x87, 0x0A])) return "image/jxl";
         // EBML: Matroska or WebM; only WebM (its DocType near the start) is named.
         if (head.StartsWith((ReadOnlySpan<byte>)[0x1A, 0x45, 0xDF, 0xA3]) && head.IndexOf("webm"u8) > 0) return "video/webm";
         if (head.StartsWith("OggS"u8)) return "audio/ogg";
@@ -118,6 +150,18 @@ public static class ContentSniffer
         if (head.Length >= 12 && head.StartsWith("RIFF"u8) && head[8..12].SequenceEqual("WAVE"u8)) return "audio/wav";
         if (head.StartsWith("ID3"u8) || (head.Length >= 2 && head[0] == 0xFF && (head[1] & 0xE6) is 0xE2 or 0xE4 or 0xE6)) return "audio/mpeg";
         return "application/octet-stream";
+    }
+
+    private static readonly byte[][] HeifBrands = [.. new[] { "heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1" }
+        .Select(System.Text.Encoding.ASCII.GetBytes)];
+
+    /// <summary>The compatible brands of an ftyp box that fits in <paramref name="head"/>.</summary>
+    private static List<string> CompatibleBrands(ReadOnlySpan<byte> head)
+    {
+        var size = (int)Math.Min(head.Length, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head));
+        var list = new List<string>();
+        for (var i = 16; i + 4 <= size; i += 4) list.Add(System.Text.Encoding.ASCII.GetString(head[i..(i + 4)]));
+        return list;
     }
 
     private static readonly byte[][] Mp4Brands = [.. new[] { "isom", "iso2", "iso4", "iso5", "iso6", "mp41", "mp42", "avc1", "dash", "M4V " }
@@ -128,6 +172,6 @@ public static class ContentSniffer
     /// type, with ranges); everything else is a download.
     /// </summary>
     public static bool IsInlineSafe(string contentType) =>
-        contentType is "image/png" or "image/jpeg" or "image/gif" or "image/webp"
+        contentType is "image/png" or "image/jpeg" or "image/gif" or "image/webp" or "image/avif"
             or "video/mp4" or "video/webm" or "audio/mp4" or "audio/mpeg" or "audio/ogg" or "audio/flac" or "audio/wav";
 }

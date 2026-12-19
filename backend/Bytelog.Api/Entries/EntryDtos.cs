@@ -36,6 +36,10 @@ public sealed record CategoryDto(
 
 public sealed record FileDto(Guid Id, string Name, string ContentType, long Size, bool Encrypted, string Url);
 
+/// <summary>An upload as stored (a converted picture is the stored one): its SHA-256 and, for pictures, the camera's EXIF.</summary>
+public sealed record UploadedFileDto(
+    Guid Id, string Name, string ContentType, long Size, bool Encrypted, string Url, string Sha256, Bytelog.Api.Files.ExifSummary? Exif);
+
 /// <summary>
 /// A reference. Kind "entry": EntryId/RootId/Title of the referenced entry, Label. Kind "web": Authors, Title, Url.
 /// Kind "publication": Authors, Date, Title, Publisher, Volume, Issue, PageStart, PageEnd, Doi or Url.

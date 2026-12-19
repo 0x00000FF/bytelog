@@ -2002,6 +2002,44 @@ check("youtube: key removed", r.status_code == 200 and r.json() == {"apiKeySet":
 r = admin.get(f"{YT}/search", params={"q": "cats"})
 check("youtube: no search after the key is gone", r.status_code == 409 and r.json().get("detail") == "youtube.not_configured", r.text)
 
+# phone pictures: HEIC becomes JPEG (upright, no location), .mov plays as MP4 ------------------
+def exif_ifd0_tags(jpeg):
+    """Tags of a JPEG's EXIF IFD0 (empty without EXIF)."""
+    i = 2
+    while i + 4 <= len(jpeg) and jpeg[i] == 0xFF:
+        marker, size = jpeg[i + 1], struct.unpack(">H", jpeg[i + 2:i + 4])[0]
+        if marker == 0xE1 and jpeg[i + 4:i + 10] == b"Exif\0\0":
+            t = jpeg[i + 10:i + 2 + size]
+            e = "<" if t[:2] == b"II" else ">"
+            ifd = struct.unpack(e + "I", t[4:8])[0]
+            n = struct.unpack(e + "H", t[ifd:ifd + 2])[0]
+            return {struct.unpack(e + "H", t[ifd + 2 + 12 * k:ifd + 4 + 12 * k])[0] for k in range(n)}
+        if marker == 0xDA: break
+        i += 2 + size
+    return set()
+fixtures = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "e2e", "fixtures")
+with open(os.path.join(fixtures, "photo.heic"), "rb") as f: heic = f.read()
+r = admin.post(f"{API}/api/files", files={"file": ("IMG_0001.HEIC", heic, "image/heic")})
+up = r.json() if r.status_code == 201 else {}
+check("heic: an iPhone photo is stored as JPEG", r.status_code == 201 and up.get("contentType") == "image/jpeg" and up.get("name") == "IMG_0001.jpg", r.text)
+served = admin.get(f"{API}/api/files/{up.get('id')}")
+check("heic: the response's size and SHA-256 are the stored JPEG's", served.content[:3] == b"\xff\xd8\xff" and up.get("size") == len(served.content)
+      and up.get("sha256") == hashlib.sha256(served.content).hexdigest(), (up.get("size"), len(served.content)))
+tags = exif_ifd0_tags(served.content)
+check("heic: EXIF kept without GPS (no GPS IFD)", 0x010F in tags and 0x8825 not in tags and b"GPS" not in served.content, sorted(tags))
+check("heic: the camera's facts come back with the upload", (up.get("exif") or {}).get("model") == "TestCam 1" and up["exif"].get("iso") == 200
+      and up["exif"].get("takenAt") == "2024-05-01T12:34:56", up.get("exif"))
+check("heic: served inline as a picture", served.headers.get("Content-Type") == "image/jpeg" and served.headers.get("Content-Disposition", "").startswith("inline"))
+r = admin.post(f"{API}/api/files", files={"file": ("broken.heic", heic[:40] + b"\x07" * 400, "image/heic")})
+check("heic: a broken one -> file.image_decode", r.status_code == 400 and r.json().get("errors", {}).get("file") == ["file.image_decode"], r.text)
+r = admin.post(f"{API}/api/files?encrypted=true", files={"file": ("x", heic)})
+check("heic: encrypted uploads are left as they are", r.status_code == 201 and r.json().get("contentType") == "application/octet-stream" and r.json().get("size") == len(heic), r.text)
+with open(os.path.join(fixtures, "clip.mov"), "rb") as f: mov = f.read()
+r = admin.post(f"{API}/api/files", files={"file": ("clip.mov", mov, "video/quicktime")})
+check("mov: a QuickTime video is served as MP4", r.status_code == 201 and r.json().get("contentType") == "video/mp4", r.text)
+part = admin.get(f"{API}/api/files/{r.json().get('id')}", headers={"Range": "bytes=0-99"})
+check("mov: inline with ranges", part.status_code == 206 and part.headers.get("Content-Type") == "video/mp4", (part.status_code, part.headers.get("Content-Type")))
+
 # login throttle ------------------------------------------------------------------------------
 ip = {"X-Forwarded-For": f"203.0.113.{int(time.time()) % 200 + 1}"}
 times = []

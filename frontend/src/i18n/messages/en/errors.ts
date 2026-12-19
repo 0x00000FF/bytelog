@@ -52,6 +52,8 @@ export const errors: Messages["errors"] = {
   "file.too_many": "At most {0} attachments.",
   "file.invalid": "Invalid attachment.",
   "file.not_allowed": "You can only use attachments you uploaded.",
+  "file.image_decode": "The picture could not be read.",
+  "file.image_too_large": "The picture is too large; up to {0} megapixels.",
 
   // references
   "reference.too_many": "At most {0} references.",

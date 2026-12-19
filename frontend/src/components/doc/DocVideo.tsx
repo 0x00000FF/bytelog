@@ -17,5 +17,5 @@ export function DocVideo({ file, poster, title }: { file: FileRef; poster?: Vide
   if (failed) return <p className="doc-file-error">{m.doc.fileUnavailable}</p>;
   const posterUrl = still.url ?? (poster?.preview ? linkImageUrl(poster.preview.id) : null);
   const size = poster?.preview ?? undefined;
-  return <VideoPlayer src={url} poster={posterUrl} title={title || file.name} width={size?.width} height={size?.height} />;
+  return <VideoPlayer src={url} poster={posterUrl} title={title || file.name} width={size?.width} height={size?.height} downloadName={file.name} />;
 }

@@ -46,7 +46,8 @@ export async function api<T = void>(path: string, init: RequestInit & { json?: u
 export async function uploadFile(file: Blob, name: string, encrypted: boolean) {
   const form = new FormData();
   form.append("file", file, name);
-  return api<{ id: string; name: string; contentType: string; size: number; url: string }>(
+  // The stored file's facts: an image the server converted (HEIC → JPEG) is not the bytes that were sent.
+  return api<{ id: string; name: string; contentType: string; size: number; url: string; sha256?: string; exif?: Record<string, unknown> }>(
     `/api/files${encrypted ? "?encrypted=true" : ""}`,
     { method: "POST", body: form },
   );

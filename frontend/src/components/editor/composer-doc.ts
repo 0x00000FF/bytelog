@@ -1,5 +1,6 @@
 import { ApiError, uploadFile } from "@/lib/api-client";
-import { docShape, type Doc, type FileRef } from "@/lib/doc/schema";
+import { docShape, type Doc, type FileRef, type ImageExif } from "@/lib/doc/schema";
+import type { UploadResult } from "./BlockEditor";
 import { openFile } from "@/lib/doc/files";
 import { encryptFile, type EncryptedFileRef } from "@/lib/protected-crypto";
 import type { FileInfo, ReferenceInput } from "@/lib/types";
@@ -27,11 +28,25 @@ export function openingDoc(init: {
 }
 
 /** Uploads a file for the editor: plain, or encrypted with its own key for a protected post. */
-export async function uploadForDoc(file: File, encrypted: boolean): Promise<{ id: string; key?: string; iv?: string }> {
-  if (!encrypted) return { id: (await uploadFile(file, file.name, false)).id };
+export async function uploadForDoc(file: File, encrypted: boolean): Promise<UploadResult> {
+  if (!encrypted) {
+    const up = await uploadFile(file, file.name, false);
+    // What the server stored (it converts HEIC/JPEG XL and strips GPS): the block records that.
+    return {
+      id: up.id, ...(up.sha256 ? { sha256: up.sha256, size: up.size, type: up.contentType, name: up.name } : {}),
+      ...(exifOf(up.exif) ? { exif: exifOf(up.exif)! } : {}),
+    };
+  }
   const enc = await encryptFile(file);
   const up = await uploadFile(enc.blob, "encrypted.bin", true);
   return { id: up.id, key: enc.key, iv: enc.iv };
+}
+
+/** The upload response's EXIF summary without its empty fields (null when nothing is left). */
+function exifOf(raw: Record<string, unknown> | null | undefined): ImageExif | null {
+  if (!raw) return null;
+  const out = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== null && v !== undefined && v !== ""));
+  return Object.keys(out).length ? (out as ImageExif) : null;
 }
 
 /** Every FileRef in a document (so they can be listed or replaced), deep. */
@@ -63,7 +78,10 @@ export async function reconcileFiles(doc: Doc, encrypted: boolean, progress?: (n
     const blob = await openFile(f);
     const file = new File([blob], f.name, { type: f.type });
     const up = await uploadForDoc(file, encrypted);
-    moved.set(f.id, { id: up.id, name: f.name, type: f.type, size: f.size, sha256: f.sha256, ...(up.key && up.iv ? { key: up.key, iv: up.iv } : {}) });
+    moved.set(f.id, {
+      id: up.id, name: up.name ?? f.name, type: up.type ?? f.type, size: up.size ?? f.size, sha256: up.sha256 ?? f.sha256,
+      ...(up.key && up.iv ? { key: up.key, iv: up.iv } : {}),
+    });
   }
   return { ...doc, rows: mapFiles(doc.rows, (f) => moved.get(f.id) ?? f) as Doc["rows"] };
 }

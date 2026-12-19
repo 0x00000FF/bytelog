@@ -52,6 +52,8 @@ export const errors: Messages["errors"] = {
   "file.too_many": "添付ファイルは{0}個までです。",
   "file.invalid": "正しくない添付ファイルです。",
   "file.not_allowed": "自分でアップロードした添付ファイルのみ使えます。",
+  "file.image_decode": "写真を読み込めませんでした。",
+  "file.image_too_large": "写真が大きすぎます。{0}メガピクセルまでアップロードできます。",
 
   // references
   "reference.too_many": "参考文献は{0}件までです。",

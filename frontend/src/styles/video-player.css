@@ -133,3 +133,6 @@
   .vp-controls { gap: 0; }
   .vp-speed-value { min-width: 0; }
 }
+
+/* A video this browser can't play (an HEVC .mov, say): offered for download. */
+.vp-download { margin-left: 0.6rem; color: inherit; text-decoration: underline; text-underline-offset: 2px; }

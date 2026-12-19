@@ -33,9 +33,11 @@ const noSubscribe = () => () => {};
  * pointer rests. Keys work while focus is in the player: Space/K, ←/→ 5 s, J/L 10 s, ↑/↓ volume,
  * M, F, 0–9, Home/End. Embeds (YouTube, Vimeo) keep their own players.
  */
-export function VideoPlayer({ src, poster, kind = "video", title, width, height, className }: {
+export function VideoPlayer({ src, poster, kind = "video", title, width, height, className, downloadName }: {
   /** Null while it is still being fetched (decrypted). */
   src: string | null;
+  /** The file's name: when this browser can't play it (an HEVC .mov, say), it is offered for download. */
+  downloadName?: string;
   poster?: string | null;
   kind?: "video" | "audio";
   title?: string;
@@ -283,12 +285,22 @@ export function VideoPlayer({ src, poster, kind = "video", title, width, height,
             </button>
           )}
           {(waiting || !src) && !failed && <span className="vp-spinner" role="status" aria-label={t.loading}><Icon icon={faSpinner} spin /></span>}
-          {failed && <span className="vp-error" role="alert"><Icon icon={faCircleExclamation} /> {t.error}</span>}
+          {failed && (
+            <span className="vp-error" role="alert">
+              <Icon icon={faCircleExclamation} /> {t.error}
+              {src && <a className="vp-download" href={src} download={downloadName ?? title ?? ""}>{t.download}</a>}
+            </span>
+          )}
         </div>
       ) : (
         <>
           <audio ref={(el) => { media.current = el; }} src={src ?? undefined} preload="metadata" />
-          {failed && <span className="vp-error" role="alert"><Icon icon={faCircleExclamation} /> {t.error}</span>}
+          {failed && (
+            <span className="vp-error" role="alert">
+              <Icon icon={faCircleExclamation} /> {t.error}
+              {src && <a className="vp-download" href={src} download={downloadName ?? title ?? ""}>{t.download}</a>}
+            </span>
+          )}
         </>
       )}
 
