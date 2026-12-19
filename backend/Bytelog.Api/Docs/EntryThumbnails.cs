@@ -93,8 +93,8 @@ public sealed class EntryThumbnails(NpgsqlDataSource db, Files.FileStorage stora
         }
 
         var bytes = await ReadAsync(conn, pick, ct);
-        var small = bytes is null ? null : Thumbnail.Make(bytes, ListSide, ListSide);
-        var large = bytes is null ? null : Thumbnail.Make(bytes, LargeWidth, LargeHeight);
+        var (small, large) = bytes is null ? (null, null) : await Files.ImageWork.RunAsync(
+            () => (Thumbnail.Make(bytes, ListSide, ListSide), Thumbnail.Make(bytes, LargeWidth, LargeHeight)), ct);
         if (small is null || large is null)
         {
             log.LogInformation("No thumbnail for entry {EntryId}: its image could not be read", entryId);

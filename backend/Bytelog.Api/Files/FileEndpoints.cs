@@ -71,7 +71,7 @@ public static class FileEndpoints
                 if (ImageConversion.Handles(contentType))
                 {
                     bytes = await storage.ReadAllAsync(id, ct);
-                    var converted = await Task.Run(() => ImageConversion.Convert(bytes, contentType, options), ct);
+                    var converted = await ImageWork.RunAsync(() => ImageConversion.Convert(bytes, contentType, options), ct);
                     if (converted is not null)
                     {
                         stored = await storage.ReplaceAsync(id, converted.Bytes, ct);
@@ -81,7 +81,10 @@ public static class FileEndpoints
                     }
                 }
                 if (ContentSniffer.IsInlineSafe(contentType))
-                    exif = ImageConversion.ReadExif(bytes ?? await storage.ReadAllAsync(id, ct), options);
+                {
+                    var picture = bytes ?? await storage.ReadAllAsync(id, ct);
+                    exif = await ImageWork.RunAsync(() => ImageConversion.ReadExif(picture, options), ct);
+                }
             }
             catch (ImageDecodeException e)
             {

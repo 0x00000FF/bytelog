@@ -16,6 +16,8 @@ public sealed class ImageOptions
     public int TimeoutSeconds { get; set; } = 30;
     /// <summary>Memory the decoder may use before it goes to disk and then gives up, in MiB.</summary>
     public int MaxMemoryMiB { get; set; } = 768;
+    /// <summary>Temporary disk space the decoder may use once it is out of memory, in MiB; past it the picture is refused.</summary>
+    public int MaxDiskMiB { get; set; } = 1024;
     /// <summary>JPEG quality of converted pictures.</summary>
     public int JpegQuality { get; set; } = 90;
     /// <summary>AVIF quality when one has to be written again (its location removed).</summary>
@@ -60,6 +62,7 @@ public static class ImageConversion
             ResourceLimits.Height = side;
             ResourceLimits.Area = (ulong)options.MaxPixels * 4;
             ResourceLimits.Memory = (ulong)options.MaxMemoryMiB * 1024 * 1024;
+            ResourceLimits.Disk = (ulong)Math.Max(0, options.MaxDiskMiB) * 1024 * 1024;
             ResourceLimits.Time = (ulong)Math.Max(1, options.TimeoutSeconds);
             _applied = options;
         }

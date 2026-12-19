@@ -6,9 +6,6 @@ public sealed class LinkPreviewService(
 {
     public static readonly TimeSpan CacheFor = TimeSpan.FromDays(7);
 
-    // Decoding images takes memory (up to Thumbnail.MaxPixels × 4 bytes): a few at a time.
-    private static readonly SemaphoreSlim DecodeGate = new(2);
-
     /// <summary>A preview of a URL already passed through <see cref="LinkUrl.TryNormalize(string?, bool, out Uri, out string)"/>.</summary>
     /// <exception cref="LinkPreviewException">The page can't be previewed.</exception>
     public async Task<LinkPreviewDto> GetAsync(Uri normal, bool refresh, CancellationToken ct)
@@ -46,10 +43,8 @@ public sealed class LinkPreviewService(
         {
             var bytes = await fetcher.GetImageAsync(url, ct);
             if (bytes is null) return null;
-            await DecodeGate.WaitAsync(ct);
-            ThumbnailImage? thumb;
-            try { thumb = await Task.Run(() => Thumbnail.Make(bytes), ct); }
-            finally { DecodeGate.Release(); }
+            // Decoding images takes memory (up to Thumbnail.MaxPixels × 4 bytes): a few at a time.
+            var thumb = await Files.ImageWork.RunAsync(() => Thumbnail.Make(bytes), ct);
             return thumb is null ? null : await repo.SaveImageAsync(thumb);
         }
         catch (Exception ex) when (ex is LinkPreviewException or IOException or HttpRequestException or OperationCanceledException

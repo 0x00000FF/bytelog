@@ -93,7 +93,7 @@ public sealed partial class VideoPosterService(
     private static async Task<ThumbnailImage?> ImageOf(FetchedResponse r, CancellationToken ct)
     {
         if (!r.IsSuccess || r.Truncated || r.MediaType is null || !r.MediaType.StartsWith("image/", StringComparison.Ordinal)) return null;
-        return await Task.Run(() => Thumbnail.Make(r.Body), ct);
+        return await Files.ImageWork.RunAsync(() => Thumbnail.Make(r.Body), ct);
     }
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{11}\z")]

@@ -52,7 +52,7 @@ public static class SiteEndpoints
             await stream.CopyToAsync(ms, ct);
             bytes = ms.ToArray();
         }
-        var (set, error) = SiteIconImages.Make(bytes);
+        var (set, error) = await Files.ImageWork.RunAsync(() => SiteIconImages.Make(bytes), ct);
         if (set is null) return Refuse(error!);
         return TypedResults.Ok(new SiteIconDto(await icons.SaveAsync(set, ct)));
     }
