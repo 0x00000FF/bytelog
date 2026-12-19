@@ -300,8 +300,8 @@ try {
 
   // Video and link card.
   check("video: youtube-nocookie iframe", (await lp.locator("#b-vid iframe").getAttribute("src")) === `https://www.youtube-nocookie.com/embed/${YT}`);
-  check("video: lazy, with a link to the video", (await lp.locator("#b-vid iframe").getAttribute("loading")) === "lazy"
-    && (await lp.locator("#b-vid a.doc-video-link").getAttribute("href")) === `https://www.youtube.com/watch?v=${YT}`);
+  check("video: lazy, and no URL under an embedded player", (await lp.locator("#b-vid iframe").getAttribute("loading")) === "lazy"
+    && (await lp.locator("#b-vid a.doc-video-link").count()) === 0);
   check("link card: rel and host", (await lp.locator("a.doc-link-card").getAttribute("rel")) === "noopener noreferrer nofollow ugc"
     && (await lp.locator("a.doc-link-card .doc-link-site").innerText()).includes("example.org"));
 

@@ -117,14 +117,12 @@ function Video({ block, model }: { block: VideoBlock; model: DocModel & { embeds
         <>
           {model.embeds?.[src.embed.provider] ? (
             <>
+              {/* The player has its own link to the provider; no URL under it. */}
               <div className="doc-video-frame">
                 <iframe src={embedUrl(src.embed.provider, src.embed.id)} title={src.embed.provider === "youtube" ? "YouTube" : "Vimeo"}
                   loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
                   referrerPolicy="strict-origin-when-cross-origin" />
               </div>
-              <a className="doc-video-link" href={watchUrl(src.embed.provider, src.embed.id)} rel="noopener noreferrer">
-                {watchUrl(src.embed.provider, src.embed.id)}
-              </a>
             </>
           ) : (
             // The CSP doesn't let this page frame the player: a card that opens the video instead.
