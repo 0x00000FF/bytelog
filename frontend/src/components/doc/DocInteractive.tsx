@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ImageBlock } from "@/lib/doc/schema";
 import { CiteSheet, CiteTooltip, readRef, type RefPreview } from "./CitePreview";
+import { flash } from "./flash";
 import { Lightbox } from "./Lightbox";
 import type { DocModel } from "./model";
 
@@ -14,22 +15,32 @@ const LightboxCtx = createContext<((imageId: string, from: HTMLElement | null) =
 /** Opens the lightbox at an image of this document (from DocImage). */
 export const useOpenLightbox = () => useContext(LightboxCtx);
 
-const reducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export { flash };
 
-/** Scrolls an element into view and highlights it for a moment. */
-export function flash(el: HTMLElement, scroll = true) {
-  if (scroll) el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
-  el.classList.remove("doc-flash");
-  void el.offsetWidth;   // restart the animation
-  el.classList.add("doc-flash");
-  window.setTimeout(() => el.classList.remove("doc-flash"), 2000);
+/** The element a #ref-<n>, #cite-<n>-<k> or #h-<block> link points at (the citation's superscript for the second). */
+function targetOf(hash: string): HTMLElement | null {
+  let id: string;
+  try { id = decodeURIComponent(hash.replace(/^#/, "")); } catch { return null; }
+  if (!/^(ref-\d+|cite-\d+-\d+|h-[A-Za-z0-9_-]{1,64})$/.test(id)) return null;
+  return document.getElementById(id);
 }
 
-/** The element a #ref-<n> or #cite-<n>-<k> link points at (the citation's superscript for the latter). */
-function targetOf(hash: string): HTMLElement | null {
-  const id = decodeURIComponent(hash.replace(/^#/, ""));
-  if (!/^(ref-\d+|cite-\d+-\d+)$/.test(id)) return null;
-  return document.getElementById(id);
+/** Headings land at the top (below the sticky bars); references and citations in the middle. */
+const land = (el: HTMLElement): ScrollLogicalPosition => (el.id.startsWith("h-") ? "start" : "center");
+
+/**
+ * A heading's # link: the address gets the heading's hash, the link to it is copied, and the
+ * heading lights up where it is (it is already in view).
+ */
+function copyHeadingLink(a: HTMLAnchorElement, heading: HTMLElement, hash: string, t: LightboxModel["t"]) {
+  window.history.replaceState(null, "", hash);
+  flash(heading, false);
+  const url = window.location.href;
+  void navigator.clipboard?.writeText(url).then(() => {
+    a.dataset.copied = "";
+    a.setAttribute("aria-label", t.linkCopied);
+    window.setTimeout(() => { delete a.dataset.copied; a.setAttribute("aria-label", t.headingLink); }, 1600);
+  }, () => {});
 }
 
 /** Touch screens (no hover): citations open a sheet instead of a tooltip, and don't jump. */
@@ -39,7 +50,8 @@ const touchOnly = () => typeof window !== "undefined" && window.matchMedia("(hov
  * The interactive parts of a document around its (server-rendered) markup: citations show their
  * reference (a tooltip on hover with a mouse, a sheet on touch screens) and jump to it when
  * clicked, back links return to the cited spot, both highlighted (also for #ref-n deep links);
- * images open in the lightbox.
+ * #h- deep links land on their heading, whose # link copies the link to it; images open in the
+ * lightbox.
  */
 export function DocInteractive({ images, model, children }: {
   images: ImageBlock[]; model: LightboxModel; children: React.ReactNode;
@@ -78,7 +90,7 @@ export function DocInteractive({ images, model, children }: {
   useEffect(() => {
     const onHash = () => {
       const el = targetOf(window.location.hash);
-      if (el && root.current?.contains(el)) flash(el);
+      if (el && root.current?.contains(el)) flash(el, true, land(el));
     };
     // Deep links: the browser has jumped already (or will); highlight once the page has settled.
     const t = window.setTimeout(onHash, 50);
@@ -88,18 +100,19 @@ export function DocInteractive({ images, model, children }: {
 
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[data-cite], a[data-back]");
+    const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[data-cite], a[data-back], a[data-anchor]");
     if (!a || !root.current?.contains(a)) return;
     const hash = a.getAttribute("href") ?? "";
     const el = targetOf(hash);
     if (!el) return;
     e.preventDefault();
+    if (a.dataset.anchor !== undefined) { copyHeadingLink(a, el, hash, model.t); return; }
     if (a.dataset.cite && touchOnly() && root.current) {
       const r = readRef(root.current, Number(a.dataset.cite));
       if (r) { setSheet({ r, from: a }); return; }
     }
     setTip(null);
-    window.history.replaceState(window.history.state, "", hash);
+    window.history.replaceState(null, "", hash);
     flash(el);
   };
 
@@ -121,7 +134,7 @@ export function DocInteractive({ images, model, children }: {
           onGoto={() => {
             const el = document.getElementById(`ref-${sheet.r.n}`);
             setSheet(null);
-            if (el) { window.history.replaceState(window.history.state, "", `#ref-${sheet.r.n}`); window.setTimeout(() => flash(el), 0); }
+            if (el) { window.history.replaceState(null, "", `#ref-${sheet.r.n}`); window.setTimeout(() => flash(el), 0); }
           }} />
       )}
       {open && (

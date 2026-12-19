@@ -65,10 +65,25 @@
 }
 
 .doc-p { margin: 0; }
-.doc-h { font-family: var(--font-ui), sans-serif; line-height: 1.45; margin: 1.4rem 0 0.2rem; scroll-margin-top: 1rem; }
+/* Headings are jumped to (table of contents, #h- links): they land below the sticky post bar. */
+.doc-h {
+  font-family: var(--font-ui), sans-serif; line-height: 1.45; margin: 1.4rem 0 0.2rem; border-radius: 4px;
+  scroll-margin-top: calc(env(safe-area-inset-top) + 4.5rem);
+}
 h2.doc-h { font-size: 1.45rem; }
 h3.doc-h { font-size: 1.22rem; }
 h4.doc-h { font-size: 1.06rem; }
+/* The heading's # link (copies the link to it): shown while the heading is hovered or the link focused. */
+.doc-h-anchor {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: 0.12em;
+  width: 1.6em; height: 1.6em; margin-left: 0.3em; border-radius: 4px; font-size: 0.6em; line-height: 1;
+  color: var(--muted); opacity: 0; transition: opacity 0.12s ease-out, color 0.12s ease-out;
+}
+.doc-h:hover .doc-h-anchor, .doc-h-anchor:focus-visible, .doc-h-anchor[data-copied] { opacity: 1; }
+.doc-h-anchor:hover, .doc-h-anchor:focus-visible { color: var(--accent); text-decoration: none; background: var(--accent-soft); }
+.doc-h-anchor-done, .doc-h-anchor[data-copied] .doc-h-anchor-hash { display: none; }
+.doc-h-anchor[data-copied] .doc-h-anchor-done { display: inline-block; color: var(--added); }
+@media (prefers-reduced-motion: reduce) { .doc-h-anchor { transition: none; } }
 .doc-list { margin: 0; padding-left: 1.6rem; }
 .doc-list > li + li { margin-top: 0.15rem; }
 .doc-quote { margin: 0; padding: 0.2rem 0 0.2rem 1rem; border-left: 3px solid var(--line); color: var(--muted); }

@@ -4,10 +4,16 @@
 // (wheel zoom, drag, double-click, Esc, focus), a zip FileRef with SHA-256 and archive tree,
 // tables with formulas, KaTeX equations, the YouTube iframe, and no CSP violations. Then a
 // protected document: unlock → it renders, and its file downloads only after its SHA-256 checks.
+// Then the table of contents: sidebar (scrollspy, jumps, #h- deep links, heading links), the sticky
+// bar's sheet on phones and dropdown on tablets, a translation's headings, a protected post's only
+// once it is open. A finished translation is written straight into the database (docker compose).
 // Posts are created through the API and removed at the end; the CSP settings are put back.
 // Usage: node doc-view.mjs [screenshot dir]
+import { execFileSync } from "node:child_process";
 import { createHash, webcrypto } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
 import { chromium } from "playwright-core";
 
@@ -26,6 +32,11 @@ const shot = (page, name, full = true) => SHOTS && page.screenshot({ path: `${SH
 const subtle = webcrypto.subtle;
 const b64 = (buf) => Buffer.from(buf).toString("base64");
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+/** Runs SQL in the compose database (a finished translation without an LLM). */
+const sql = (query) => execFileSync("docker", ["compose", "exec", "-T", "postgres", "psql", "-U", "bytelog", "-d", process.env.BYTELOG_DB ?? "bytelog", "-v", "ON_ERROR_STOP=1", "-tAc", query],
+  { cwd: ROOT, encoding: "utf8" }).trim();
+const quote = (s) => `'${String(s).replaceAll("'", "''")}'`;
 
 // ---- API ---------------------------------------------------------------------------------------
 
@@ -702,6 +713,287 @@ try {
     await pp.locator("#b-pfile2 .doc-file-error").innerText());
   await shot(pp, "doc-protected-ko");
   check("csp: no violations (protected)", (await cspOf(pp)).length === 0, (await cspOf(pp)).join(" | "));
+
+
+  // ---- table of contents -------------------------------------------------------------------------
+  const filler = (id, n) => Array.from({ length: n }, (_, k) => p(`${id}${k}`, { t: `${id} 문단 ${k + 1}. ` + "목차를 시험하는 긴 문단입니다. 스크롤해서 지나가는 동안 지금 읽는 제목이 목차에서 강조되어야 합니다. ".repeat(6) }));
+  const tocDoc = (t) => ({ v: 1, refs: [{ id: "s1", title: "출처" }], rows: [
+    ...filler("intro", 2),
+    { id: "ha", type: "heading", level: 2, text: [{ t: t.a }] },
+    ...filler("a", 4),
+    { id: "hb", type: "heading", level: 3, text: [{ t: t.b, b: true }, { t: " " }, { t: t.b2, href: "https://example.com/" }, { ref: "s1" }] },
+    ...filler("b", 4),
+    { id: "hc", type: "heading", level: 4, text: [{ t: t.c }, { br: true }, { t: t.c2, code: true }] },
+    ...filler("c", 4),
+    { id: "hd", type: "heading", level: 2, text: [{ t: t.d }] },
+    ...filler("d", 5),
+    { id: "he", type: "heading", level: 3, text: [{ t: t.e }] },
+    ...filler("e", 6),
+  ].map((b) => ({ id: `row-${b.id}`, blocks: [b] })) });
+  const KO = { a: "개요", b: "배경", b2: "설명", c: "세부", c2: "항목", d: "구현", e: "마무리" };
+  const EN = { a: "Overview", b: "Background", b2: "notes", c: "Details", c2: "item", d: "Implementation", e: "Wrap-up" };
+  const KO_TOC = ["개요", "배경 설명", "세부 항목", "구현", "마무리"];
+  const EN_TOC = ["Overview", "Background notes", "Details item", "Implementation", "Wrap-up"];
+  const tres = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `목차 ${stamp}`, format: "doc", body: tocDoc(KO), visibility: "public", tags: [TAG], lang: "ko", translateTo: ["en"] }) });
+  check("toc: post created", tres.status === 201, tres.text);
+  const tid = tres.body?.id;
+  created.push(tid);
+  const enDoc = JSON.stringify(tocDoc(EN));
+  sql(`UPDATE entry_translations SET status='done', title=${quote(`Contents ${stamp}`)}, body=${quote(enDoc)}, format='doc', body_text='Overview', error=NULL
+       WHERE lang='en' AND entry_id=(SELECT id FROM entries WHERE public_id=${quote(tid)})`);
+
+  const tocTexts = (page, sel = ".side-toc .toc-list a") => page.locator(sel).allInnerTexts();
+  const currentOf = (page, sel = ".side-toc") => page.locator(`${sel} a[aria-current="location"]`).allInnerTexts();
+  /** Waits for a smooth scroll to end (the window stops moving). */
+  const settle = async (page) => {
+    let last = -1;
+    for (let k = 0; k < 40; k++) {
+      const y = await page.evaluate(() => window.scrollY);
+      if (y === last) return;
+      last = y;
+      await sleep(150);
+    }
+  };
+  const headingTop = (page, hid) => page.locator(`#h-${hid}`).evaluate((el) => el.getBoundingClientRect().top);
+
+  const tctx = await context();
+  await tctx.ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: WEB });
+  const tp = tctx.page;
+  const thtml = await (await tp.request.get(`${WEB}/e/${tid}`)).text();
+  check("toc: heading ids and # links rendered on the server", thtml.includes('id="h-hb"') && /class="doc-h-anchor" href="#h-hb"[^>]*aria-label="제목 링크 복사"/.test(thtml),
+    (thtml.match(/<h3[^>]*h-hb[\s\S]{0,300}/) ?? [""])[0]);
+  await tp.goto(`${WEB}/e/${tid}`);
+  await tp.waitForSelector(".side-toc .toc-list a");
+  check("toc: sidebar lists the headings as plain text", (await tocTexts(tp)).join("|") === KO_TOC.join("|"), (await tocTexts(tp)).join("|"));
+  check("toc: at the top of the sidebar", await tp.evaluate(() => document.querySelector(".sidebar")?.firstElementChild?.classList.contains("side-toc")));
+  check("toc: title only (목차) and entries", (await tp.locator(".side-toc .side-title").innerText()).trim() === "목차");
+  const depths = await tp.locator(".side-toc li").evaluateAll((els) => els.map((el) => el.dataset.depth));
+  check("toc: depth from the highest level used", depths.join(",") === "0,1,2,0,1", depths.join(","));
+  const pads = await tp.locator(".side-toc li a").evaluateAll((els) => els.map((el) => parseFloat(getComputedStyle(el).paddingLeft)));
+  check("toc: deeper entries indent further", pads[0] < pads[1] && pads[1] < pads[2] && pads[0] === pads[3] && pads[1] === pads[4], pads.join(","));
+  const iconMid = await tp.locator(".side-toc .side-title").evaluate((el) => {
+    const i = el.querySelector("svg").getBoundingClientRect(), r = el.getBoundingClientRect();
+    return Math.abs(i.top + i.height / 2 - (r.top + r.height / 2));
+  });
+  check("toc: title icon and text vertically centred", iconMid <= 1.5, String(iconMid));
+  check("toc: nothing current above the first heading", (await currentOf(tp)).length === 0, (await currentOf(tp)).join(","));
+
+  // A click: smooth scroll below the sticky bar, the hash, the highlight, the current entry.
+  await tp.locator(".side-toc a", { hasText: "구현" }).click();
+  await sleep(300);
+  await settle(tp);
+  const barBottom = await tp.locator(".sticky-post-bar").evaluate((el) => el.getBoundingClientRect().bottom);
+  const hdTop = await headingTop(tp, "hd");
+  check("toc click: the heading lands just below the sticky bar", hdTop >= barBottom && hdTop < barBottom + 60, `${hdTop} / bar ${barBottom}`);
+  check("toc click: #h-hd in the address", tp.url().endsWith("#h-hd"), tp.url());
+  check("toc click: heading highlighted and focused", await tp.locator("#h-hd.doc-flash").count() === 1 && await tp.evaluate(() => document.activeElement?.id) === "h-hd");
+  check("toc click: current entry", (await currentOf(tp)).join() === "구현", (await currentOf(tp)).join());
+  const tocBox = await tp.locator(".side-toc").boundingBox();
+  check("toc: sticks below the bar while the post scrolls", tocBox && tocBox.y >= barBottom - 1 && tocBox.y < barBottom + 40, JSON.stringify(tocBox));
+  check("toc: heading outline-free", (await tp.locator("#h-hd").evaluate((el) => getComputedStyle(el).outlineStyle)) === "none");
+  await shot(tp, "toc-desktop", false);
+
+  // Scrolling moves the current entry (scrollspy).
+  for (const [hid, text] of [["hb", "배경 설명"], ["he", "마무리"], ["ha", "개요"]]) {
+    await tp.evaluate((h) => { const el = document.getElementById(h); window.scrollBy(0, el.getBoundingClientRect().top - 120); }, `h-${hid}`);
+    await sleep(400);
+    check(`scrollspy: ${text} is current`, (await currentOf(tp)).join() === text, (await currentOf(tp)).join());
+  }
+  await tp.evaluate(() => window.scrollTo(0, 0));
+  await sleep(400);
+  check("scrollspy: back at the top, none", (await currentOf(tp)).length === 0, (await currentOf(tp)).join());
+
+  // The heading's # link: shown on hover, copies the link, puts it in the address.
+  const anchor = tp.locator("#h-hb .doc-h-anchor");
+  check("heading link: hidden until hovered", (await anchor.evaluate((el) => getComputedStyle(el).opacity)) === "0");
+  await tp.locator("#h-hb").scrollIntoViewIfNeeded();
+  await tp.locator("#h-hb").hover();
+  await sleep(250);
+  check("heading link: shown on hover, labelled", (await anchor.evaluate((el) => getComputedStyle(el).opacity)) === "1" && (await anchor.getAttribute("aria-label")) === "제목 링크 복사");
+  const aMid = await tp.locator("#h-hb").evaluate((h) => {
+    const a = h.querySelector(".doc-h-anchor").getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(h.firstChild); const t = range.getBoundingClientRect();
+    return Math.abs(a.top + a.height / 2 - (t.top + t.height / 2));
+  });
+  check("heading link: vertically centred on the text", aMid <= 3, String(aMid));
+  await anchor.click();
+  await sleep(300);
+  check("heading link: copied, in the address", tp.url().endsWith("#h-hb") && (await tp.evaluate(() => navigator.clipboard.readText())) === `${WEB}/e/${tid}#h-hb`
+    && await anchor.getAttribute("data-copied") === "", `${tp.url()} ${await tp.evaluate(() => navigator.clipboard.readText()).catch((e) => String(e))}`);
+  check("csp: no violations (toc)", (await cspOf(tp)).length === 0, (await cspOf(tp)).join(" | "));
+
+  // A deep link lands the same way.
+  const dl = await context();
+  await dl.page.goto(`${WEB}/e/${tid}#h-hc`);
+  await dl.page.waitForSelector(".side-toc a[aria-current]");
+  await sleep(300);
+  await settle(dl.page);
+  const dlBar = await dl.page.locator(".sticky-post-bar").evaluate((el) => el.getBoundingClientRect().bottom);
+  const dlTop = await headingTop(dl.page, "hc");
+  check("deep link #h-: lands below the bar, highlighted, current", dlTop >= dlBar && dlTop < dlBar + 60 && await dl.page.locator("#h-hc.doc-flash").count() === 1
+    && (await currentOf(dl.page)).join() === "세부 항목", `${dlTop} / ${dlBar} ${(await currentOf(dl.page)).join()}`);
+  await dl.ctx.close();
+
+  // A translation: its own headings, the same anchors.
+  await tp.evaluate(() => window.scrollTo(0, 0));
+  await tp.locator(".lang-switch button", { hasText: "English" }).click();
+  await tp.waitForFunction((t) => [...document.querySelectorAll(".side-toc .toc-list a")].map((a) => a.textContent).join("|") === t, EN_TOC.join("|"), { timeout: 5000 }).catch(() => {});
+  check("toc: follows the translation shown", (await tocTexts(tp)).join("|") === EN_TOC.join("|"), (await tocTexts(tp)).join("|"));
+  await tp.locator(".side-toc a", { hasText: "Implementation" }).click();
+  await sleep(300);
+  await settle(tp);
+  check("toc: a translation's entries jump to its headings", tp.url().endsWith("#h-hd") && (await tp.locator("#h-hd").innerText()).startsWith("Implementation")
+    && (await currentOf(tp)).join() === "Implementation", `${tp.url()} ${(await currentOf(tp)).join()}`);
+  await tp.evaluate(() => window.scrollTo(0, 0));
+  await sleep(300);
+  await tp.locator(".lang-switch button").first().click();
+  await tp.waitForFunction((t) => [...document.querySelectorAll(".side-toc .toc-list a")].map((a) => a.textContent).join("|") === t, KO_TOC.join("|"), { timeout: 5000 }).catch(() => {});
+  check("toc: back to the original's headings", (await tocTexts(tp)).join("|") === KO_TOC.join("|"), (await tocTexts(tp)).join("|"));
+
+  // A long one scrolls on its own and keeps the current entry in view.
+  const manyDoc = { v: 1, refs: [], rows: Array.from({ length: 40 }, (_, k) => [
+    { id: `mh${k}`, type: "heading", level: k % 3 === 0 ? 2 : 3, text: [{ t: `제목 ${k + 1}` }] }, ...filler(`m${k}`, 1),
+  ]).flat().map((b) => ({ id: `row-${b.id}`, blocks: [b] })) };
+  const many = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `긴 목차 ${stamp}`, format: "doc", body: manyDoc, visibility: "unlisted" }) });
+  created.push(many.body?.id);
+  await tp.setViewportSize({ width: 1280, height: 700 });
+  await tp.goto(`${WEB}/e/${many.body.id}#h-mh34`);
+  await tp.waitForSelector(".side-toc a[aria-current]");
+  await sleep(300);
+  await settle(tp);
+  const longToc = await tp.evaluate(() => {
+    const list = document.querySelector(".side-toc .toc-list"), cur = list.querySelector("a[aria-current]");
+    const l = list.getBoundingClientRect(), c = cur.getBoundingClientRect(), nav = document.querySelector(".side-toc").getBoundingClientRect();
+    return { scrolls: list.scrollHeight > list.clientHeight, top: list.scrollTop, visible: c.top >= l.top && c.bottom <= l.bottom, fits: nav.bottom <= innerHeight, cur: cur.textContent };
+  });
+  check("toc: a long one scrolls inside, the current entry in view", longToc.scrolls && longToc.top > 0 && longToc.visible && longToc.fits && longToc.cur === "제목 35", JSON.stringify(longToc));
+  await tp.setViewportSize({ width: 1280, height: 900 });
+
+  // One heading: no table of contents.
+  await tp.goto(`${WEB}/e/${id}`);
+  await tp.waitForSelector(".doc h2.doc-h");
+  await tp.waitForLoadState("networkidle");
+  await sleep(800);
+  await tp.evaluate(() => window.scrollTo(0, 1500));
+  await sleep(500);
+  check("toc: none for a single heading", await tp.locator(".side-toc").count() === 0 && await tp.locator(".sticky-post-toc").count() === 0);
+  await tctx.ctx.close();
+
+  // Dark.
+  const tdark = await context({ scheme: "dark" });
+  await tdark.page.goto(`${WEB}/e/${tid}#h-hb`);
+  await tdark.page.waitForSelector(".side-toc a[aria-current]");
+  await sleep(1000);
+  const curColor = await tdark.page.locator(".side-toc a[aria-current]").evaluate((el) => getComputedStyle(el).color);
+  check("toc dark: the current entry in the dark accent", curColor === "rgb(224, 160, 122)", curColor);
+  await shot(tdark.page, "toc-dark", false);
+  check("csp: no violations (toc dark)", (await cspOf(tdark.page)).length === 0, (await cspOf(tdark.page)).join(" | "));
+  await tdark.ctx.close();
+
+  // Phones: the sticky bar's button opens a sheet from the bottom.
+  for (const scheme of ["light", "dark"]) {
+    const tm = await context({ width: 360, height: 740, mobile: true, scheme });
+    const mpp = tm.page;
+    await mpp.goto(`${WEB}/e/${tid}`);
+    await mpp.waitForSelector(".doc #h-ha");
+    await mpp.waitForLoadState("networkidle");
+    check(`toc 360 ${scheme}: no sidebar table of contents`, !(await mpp.locator(".side-toc").isVisible().catch(() => false)));
+    await mpp.evaluate(() => window.scrollBy(0, document.getElementById("h-ha").getBoundingClientRect().top - 100));
+    const button = mpp.locator(".sticky-post-bar.shown .sticky-post-toc");
+    await button.waitFor({ timeout: 5000 }).catch(() => {});
+    check(`toc 360 ${scheme}: 목차 button in the sticky bar`, await button.isVisible() && (await button.innerText()).trim() === "목차");
+    const bmid = await button.evaluate((el) => {
+      const i = el.querySelector("svg").getBoundingClientRect(), t = el.querySelector("span").getBoundingClientRect();
+      return Math.abs(i.top + i.height / 2 - (t.top + t.height / 2));
+    });
+    check(`toc 360 ${scheme}: button icon and text centred`, bmid <= 1.5, String(bmid));
+    const barBox = await mpp.locator(".sticky-post-bar-inner").boundingBox();
+    const overflow = await mpp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    check(`toc 360 ${scheme}: the bar fits`, barBox.width <= 360 && !overflow, JSON.stringify(barBox));
+    await sleep(500);
+    await button.tap();
+    const sheet = mpp.locator("dialog.toc-sheet[open]");
+    await sheet.waitFor();
+    await sleep(300);
+    const card = await mpp.locator(".toc-sheet-card").boundingBox();
+    check(`toc 360 ${scheme}: a sheet at the bottom, full width`, card && Math.abs(card.y + card.height - 740) < 2 && Math.abs(card.width - 360) < 2, JSON.stringify(card));
+    check(`toc 360 ${scheme}: the current entry marked and focused`, (await currentOf(mpp, ".toc-sheet")).join() === "개요"
+      && await mpp.evaluate(() => document.activeElement?.getAttribute("aria-current")) === "location", (await currentOf(mpp, ".toc-sheet")).join());
+    if (scheme === "light") {
+      await shot(mpp, "toc-mobile-sheet", false);
+      await mpp.keyboard.press("Tab");
+      await mpp.keyboard.press("Tab"); await mpp.keyboard.press("Tab"); await mpp.keyboard.press("Tab"); await mpp.keyboard.press("Tab"); await mpp.keyboard.press("Tab");
+      check("toc 360: focus stays in the sheet", await mpp.evaluate(() => !!document.activeElement?.closest("dialog.toc-sheet")));
+      await mpp.keyboard.press("Escape");
+      await sleep(250);
+      check("toc 360: Esc closes, focus back on the button", await sheet.count() === 0 && await mpp.evaluate(() => document.activeElement?.classList.contains("sticky-post-toc")));
+      await button.tap();
+      await sheet.waitFor();
+      await mpp.mouse.click(180, 40);
+      await sleep(250);
+      check("toc 360: a tap outside closes", await sheet.count() === 0);
+      await button.tap();
+      await sheet.waitFor();
+      await mpp.locator(".toc-sheet a", { hasText: "마무리" }).tap();
+      await sleep(300);
+      await settle(mpp);
+      const mbar = await mpp.locator(".sticky-post-bar").evaluate((el) => el.getBoundingClientRect().bottom);
+      const mtop = await headingTop(mpp, "he");
+      check("toc 360: picking closes and goes there", await sheet.count() === 0 && mpp.url().endsWith("#h-he") && mtop >= mbar && mtop < mbar + 60
+        && await mpp.locator("#h-he.doc-flash").count() === 1, `${mtop} / ${mbar} ${mpp.url()}`);
+      await button.tap();
+      await sheet.waitFor();
+      check("toc 360: reopened, the new place is current", (await currentOf(mpp, ".toc-sheet")).join() === "마무리", (await currentOf(mpp, ".toc-sheet")).join());
+      await mpp.keyboard.press("Escape");
+    } else {
+      await shot(mpp, "toc-mobile-sheet-dark", false);
+    }
+    check(`csp: no violations (toc 360 ${scheme})`, (await cspOf(mpp)).length === 0, (await cspOf(mpp)).join(" | "));
+    await tm.ctx.close();
+  }
+
+  // Tablets: a dropdown under the bar, at its right end.
+  const tt = await context({ width: 820, height: 1000 });
+  await tt.page.goto(`${WEB}/e/${tid}#h-hb`);
+  const tbtn = tt.page.locator(".sticky-post-bar.shown .sticky-post-toc");
+  await tbtn.waitFor({ timeout: 8000 }).catch(() => {});
+  await sleep(800);
+  await tbtn.click();
+  await tt.page.waitForSelector("dialog.toc-sheet[open]");
+  await sleep(250);
+  const dd = await tt.page.locator(".toc-sheet-card").boundingBox();
+  const ttBar = await tt.page.locator(".sticky-post-bar").evaluate((el) => el.getBoundingClientRect().bottom);
+  check("toc 820: a dropdown under the bar on the right", dd && dd.y >= ttBar && dd.y < ttBar + 20 && dd.x + dd.width > 760 && dd.width < 420, JSON.stringify(dd));
+  check("toc 820: current entry", (await currentOf(tt.page, ".toc-sheet")).join() === "배경 설명", (await currentOf(tt.page, ".toc-sheet")).join());
+  await shot(tt.page, "toc-tablet-dropdown", false);
+  await tt.page.mouse.click(60, 600);
+  await sleep(250);
+  check("toc 820: a click outside closes", await tt.page.locator("dialog.toc-sheet").count() === 0);
+  await tt.ctx.close();
+
+  // A protected post: nothing about its headings until it is open.
+  const tsecret = `목차-${stamp}`;
+  const tprot = await sealPost(tsecret, { v: 1, body: JSON.stringify(tocDoc(KO)), references: [], files: [], format: "doc" });
+  const tpres = await call("/api/entries", { method: "POST", body: JSON.stringify({ title: `보호 목차 ${stamp}`, visibility: "protected", format: "doc", protection: tprot }) });
+  check("toc: protected post created", tpres.status === 201, tpres.text);
+  created.push(tpres.body?.id);
+  const lockedHtml = await (await fetch(`${WEB}/e/${tpres.body.id}`)).text();
+  check("toc protected: nothing in the page before it opens", !lockedHtml.includes("h-hb") && !lockedHtml.includes("toc-list") && !lockedHtml.includes("마무리"));
+  const tpc = await context();
+  await tpc.page.goto(`${WEB}/e/${tpres.body.id}`);
+  await tpc.page.waitForSelector(".unlock");
+  await sleep(800);
+  check("toc protected: no table of contents while locked", await tpc.page.locator(".side-toc, .sticky-post-toc, .toc-list").count() === 0);
+  await tpc.page.fill('.unlock input[type="password"]', tsecret);
+  await tpc.page.click('.unlock button[type="submit"]');
+  await tpc.page.waitForSelector(".side-toc .toc-list a", { timeout: 30000 });
+  check("toc protected: appears once open", (await tocTexts(tpc.page)).join("|") === KO_TOC.join("|"), (await tocTexts(tpc.page)).join("|"));
+  await tpc.page.locator(".side-toc a", { hasText: "세부 항목" }).click();
+  await sleep(300);
+  await settle(tpc.page);
+  check("toc protected: jumps", tpc.page.url().endsWith("#h-hc") && (await currentOf(tpc.page)).join() === "세부 항목", `${tpc.page.url()} ${(await currentOf(tpc.page)).join()}`);
+  check("csp: no violations (toc protected)", (await cspOf(tpc.page)).length === 0, (await cspOf(tpc.page)).join(" | "));
+  await tpc.ctx.close();
 
   const errs = consoleErrors.filter((e) => !/status of 40[134]/.test(e));
   check("no console errors", errs.length === 0, errs.slice(0, 5).join(" | "));

@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/i18n/client";
 import { Icon, faArrowUp, faFolder } from "./icons";
+import { TocButton } from "./doc/Toc";
 import "@/styles/sticky-post-bar.css";
 
 interface Info { title: string; category: { name: string; href: string } | null }
 
 /**
  * Once the post's title has scrolled out of view, a bar sticks to the top of the window with the
- * category, the title and a way back to the top. It reads them from the rendered post, so it
- * works the same for protected posts once they are unlocked.
+ * category, the title, the table of contents (narrow screens; wide ones have it in the sidebar)
+ * and a way back to the top. It reads them from the rendered post, so it works the same for
+ * protected posts once they are unlocked.
  */
 export function StickyPostBar() {
   const { m } = useI18n();
@@ -47,6 +49,7 @@ export function StickyPostBar() {
           <Link href={info.category.href} className="sticky-post-category"><Icon icon={faFolder} /> {info.category.name}</Link>
         )}
         <button type="button" className="sticky-post-title" onClick={toTop}>{info.title}</button>
+        <TocButton hidden={!shown} />
         <button type="button" className="sticky-post-top" onClick={toTop}>
           <Icon icon={faArrowUp} /> <span>{m.entry.backToTop}</span>
         </button>

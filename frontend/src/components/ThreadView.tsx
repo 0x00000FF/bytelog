@@ -309,7 +309,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
             {(p) => (
               <>
                 {!isRoot && header(p.title)}
-                {isRoot && (p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} /> : <PlainText text={p.body} />}
+                {isRoot && (p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} toc={isPage} /> : <PlainText text={p.body} />}
                 <EncryptedFiles files={p.files} />
                 <References refs={p.references} />
               </>
@@ -321,7 +321,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
           {header(current ? current.title ?? entry.title : entry.title, shownLang,
             (done.length > 0 || translations.some((t) => t.status !== "done")) && <TranslationBar entry={entry} done={done} shown={shown} onShow={setShown} />)}
           {isRoot && entry.format === "doc"
-            ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} />
+            ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} toc={isPage} />
             : <PlainText text={current ? current.body : entry.body} lang={shownLang} />}
           {/* A document's files are shown in it. */}
           {entry.format !== "doc" && <Files files={entry.files} />}

@@ -1,0 +1,90 @@
+/* ---- a post's table of contents: the sidebar's (wide screens), the sticky bar's (narrow ones) ---- */
+
+.toc-list { list-style: none; margin: 0; padding: 0; font-size: 0.88rem; line-height: 1.4; }
+.toc-list a {
+  display: block; padding: 0.3rem 0.6rem; border-left: 2px solid var(--line);
+  color: var(--muted); overflow-wrap: anywhere;
+}
+.toc-list li[data-depth="1"] a { padding-left: 1.5rem; font-size: 0.84rem; }
+.toc-list li[data-depth="2"] a { padding-left: 2.4rem; font-size: 0.84rem; }
+.toc-list a:hover { color: var(--text); text-decoration: none; }
+.toc-list a:focus-visible { color: var(--text); text-decoration: none; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.toc-list a[aria-current] { color: var(--accent); border-left-color: var(--accent); font-weight: 700; }
+
+/* Wide screens: at the top of the sidebar, held below the sticky post bar while the post scrolls by;
+   a long one scrolls on its own. The sidebar then runs the post's full height and stops sticking. */
+.side-toc { display: none; }
+@media (min-width: 1024px) {
+  .layout:has(.side-toc) > .sidebar { position: static; align-self: stretch; }
+  .side-toc {
+    display: flex; flex-direction: column; position: sticky; z-index: 2;
+    top: calc(env(safe-area-inset-top) + 4.5rem);
+    max-height: calc(100vh - env(safe-area-inset-top) - 6rem);
+    /* The sidebar's other sections pass under it, and under the gap between it and the bar. */
+    background: var(--bg); box-shadow: 0 -1.75rem 0 var(--bg); padding-bottom: 1rem;
+  }
+  .side-toc::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 1rem; pointer-events: none;
+    background: linear-gradient(var(--bg), transparent);
+  }
+  .side-toc .side-title { display: flex; align-items: center; gap: 0.45rem; }
+  .side-toc .toc-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media (max-width: 1023px) {
+  .side-toc + .side-section { margin-top: 0; }
+}
+
+/* Narrow screens: a button in the sticky bar. */
+.sticky-post-toc {
+  flex: none; display: inline-flex; align-items: center; gap: 0.4rem; line-height: 1;
+  background: none; border: 1px solid var(--line); border-radius: 999px; padding: 0.4rem 0.75rem;
+  font-size: 0.82rem; color: var(--muted); cursor: pointer;
+}
+.sticky-post-toc:hover, .sticky-post-toc:focus-visible, .sticky-post-toc[aria-expanded="true"] {
+  color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+@media (min-width: 1024px) { .sticky-post-toc { display: none; } }
+@media (max-width: 640px) { .sticky-post-toc { padding: 0.45rem 0.7rem; } }
+@media (pointer: coarse) { .sticky-post-toc { min-height: 2.5rem; } }
+
+/* …which opens a dropdown under the bar, at its right end… */
+.toc-sheet {
+  margin: calc(env(safe-area-inset-top) + 3.5rem) max(var(--gutter), env(safe-area-inset-right)) auto auto;
+  width: min(24rem, calc(100vw - 2 * var(--gutter))); max-width: none; max-height: none;
+  padding: 0; border: none; background: transparent; color: var(--text);
+}
+.toc-sheet::backdrop { background: rgb(20 16 12 / 0.12); }
+.toc-sheet-card {
+  display: flex; flex-direction: column; gap: 0.5rem; max-height: calc(100dvh - env(safe-area-inset-top) - 5rem);
+  padding: 0.75rem 0.6rem 0.75rem 0.9rem; font-family: var(--font-ui), sans-serif;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+}
+.toc-sheet[open] .toc-sheet-card { animation: toc-drop 0.14s ease-out; }
+@keyframes toc-drop { from { opacity: 0; transform: translateY(-4px); } }
+.toc-sheet-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  font-weight: 700; color: var(--muted); font-size: 0.82rem;
+}
+.toc-sheet-head > span { display: inline-flex; align-items: center; gap: 0.45rem; }
+.toc-sheet-head .icon-button { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; }
+.toc-sheet-head .icon-button:hover { color: var(--text); }
+.toc-sheet .toc-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; font-size: 0.95rem; }
+.toc-sheet .toc-list li[data-depth] a { padding-top: 0.45rem; padding-bottom: 0.45rem; }
+.toc-sheet .toc-list li[data-depth="1"] a, .toc-sheet .toc-list li[data-depth="2"] a { font-size: 0.9rem; }
+
+/* …or, on phones, a sheet from the bottom (as a citation's). */
+@media (max-width: 640px) {
+  .toc-sheet { width: 100%; margin: auto auto 0; }
+  .toc-sheet::backdrop { background: rgb(20 16 12 / 0.45); backdrop-filter: blur(2px); }
+  .toc-sheet-card {
+    max-height: 70dvh; padding: 0.9rem 0.8rem calc(1rem + env(safe-area-inset-bottom)) 1.1rem;
+    border-radius: 16px 16px 0 0; border-bottom: none; box-shadow: none;
+  }
+  .toc-sheet[open] .toc-sheet-card { animation: toc-sheet-in 0.18s ease-out; }
+  .toc-sheet-head .icon-button { width: 2.5rem; height: 2.5rem; }
+  .toc-sheet .toc-list li[data-depth] a { padding-top: 0.6rem; padding-bottom: 0.6rem; }
+}
+@keyframes toc-sheet-in { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .toc-sheet[open] .toc-sheet-card { animation: none; }
+}

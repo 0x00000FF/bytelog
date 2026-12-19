@@ -12,7 +12,9 @@ import { DocTable } from "./DocTable";
 import { DocVideo } from "./DocVideo";
 import { Exif } from "./exif";
 import { Inlines, linkRel } from "./Inlines";
-import { Icon, faGitAlt, faGithub, faGitlab, faPlay } from "../icons";
+import { Icon, faCheck, faGitAlt, faGithub, faGitlab, faHashtag, faPlay } from "../icons";
+import { docToc, headingId } from "@/lib/doc/toc";
+import { TocSource } from "./Toc";
 import { buildModel, type DocMessages, type DocModel } from "./model";
 import "@/styles/doc.css";
 
@@ -20,9 +22,11 @@ import "@/styles/doc.css";
  * A post document, as published. Server-safe (no hooks): public posts render on the server, code
  * highlighted there too; protected posts render the same tree on the client after decryption.
  * Interactive pieces (lightbox, copy buttons, files, citations' scrolling) are client components
- * inside it.
+ * inside it. `toc`: this is the page's post, whose headings make the page's table of contents.
  */
-export function DocView({ doc, t, locale, lang, embeds = NO_EMBEDS }: { doc: Doc; t: DocMessages; locale: string; lang?: string; embeds?: EmbedPolicy }) {
+export function DocView({ doc, t, locale, lang, embeds = NO_EMBEDS, toc = false }: {
+  doc: Doc; t: DocMessages; locale: string; lang?: string; embeds?: EmbedPolicy; toc?: boolean;
+}) {
   const model = { ...buildModel(doc, t, locale), embeds };
   const shape = docShape(doc);
   return (
@@ -31,6 +35,8 @@ export function DocView({ doc, t, locale, lang, embeds = NO_EMBEDS }: { doc: Doc
         {model.groups.map((g, i) => <Group key={g.rows[0]?.id ?? i} group={g} model={model} />)}
         <References model={model} />
       </div>
+      {/* Per language: switching to a translation starts over on its headings. */}
+      {toc && <TocSource key={lang ?? ""} items={docToc(doc)} />}
     </DocInteractive>
   );
 }
@@ -59,7 +65,14 @@ function BlockView({ block, model }: { block: Block; model: DocModel }) {
       return <p className="doc-p" id={`b-${block.id}`}><Inlines runs={block.text} model={model} /></p>;
     case "heading": {
       const H = `h${block.level}` as "h2" | "h3" | "h4";
-      return <H className="doc-h" id={`b-${block.id}`}><Inlines runs={block.text} model={model} /></H>;
+      return (
+        <H className="doc-h" id={headingId(block.id)}>
+          <Inlines runs={block.text} model={model} />
+          <a className="doc-h-anchor" href={`#${headingId(block.id)}`} data-anchor="" aria-label={model.t.headingLink}>
+            <Icon icon={faHashtag} className="doc-h-anchor-hash" /><Icon icon={faCheck} className="doc-h-anchor-done" />
+          </a>
+        </H>
+      );
     }
     case "quote":
       return <blockquote className="doc-quote" id={`b-${block.id}`}><Inlines runs={block.text} model={model} /></blockquote>;

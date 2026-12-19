@@ -109,19 +109,19 @@ async function EntryPage({ params }: { params: PageProps<"/[lang]/e/[id]">["para
 
 /**
  * A public document post rendered here on the server (code highlighted, formulas evaluated): the
- * original by "" and each finished translation by its language. Protected ones render in the
- * browser once decrypted.
+ * original by "" and each finished translation by its language, each with its table of contents.
+ * Protected ones render in the browser once decrypted (their headings, too, only then).
  */
 async function docViewsOf(e: Entry): Promise<Record<string, React.ReactNode> | undefined> {
   if (e.deleted || e.protection || e.parentId !== null || e.format !== "doc") return undefined;
   const [{ m, locale }, embeds] = await Promise.all([getI18n(), requestEmbedPolicy()]);
   const views: Record<string, React.ReactNode> = {};
   const original = parseDoc(e.body);
-  if (original) views[""] = <DocView doc={original} t={m.doc} locale={locale} lang={e.lang ?? undefined} embeds={embeds} />;
+  if (original) views[""] = <DocView doc={original} t={m.doc} locale={locale} lang={e.lang ?? undefined} embeds={embeds} toc />;
   for (const t of e.translations ?? []) {
     if (t.status !== "done") continue;
     const doc = parseDoc(t.body);
-    if (doc) views[t.lang] = <DocView doc={doc} t={m.doc} locale={locale} lang={t.lang} embeds={embeds} />;
+    if (doc) views[t.lang] = <DocView doc={doc} t={m.doc} locale={locale} lang={t.lang} embeds={embeds} toc />;
   }
   return views;
 }
