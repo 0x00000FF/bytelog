@@ -7,6 +7,7 @@ import { Icon, faCheck, faCircleExclamation, faFloppyDisk, faSpinner } from "@/c
 import { useI18n } from "@/i18n/client";
 import { api } from "@/lib/api-client";
 import { siteSettingsSaved } from "./actions";
+import { SiteIconSection } from "./SiteIconSection";
 
 type PostPolicy = "admins" | "members";
 
@@ -104,6 +105,7 @@ export function SiteSettingsForm() {
           </ul>
         ) : pending}
       </section>
+      <SiteIconSection siteName={d?.name.trim() || "bytelog"} />
       <section>
         <h2>{t.members}</h2>
         {d ? (

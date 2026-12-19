@@ -13,7 +13,16 @@ export interface SiteInfo {
   postPolicy: "admins" | "members";
   /** New accounts must confirm an email address before posting or commenting. */
   requireEmailVerification?: boolean;
+  /** Version of the admin's site icon; null while the built-in one is used. */
+  iconVersion?: string | null;
 }
+
+/** The site icon's files, served by the API (see Settings/SiteIconImages.cs). */
+export type SiteIconName = "icon-32.png" | "icon-192.png" | "icon-512.png" | "apple-touch-icon.png" | "favicon.ico";
+
+/** Address of a site icon file; with the version it is cached for good, so a new icon gets a new address. */
+export const siteIconUrl = (name: SiteIconName, version: string | null | undefined) =>
+  `/api/site/icon/${name}${version ? `?v=${encodeURIComponent(version)}` : ""}`;
 
 /** Used until the API answers (e.g. a build with the API down). */
 const FALLBACK: SiteInfo = { name: "bytelog", description: "", siteUrl: null, registrationOpen: false, postPolicy: "admins" };

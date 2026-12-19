@@ -14,7 +14,7 @@ import { I18nProvider } from "@/i18n/client";
 import { LOCALES } from "@/i18n/config";
 import { MESSAGES } from "@/i18n/messages";
 import { getLocale } from "@/i18n/server";
-import { getSite, ogBase, siteUrl } from "@/lib/site";
+import { getSite, ogBase, siteIconUrl, siteUrl } from "@/lib/site";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 
 /**
@@ -36,6 +36,15 @@ export async function generateMetadata(): Promise<Metadata> {
     description: site.description || site.name,
     openGraph: { ...og, type: "website" },
     twitter: { card: "summary" },
+    icons: {
+      icon: [
+        { url: siteIconUrl("icon-32.png", site.iconVersion), sizes: "32x32", type: "image/png" },
+        { url: siteIconUrl("icon-192.png", site.iconVersion), sizes: "192x192", type: "image/png" },
+      ],
+      apple: [{ url: siteIconUrl("apple-touch-icon.png", site.iconVersion), sizes: "180x180", type: "image/png" }],
+      shortcut: [{ url: siteIconUrl("favicon.ico", site.iconVersion) }],
+    },
+    manifest: `/manifest.webmanifest${site.iconVersion ? `?v=${encodeURIComponent(site.iconVersion)}` : ""}`,
     alternates: {
       types: {
         "application/rss+xml": [{ url: "/rss.xml", title: site.name }],
