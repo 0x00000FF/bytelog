@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { AuthorLink } from "@/components/Avatar";
 import { TagList } from "@/components/EntryList";
 import { Highlight } from "@/components/Highlight";
@@ -63,7 +64,7 @@ export default function Page({ searchParams }: PageProps<"/search">) {
   return (
     <>
       <h1 className="page-title"><Icon icon={faMagnifyingGlass} /> 검색</h1>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<Loading />}>
         <Results searchParams={searchParams} />
       </Suspense>
     </>

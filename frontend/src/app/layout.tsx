@@ -6,7 +6,6 @@ import "./globals.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
 import { SearchBox, SearchBoxFallback } from "@/components/SearchBox";
-import { Sidebar } from "@/components/Sidebar";
 import { VisitTracker } from "@/components/VisitTracker";
 import { Icon, faFeather } from "@/components/icons";
 
@@ -35,14 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             </Suspense>
           </div>
         </header>
-        <div className="container layout">
-          <main className="content">{children}</main>
-          <aside className="sidebar" aria-label="둘러보기">
-            <Suspense fallback={null}>
-              <Sidebar />
-            </Suspense>
-          </aside>
-        </div>
+        {children}
       </body>
     </html>
   );

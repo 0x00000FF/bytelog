@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { getAuthState } from "@/lib/session";
 import { NewPost } from "./NewPost";
 
@@ -18,7 +19,7 @@ export default function Page({ searchParams }: PageProps<"/write">) {
   return (
     <>
       <h1 className="page-title">새 글</h1>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<Loading />}>
         <Write searchParams={searchParams} />
       </Suspense>
     </>

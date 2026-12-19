@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Thread } from "@/lib/types";
@@ -24,7 +25,7 @@ async function Edit({ params }: { params: PageProps<"/e/[id]/edit">["params"] })
 
 export default function Page({ params }: PageProps<"/e/[id]/edit">) {
   return (
-    <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+    <Suspense fallback={<Loading />}>
       <Edit params={params} />
     </Suspense>
   );

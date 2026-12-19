@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { AuthForm } from "@/components/AuthForm";
 import { getAuthState } from "@/lib/session";
 
@@ -14,7 +15,7 @@ export default function Page() {
   return (
     <>
       <h1 className="page-title">가입</h1>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<Loading />}>
         <Register />
       </Suspense>
     </>

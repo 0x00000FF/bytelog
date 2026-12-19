@@ -1,0 +1,36 @@
+import { Suspense } from "react";
+import { EntryList } from "@/components/EntryList";
+import { Loading } from "@/components/Loading";
+import { Icon, faTag } from "@/components/icons";
+import { apiGet } from "@/lib/api-server";
+import type { EntrySummary, Page } from "@/lib/types";
+
+type SearchParams = PageProps<"/">["searchParams"];
+
+const tagOf = (sp: Awaited<SearchParams>) => (typeof sp.tag === "string" ? sp.tag : undefined);
+
+async function TagHeading({ searchParams }: { searchParams: SearchParams }) {
+  const tag = tagOf(await searchParams);
+  return tag ? <h1 className="page-title"><Icon icon={faTag} /> {tag}</h1> : null;
+}
+
+async function Entries({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  const tag = tagOf(sp);
+  const page = typeof sp.page === "string" ? sp.page : "1";
+  const data = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ page, ...(tag ? { tag } : {}) })}`);
+  return data && <EntryList page={data} basePath="/" query={tag ? { tag } : {}} />;
+}
+
+export default function Home({ searchParams }: PageProps<"/">) {
+  return (
+    <>
+      <Suspense fallback={null}>
+        <TagHeading searchParams={searchParams} />
+      </Suspense>
+      <Suspense fallback={<Loading />}>
+        <Entries searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}

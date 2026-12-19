@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { ThreadView } from "@/components/ThreadView";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
@@ -35,7 +36,7 @@ async function EntryPage({ params }: { params: PageProps<"/e/[id]">["params"] })
 
 export default function Page({ params }: PageProps<"/e/[id]">) {
   return (
-    <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+    <Suspense fallback={<Loading />}>
       <EntryPage params={params} />
     </Suspense>
   );

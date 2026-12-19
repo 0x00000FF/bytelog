@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { Icon, faClockRotateLeft } from "@/components/icons";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
@@ -24,7 +25,7 @@ export default function Page({ params }: PageProps<"/e/[id]/history">) {
   return (
     <>
       <h1 className="page-title"><Icon icon={faClockRotateLeft} /> 기록</h1>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<Loading />}>
         <Load params={params} />
       </Suspense>
     </>

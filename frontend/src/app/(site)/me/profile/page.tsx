@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Loading } from "@/components/Loading";
 import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Profile } from "@/lib/types";
@@ -18,7 +19,7 @@ export default function Page() {
   return (
     <>
       <h1 className="page-title">프로필</h1>
-      <Suspense fallback={<p className="muted">불러오는 중…</p>}>
+      <Suspense fallback={<Loading />}>
         <Load />
       </Suspense>
     </>
