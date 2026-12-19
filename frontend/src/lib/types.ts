@@ -20,6 +20,8 @@ export interface CommentOptions {
   members: boolean;
   guests: boolean;
   providers: ProviderOption[];
+  /** The guestbook is open (to the same people as comments). */
+  guestbook?: boolean;
 }
 
 export interface Profile {
@@ -104,9 +106,21 @@ export interface Entry {
   /** "doc": the body is a post document's JSON (lib/doc/schema.ts); "text" (the default): plain text. */
   format?: BodyFormat;
   thumbnail?: Thumbnail | null;
+  /** What the entry's thread is: a post with its comments, or a guestbook entry with its replies. */
+  kind?: EntryKind;
 }
 
 export type BodyFormat = "text" | "doc";
+
+export type EntryKind = "post" | "guestbook";
+
+/** A guestbook entry and its replies (flat, oldest first). */
+export interface GuestbookItem {
+  entry: Entry;
+  replies: Entry[];
+  /** A private entry the viewer may not read: who wrote it and when, nothing else. */
+  locked: boolean;
+}
 
 export interface EntryTranslation {
   lang: "ko" | "en" | "ja";

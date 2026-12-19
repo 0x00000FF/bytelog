@@ -10,6 +10,7 @@ export const profile = {
       new: "새 글",
       edit: "수정",
       reply: "댓글",
+      guestbook: "방명록",
     },
     untitled: "제목 없음",
     delete: "임시저장 삭제",

@@ -6,6 +6,7 @@ import { apiGet } from "@/lib/api-server";
 import { getAuthState } from "@/lib/session";
 import type { Thread } from "@/lib/types";
 import { EditEntry } from "./EditEntry";
+import { EditGuestbook } from "./EditGuestbook";
 import { EmbedPolicyProvider } from "@/components/doc/EmbedPolicy";
 import { EditorEnvProvider } from "@/components/editor/EditorEnv";
 import { requestEmbedPolicy } from "@/lib/doc/embeds-server";
@@ -20,6 +21,16 @@ async function Edit({ params }: { params: PageProps<"/[lang]/e/[id]/edit">["para
   const [thread, auth, { m }] = await Promise.all([apiGet<Thread>(`/api/entries/${encodeURIComponent(id)}`), getAuthState(), getI18n()]);
   if (!auth.user) redirect(`/login?next=/e/${id}/edit`);
   if (!thread || !thread.entry.canEdit) notFound();
+  if (thread.entry.kind === "guestbook") {
+    return (
+      <>
+        <h1 className="page-title">{m.pages.edit.guestbook}</h1>
+        <EmbedPolicyProvider value={await requestEmbedPolicy()}>
+          <EditGuestbook entry={thread.entry} />
+        </EmbedPolicyProvider>
+      </>
+    );
+  }
   // A reply in a protected post's thread is encrypted with the post's key.
   const post = thread.ancestors[0];
   const postProtection = thread.replyMustBeProtected && post ? post.protection : null;

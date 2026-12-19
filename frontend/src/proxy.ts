@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { LOCALE_COOKIE, isLocale, pickLocale } from "@/i18n/config";
 import { authGate } from "@/lib/auth-gate";
 import { isSetupPath, setupState } from "@/lib/setup-gate";
+import { guestbookClosed, isGuestbookPath } from "@/lib/guestbook-gate";
 import { LOCALE_HEADER } from "@/i18n/locale-header";
 import { loadCsp, newNonce, withNonce } from "@/lib/csp";
 
@@ -61,6 +62,8 @@ export async function proxy(request: NextRequest) {
   url.pathname = `/${locale}${pathname === "/" ? "" : pathname}`;
   // Installed: an address no route claims, so the global 404 page (a real 404, like any unknown address).
   if (wizard && setup !== "setup") url.pathname = `/${locale}/_missing${pathname}`;
+  // The guestbook, closed by the admin, is missing too.
+  if (isGuestbookPath(pathname) && (await guestbookClosed())) url.pathname = `/${locale}/_missing${pathname}`;
   const res = NextResponse.rewrite(url, { request: { headers: requestHeaders } });
   res.headers.set("Vary", "Cookie, Accept-Language");
   for (const h of csp.headers) res.headers.set(h.name, withNonce(h.value, nonce));

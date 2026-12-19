@@ -24,6 +24,7 @@ export const admin: Messages["admin"] = {
     stats: "Statistics",
     posts: "Posts",
     comments: "Comments",
+    guestbook: "Guestbook",
     tags: "Tags",
     categories: "Categories",
     users: "Users",
@@ -71,6 +72,8 @@ export const admin: Messages["admin"] = {
     created: "Created",
     hidden: "(private)",
     untitledComment: "(comment)",
+    guestbookEntry: "Guestbook",
+    guestbookReply: "(reply)",
   },
   visits: {
     includeBots: "Include bots",
@@ -127,5 +130,7 @@ export const admin: Messages["admin"] = {
     displayName: "Display name",
     issuer: "Issuer URL",
     scopes: "Scopes",
+    guestbook: "Guestbook",
+    guestbookOpen: "Open the guestbook",
   },
 };

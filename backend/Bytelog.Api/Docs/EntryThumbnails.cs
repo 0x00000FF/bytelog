@@ -61,7 +61,7 @@ public sealed class EntryThumbnails(NpgsqlDataSource db, Files.FileStorage stora
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         var e = await conn.QuerySingleOrDefaultAsync<(string Format, string Body, bool Protected, bool Gone, int Revision, bool IsReply)>("""
-            SELECT format, body, ciphertext IS NOT NULL, deleted_at IS NOT NULL, revision, parent_id IS NOT NULL
+            SELECT format, body, ciphertext IS NOT NULL, deleted_at IS NOT NULL, revision, parent_id IS NOT NULL OR kind <> 'post'
             FROM entries WHERE id = @entryId
             """, new { entryId });
         Pick? pick = null;
@@ -146,7 +146,7 @@ public sealed class EntryThumbnails(NpgsqlDataSource db, Files.FileStorage stora
         await using var conn = await db.OpenConnectionAsync();
         return (await conn.QueryAsync<long>("""
             SELECT e.id FROM entries e LEFT JOIN entry_thumbnails t ON t.entry_id = e.id
-            WHERE e.format = 'doc' AND e.parent_id IS NULL AND e.deleted_at IS NULL AND e.ciphertext IS NULL
+            WHERE e.format = 'doc' AND e.parent_id IS NULL AND e.kind = 'post' AND e.deleted_at IS NULL AND e.ciphertext IS NULL
               AND (t.entry_id IS NULL OR t.version < e.revision AND t.updated_at < e.updated_at)
             ORDER BY e.id
             """)).AsList();

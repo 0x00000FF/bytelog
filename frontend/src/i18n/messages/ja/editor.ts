@@ -129,6 +129,7 @@ export const editor: Messages["editor"] = {
   },
   upload: {
     failed: "「{name}」をアップロードできませんでした。",
+    imagesOnly: "写真のみ追加できます。",
   },
   publish: {
     empty: "本文が空です。",

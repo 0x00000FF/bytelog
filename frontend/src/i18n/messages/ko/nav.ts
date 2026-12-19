@@ -7,4 +7,5 @@ export const nav = {
   account: "계정",
   logout: "로그아웃",
   language: "언어",
+  guestbook: "방명록",
 };

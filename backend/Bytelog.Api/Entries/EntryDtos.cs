@@ -60,6 +60,7 @@ public sealed record ProtectionDto(string Kdf, string Cipher, int Iterations, st
 /// A post's translations: finished ones for everyone; for its author and admins also those waiting or failed.
 /// </param>
 /// <param name="Format">"text" (plain text body) or "doc" (a post whose body is block-document JSON; protected: inside the ciphertext).</param>
+/// <param name="Kind">"post" or "guestbook": the kind of the entry's thread (<see cref="EntryKinds"/>).</param>
 public sealed record EntryDto(
     string Id, string? ParentId, string? RootId, int Depth, string Visibility, CategoryRefDto? Category,
     string? Title, string Body, AuthorDto? Author,
@@ -67,7 +68,14 @@ public sealed record EntryDto(
     ProtectionDto? Protection, bool Deleted, bool CanEdit, bool CanDelete,
     DateTime CreatedAt, DateTime UpdatedAt, int Revision,
     string? Lang = null, IReadOnlyList<string>? TranslateTo = null, IReadOnlyList<TranslationDto>? Translations = null,
-    string Format = "text", Docs.ThumbnailDto? Thumbnail = null);
+    string Format = "text", Docs.ThumbnailDto? Thumbnail = null, string Kind = EntryKinds.Post);
+
+/// <summary>A guestbook entry and its replies (flat, oldest first; nest them by parentId).</summary>
+/// <param name="Locked">
+/// A private entry the viewer may not read (only its author and admins may): it shows who wrote it
+/// and when, never its body, and no replies.
+/// </param>
+public sealed record GuestbookItemDto(EntryDto Entry, IReadOnlyList<EntryDto> Replies, bool Locked = false);
 
 /// <param name="Status">"done", "pending" or "failed". Title and body are set only when done.</param>
 /// <param name="Error">For failed ones: an error code (e.g. "translate.refused").</param>

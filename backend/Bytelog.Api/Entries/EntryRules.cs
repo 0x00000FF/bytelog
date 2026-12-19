@@ -77,8 +77,11 @@ public sealed record EntryDraft(
     Visibility Visibility, string? Category, string? Title, string Body, IReadOnlyList<string> Tags,
     IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection,
     string? Lang = null, IReadOnlyList<string>? TranslateTo = null, string Format = Docs.BodyFormats.Text,
-    string? BodyText = null, IReadOnlyList<Docs.DocFile>? DocFiles = null, IReadOnlyList<(Guid Id, string Path)>? DocPreviews = null)
+    string? BodyText = null, IReadOnlyList<Docs.DocFile>? DocFiles = null, IReadOnlyList<(Guid Id, string Path)>? DocPreviews = null,
+    string Kind = EntryKinds.Post)
 {
+    public bool IsGuestbook => Kind == EntryKinds.Guestbook;
+
     public bool IsDoc => Format == Docs.BodyFormats.Doc;
 
     public IReadOnlyList<string> Targets => TranslateTo ?? [];
@@ -125,15 +128,28 @@ public static partial class EntryRules
     /// and its files are the files it shows (<paramref name="fileIds"/> is ignored); whether they are
     /// the author's uploads is checked against the database when it is stored. A protected document
     /// is ciphertext: it names its (encrypted) files in <paramref name="fileIds"/>, up to <see cref="Docs.DocRules.MaxFiles"/>.
+    /// Entries of a guestbook thread (<paramref name="kind"/>) are checked by <see cref="GuestbookRules"/> first:
+    /// any field it refuses fails them at once; they need no title, and their replies are documents too
+    /// (with pictures only when <paramref name="allowImages"/>).
     /// </summary>
     public static bool TryValidate(
         bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
         EntryReferenceInput[]? references, ProtectionInput? protection,
         out EntryDraft draft, out Dictionary<string, string[]> errors, string? lang = null, string[]? translateTo = null,
-        string? format = null)
+        string? format = null, string kind = EntryKinds.Post, bool allowImages = true)
     {
         errors = [];
         draft = null!;
+        var guestbook = kind == EntryKinds.Guestbook;
+        if (guestbook)
+        {
+            errors = GuestbookRules.CheckFields(visibility, category, title, tags, fileIds, references, protection, lang, translateTo, format);
+            if (errors.Count > 0) return false;
+        }
+        else if (kind != EntryKinds.Post)
+        {
+            throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown entry kind");
+        }
 
         if (!VisibilityNames.TryParse(visibility, out var vis))
             errors["visibility"] = ["entry.visibility_invalid"];
@@ -150,13 +166,13 @@ public static partial class EntryRules
         }
 
         var t = PlainText.Normalize(title, singleLine: true);
-        if (isRoot && t.Length == 0) errors["title"] = ["entry.title_required"];
+        if (isRoot && t.Length == 0 && !guestbook) errors["title"] = ["entry.title_required"];
         else if (PlainText.Length(t) > MaxTitleLength) errors["title"] = [$"entry.title_too_long|{MaxTitleLength}"];
         else if (isProtected && !isRoot && t.Length > 0)
             errors["title"] = ["protection.invalid"];
 
         if (!Docs.BodyFormats.TryParse(format, out var fmt)) errors["format"] = ["doc.format"];
-        else if (!isRoot && fmt == Docs.BodyFormats.Doc) errors["format"] = ["doc.root_only"];
+        else if (!isRoot && fmt == Docs.BodyFormats.Doc && !guestbook) errors["format"] = ["doc.root_only"];
         var isDoc = fmt == Docs.BodyFormats.Doc;
 
         string b;
@@ -165,6 +181,8 @@ public static partial class EntryRules
         {
             if (Docs.DocRules.TryValidate(body, out var valid, out var docError)) { doc = valid; b = valid.Json; }
             else { errors["body"] = [docError]; b = ""; }
+            if (guestbook && doc is not null && GuestbookRules.CheckDoc(doc.Root, allowImages) is { } guestbookError)
+                errors["body"] = [guestbookError];
         }
         else
         {
@@ -224,8 +242,9 @@ public static partial class EntryRules
             errors["protection"] = ["protection.invalid"];
         }
 
-        // A document needs text, or to be exactly one image or one video (a photo or video post).
-        if (doc is not null && doc.Shape == "empty" && !errors.ContainsKey("body"))
+        // A document needs text, or to be exactly one image or one video (a photo or video post);
+        // a guestbook entry may also be just pictures.
+        if (doc is not null && doc.Shape == "empty" && !(guestbook && doc.Files.Count > 0) && !errors.ContainsKey("body"))
             errors["body"] = ["doc.empty"];
         if (doc is null && !isProtected && b.Length == 0 && files.Count == 0 && refs.Count == 0 && !errors.ContainsKey("body"))
             errors["body"] = [isDoc ? "doc.empty" : "entry.empty"];
@@ -235,7 +254,7 @@ public static partial class EntryRules
         if (errors.Count > 0) return false;
         draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot, normLang, targets,
             isDoc ? Docs.BodyFormats.Doc : Docs.BodyFormats.Text, doc is null ? null : Docs.DocText.Searchable(doc.Root, doc.Text),
-            doc?.Files ?? [], doc?.PreviewImages ?? []);
+            doc?.Files ?? [], doc?.PreviewImages ?? [], kind);
         return true;
     }
 

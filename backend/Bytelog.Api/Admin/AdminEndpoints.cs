@@ -76,17 +76,21 @@ public static class AdminEndpoints
     {
         var p = Math.Max(page ?? 1, 1);
         var size = Math.Clamp(pageSize ?? 30, 1, 100);
-        var replies = kind == "comments";
+        // Posts, their comments, or the guestbook (its entries and their replies alike).
+        var section = kind is "comments" or "guestbook" ? kind : "posts";
         var adminId = user.Id()!.Value;
         var vis = visibility is "public" or "unlisted" or "protected" or "private" ? visibility : null;
         var pattern = string.IsNullOrWhiteSpace(q) ? null : "%" + q.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
-        var args = new { replies, vis, pattern, adminId, offset = (p - 1) * size, limit = size };
+        var args = new { section, vis, pattern, adminId, offset = (p - 1) * size, limit = size };
         const string filter = """
-            e.deleted_at IS NULL AND (e.parent_id IS NOT NULL) = @replies
+            e.deleted_at IS NULL
+            AND (CASE @section WHEN 'guestbook' THEN e.kind = 'guestbook'
+                               WHEN 'comments' THEN e.kind = 'post' AND e.parent_id IS NOT NULL
+                               ELSE e.kind = 'post' AND e.parent_id IS NULL END)
             AND (@vis::text IS NULL OR e.visibility = @vis::text)
             AND (@pattern::text IS NULL
                  OR u.username ILIKE @pattern::text OR u.display_name ILIKE @pattern::text
-                 OR ((e.visibility <> 'private' OR e.author_id = @adminId
+                 OR ((e.visibility <> 'private' OR e.author_id = @adminId OR e.kind = 'guestbook'
                       OR (e.parent_id IS NOT NULL AND (SELECT p.author_id FROM entries p WHERE p.id = e.root_id) = @adminId))
                      AND (coalesce(e.title, '') || ' ' || coalesce(e.body_text, e.body)) ILIKE @pattern::text))
             """;
@@ -113,7 +117,8 @@ public static class AdminEndpoints
             $"SELECT count(*) FROM entries e JOIN users u ON u.id = e.author_id WHERE {filter}", args);
 
         // Admins see private content only where anyone would: their own, or private replies to their posts.
-        var access = await entries.GetChainAccessAsync(rows.Select(r => r.InternalId).ToList(), adminId);
+        // The guestbook is theirs to look after: its private entries show to admins.
+        var access = await entries.GetChainAccessAsync(rows.Select(r => r.InternalId).ToList(), adminId, viewerIsAdmin: true);
         var items = rows.Select(r =>
         {
             var hidden = access.GetValueOrDefault(r.InternalId, ChainAccess.Missing).PrivateBlocked;
@@ -253,7 +258,7 @@ public static class AdminEndpoints
         var topEntries = (await conn.QueryAsync<CountStat>($"""
             SELECT coalesce(e.title, rt.title, e.public_id) AS label, e.public_id AS key, count(*) AS views
             FROM visits v JOIN entries e ON e.id = v.entry_id LEFT JOIN entries rt ON rt.id = e.root_id
-            WHERE {window} AND NOT v.is_bot AND e.deleted_at IS NULL AND e.visibility <> 'private'
+            WHERE {window} AND NOT v.is_bot AND e.deleted_at IS NULL AND e.visibility <> 'private' AND e.kind = 'post'
             GROUP BY 1, 2 ORDER BY views DESC LIMIT 10
             """, args)).AsList();
         var topReferrers = (await conn.QueryAsync<CountStat>($"""

@@ -89,10 +89,11 @@ public static class RevisionEndpoints
     /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Restore(
         string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user, HttpContext ctx,
-        FileRepository files, Docs.EntryThumbnails thumbs)
+        FileRepository files, Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings)
     {
         var e = await OwnEntryAsync(id, entries, user);
         if (e is null) return TypedResults.NotFound();
+        if (e.IsGuestbook && !await GuestbookEndpoints.IsOpenAsync(settings)) return GuestbookEndpoints.Closed();
         var r = await revisions.GetAsync(e.Id, revision);
         if (r is null) return TypedResults.NotFound();
         var c = r.Value.Content;
@@ -103,14 +104,17 @@ public static class RevisionEndpoints
         // The post keeps its language settings; translations follow the restored text. An old
         // version that was protected cannot be translated, so then it asks for none.
         var translateTo = c.Protection is null ? e.TranslateTo : [];
+        // A document's files are the ones it shows (a revision records them too): a guestbook entry,
+        // whose only files are its pictures, is restored from its body alone, held to the guestbook's rules.
         if (!EntryRules.TryValidate(e.ParentId is null, c.Visibility, c.Category, c.Title, c.Body, c.Tags.ToArray(),
-                c.FileIds.ToArray(), refs, protection, out var draft, out var errors, e.Lang, translateTo, c.Format))
+                e.IsGuestbook && c.Format == Docs.BodyFormats.Doc ? null : c.FileIds.ToArray(), refs, protection, out var draft, out var errors,
+                e.Lang, translateTo, c.Format, e.Kind, GuestbookEndpoints.MayAttach(user)))
             return TypedResults.ValidationProblem(errors);
-        if (await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft) is { } docFileError)
+        if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
 
         var status = await entries.UpdateAsync(e.Id, e.AuthorId, draft, Http.RequestMeta.From(ctx));
-        if (status == EntryWriteStatus.Ok && e.ParentId is null) await thumbs.RefreshAsync(e.Id);
+        if (status == EntryWriteStatus.Ok && e.ParentId is null && !e.IsGuestbook) await thumbs.RefreshAsync(e.Id);
         return status switch
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),

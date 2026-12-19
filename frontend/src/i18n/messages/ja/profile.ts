@@ -11,6 +11,7 @@ export const profile: Messages["profile"] = {
       new: "新しい記事",
       edit: "編集",
       reply: "コメント",
+      guestbook: "ゲストブック",
     },
     untitled: "無題",
     delete: "下書きを削除",

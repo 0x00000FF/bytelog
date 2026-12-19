@@ -32,6 +32,15 @@ export const pages: Messages["pages"] = {
   edit: {
     post: "Edit post",
     reply: "Edit comment",
+    guestbook: "Edit guestbook entry",
+  },
+  guestbook: {
+    title: "Guestbook",
+    submit: "Sign",
+    secret: "This is a private entry.",
+    empty: "No one has signed the guestbook yet.",
+    confirmDelete: "Delete this guestbook entry?",
+    back: "Guestbook",
   },
   history: {
     title: "History",

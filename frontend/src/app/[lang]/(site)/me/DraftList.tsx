@@ -8,11 +8,13 @@ import { deleteDraft, type DraftSummary } from "@/lib/drafts";
 
 function hrefOf(d: DraftSummary) {
   if (d.target === "new") return `/write?draft=${d.id}`;
+  if (d.target === "guestbook") return "/guestbook";
   const [kind, id] = d.target.split(":");
   return kind === "edit" ? `/e/${id}/edit` : `/e/${id}`;
 }
 
-const kindOf = (d: DraftSummary) => (d.target === "new" ? "new" : d.target.startsWith("edit:") ? "edit" : "reply");
+const kindOf = (d: DraftSummary) =>
+  d.target === "new" ? "new" : d.target === "guestbook" ? "guestbook" : d.target.startsWith("edit:") ? "edit" : "reply";
 
 export function DraftList({ drafts: initial }: { drafts: DraftSummary[] }) {
   const { m, dateTime } = useI18n();

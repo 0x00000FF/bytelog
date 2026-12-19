@@ -3,7 +3,8 @@ import { getI18n } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import { categoryHref } from "@/lib/format";
 import type { Category } from "@/lib/types";
-import { Icon, faFolder, faRss, faTag } from "./icons";
+import { getCommentOptions } from "@/lib/guestbook";
+import { Icon, faBookOpen, faFolder, faRss, faTag } from "./icons";
 import "@/styles/categories.css";
 
 interface TagCount { name: string; count: number }
@@ -27,10 +28,11 @@ function CategoryBranch({ list, parentId }: { list: Category[]; parentId: number
 }
 
 export async function Sidebar() {
-  const [categories, tags, { m }] = await Promise.all([
+  const [categories, tags, { m }, options] = await Promise.all([
     apiGet<Category[]>("/api/categories").then((c) => c ?? []),
     apiGet<TagCount[]>("/api/tags").then((t) => t ?? []),
     getI18n(),
+    getCommentOptions(),
   ]);
   return (
     <>
@@ -52,6 +54,11 @@ export async function Sidebar() {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {options.guestbook && (
+        <section className="side-section">
+          <Link href="/guestbook" className="side-feed side-guestbook"><Icon icon={faBookOpen} /> {m.nav.guestbook}</Link>
         </section>
       )}
       <section className="side-section">

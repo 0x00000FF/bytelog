@@ -19,8 +19,8 @@ interface AdminEntry {
   revision: number; replyCount: number; createdAt: string; updatedAt: string; hidden: boolean;
 }
 
-/** Posts or comments: filter, search, select and delete in bulk. */
-export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
+/** Posts, comments or the guestbook (its entries and their replies): filter, search, select and delete in bulk. */
+export function EntryAdmin({ kind }: { kind: "posts" | "comments" | "guestbook" }) {
   const { m, plur, dateTime, num, errorText } = useI18n();
   const confirm = useConfirm();
   const t = m.admin.entries;
@@ -76,7 +76,8 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
           onChange={(v) => { setPage(1); setVisibility(v); }}
           options={[
             { value: "", label: t.allVisibilities },
-            ...(["public", "unlisted", "protected", "private"] as const).map((v) => ({ value: v, label: m.common.visibility[v] })),
+            ...(kind === "posts" ? (["public", "unlisted", "protected", "private"] as const) : (["public", "private"] as const))
+              .map((v) => ({ value: v, label: m.common.visibility[v] })),
           ]}
         />
         <span className="spacer" />
@@ -92,7 +93,7 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
             <tr>
               <th><input type="checkbox" aria-label={t.selectAll} checked={all.length > 0 && selected.size === all.length}
                 onChange={(e) => setSelected(e.target.checked ? new Set(all.map((x) => x.id)) : new Set())} /></th>
-              <th>{kind === "posts" ? t.title : t.comment}</th>
+              <th>{kind === "posts" ? t.title : kind === "guestbook" ? t.guestbookEntry : t.comment}</th>
               <th>{t.author}</th>
               <th>IP</th>
               <th className="num">{kind === "posts" ? t.comments : t.replies}</th>
@@ -108,7 +109,9 @@ export function EntryAdmin({ kind }: { kind: "posts" | "comments" }) {
                 <td><input type="checkbox" aria-label={t.select} checked={selected.has(e.id)}
                   onChange={(ev) => { const n = new Set(selected); if (ev.target.checked) n.add(e.id); else n.delete(e.id); setSelected(n); }} /></td>
                 <td className="wrap">
-                  <Link href={entryHref(e.id)}>{e.hidden ? t.hidden : e.title || (e.isReply ? t.untitledComment : e.id)}</Link>{" "}
+                  <Link href={entryHref(e.id)}>
+                    {e.hidden ? t.hidden : e.title || (kind === "guestbook" ? (e.isReply ? t.guestbookReply : t.guestbookEntry) : e.isReply ? t.untitledComment : e.id)}
+                  </Link>{" "}
                   <VisibilityBadge visibility={e.visibility} />
                   {e.category && <span className="muted"> · {e.category}</span>}
                   {e.snippet && <div className="snippet plain">{e.snippet}</div>}

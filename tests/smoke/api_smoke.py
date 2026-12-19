@@ -422,7 +422,7 @@ check("users without a picture", r.json()["avatarUrl"] is None and anon.get(f"{A
 
 # commenters: members, SNS, guests ------------------------------------------------------------
 opts = anon.get(f"{API}/api/auth/comment-options").json()
-check("default: members on, guests off, no SNS", opts == {"members": True, "guests": False, "providers": []}, opts)
+check("default: members on, guests off, no SNS", opts == {"members": True, "guests": False, "providers": [], "guestbook": True}, opts)
 gh = {**H, "X-Forwarded-For": "192.168.10.20", "User-Agent": "SmokeGuest/1.0 (Test)", "Accept-Language": "ko-KR"}
 guest_req = {"parentId": pub, "name": "손님", "email": "guest@example.com", "body": "비회원 댓글입니다"}
 check("guest comments off by default", requests.post(f"{API}/api/entries/guest", json=guest_req, headers=gh).status_code == 403)
@@ -1938,6 +1938,238 @@ check("protected attachment: the author and admins", admin.get(enc_url).status_c
 for x in (doc_id, doc_str, prot_doc):
     admin.delete(f"{API}/api/entries/{x}")
 check("doc: a deleted post's thumbnail is gone", anon.get(f"{API}{th['url']}").status_code == 404)
+
+# guestbook -------------------------------------------------------------------------------------------
+# Top-level entries of their own kind: plain paragraphs and pictures (members and SNS accounts only),
+# public or private. Every other block, mark and field is refused on every path content is stored by:
+# a new entry, an edit, a reply (member or guest), a restored revision, a draft, a reply rewrite.
+# Never in lists, feeds, search, tags or statistics. Private ones show to their author and admins.
+# Closed by the admin, the guestbook and its entries are 404.
+GB = f"{API}/api/guestbook"
+ENT = f"{API}/api/entries"
+def gb_err(r, key="body"): return (r.json().get("errors") or {}).get(key) if r.status_code == 400 else (r.status_code, r.text[:300])
+def gb_text(i, *runs): return doc_of(row("r" + i, para("p" + i, *runs)))
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": []})
+check("guestbook: open by default", anon.get(f"{API}/api/auth/comment-options").json().get("guestbook") is True)
+gbu, _ = session("gbwriter", "gbwriter-password-1")
+gb_png = png_bytes(64, 48, shade=9)
+gb_up = upload_bytes(gbu, "guestbook.png", gb_png)
+gb_pic = {"id": "img", "type": "image", "file": fref(gb_up, gb_png, "image/png"), "alt": "방명록 사진", "width": 64, "height": 48}
+gb_doc = doc_of(row("r1", para("p1", {"t": "방명록고래 첫 글"}, {"br": True}, {"t": "둘째 줄"})), row("r2", gb_pic))
+r = gbu.post(GB, json={"format": "doc", "body": gb_doc})
+check("guestbook: a member writes text and a picture", r.status_code == 201, r.text)
+gb1 = r.json()["id"]
+e = anon.get(f"{ENT}/{gb1}").json()["entry"]
+check("guestbook: the entry is a guestbook document without a title", e["kind"] == "guestbook" and e["format"] == "doc"
+      and e["title"] is None and e["parentId"] is None and e["thumbnail"] is None, e)
+check("guestbook: its picture is served as an image", any(f["id"] == gb_up["id"] and f["contentType"] == "image/png" for f in e["files"]), e["files"])
+page = anon.get(GB).json()
+check("guestbook: listed newest first with its replies", page["items"][0]["entry"]["id"] == gb1 and page["items"][0]["locked"] is False
+      and page["items"][0]["replies"] == [] and page["total"] >= 1, page)
+
+# Not a post: no lists, search, tags, feeds (they read the list), admin posts, statistics.
+check("guestbook: not on the front page", gb1 not in {x["id"] for x in anon.get(f"{ENT}", params={"pageSize": 50}).json()["items"]})
+check("guestbook: not in its author's posts", gb1 not in {x["id"] for x in gbu.get(f"{ENT}/mine").json()["items"]})
+check("guestbook: not in search", anon.get(f"{API}/api/search", params={"q": "방명록고래"}).json()["total"] == 0)
+check("guestbook: no picture card for lists", anon.get(f"{API}/api/entries/{gb1}").json()["entry"]["thumbnail"] is None)
+requests.post(f"{API}/api/visits", json={"path": f"/e/{gb1}"}, headers={**browser, "X-Forwarded-For": "203.0.113.90"})
+check("guestbook: not among the top entries", gb1 not in {x["key"] for x in admin.get(f"{API}/api/admin/stats", params={"days": 7}).json()["topEntries"]})
+check("guestbook: not among the admin's posts", gb1 not in {x["id"] for x in admin.get(f"{API}/api/admin/entries", params={"kind": "posts", "pageSize": 100}).json()["items"]})
+r = admin.post(ENT, json={"title": "방명록 참조", "body": "x", "references": [{"kind": "entry", "entryId": gb1}]})
+check("guestbook: posts cannot cite a guestbook entry", r.status_code == 422 and r.json().get("detail") == "reference.not_allowed", r.text)
+
+# Blocks, marks and layout: refused, with the offending block's place.
+others = {
+    "heading": {"type": "heading", "level": 2, "text": [{"t": "제목"}]},
+    "list": {"type": "list", "ordered": False, "items": [[{"t": "하나"}]]},
+    "quote": {"type": "quote", "text": [{"t": "인용"}]},
+    "divider": {"type": "divider"},
+    "table": {"type": "table", "cells": [[{"text": [{"t": "칸"}]}]]},
+    "math": {"type": "math", "tex": "e=mc^2"},
+    "video": {"type": "video", "source": {"embed": {"provider": "youtube", "id": "dQw4w9WgXcQ"}}},
+    "code": {"type": "code", "language": "plaintext", "code": "x"},
+    "file": {"type": "file", "file": fref(gb_up, gb_png, "image/png")},
+    "link": {"type": "link", "url": "https://example.com/"},
+}
+for name, block in others.items():
+    r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", para("p1", {"t": "앞"})), row("r2", {"id": "x", **block}))})
+    check(f"guestbook: a {name} block is refused", gb_err(r) == ["guestbook.block|rows[1].blocks[0]"], gb_err(r))
+for mark in ("b", "i", "u", "s", "code"):
+    r = gbu.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "보통 "}, {"t": "꾸밈", mark: True})})
+    check(f"guestbook: the {mark} mark is refused", gb_err(r) == ["guestbook.mark|rows[0].blocks[0]"], gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "링크", "href": "https://example.com/"})})
+check("guestbook: links are refused", gb_err(r) == ["guestbook.link|rows[0].blocks[0]"], gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", para("p1", {"t": "인용"}, {"ref": "x1"})), refs=[{"id": "x1", "title": "출처"}])})
+check("guestbook: citations are refused", gb_err(r) == ["guestbook.citation|rows[0].blocks[0]"], gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", para("p1", {"t": "글"})), refs=[{"id": "x1", "title": "출처"}])})
+check("guestbook: references are refused", gb_err(r) == ["guestbook.references"], gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", {**gb_pic, "caption": [{"t": "캡션"}]}))})
+check("guestbook: captions are refused", gb_err(r) == ["guestbook.caption|rows[0].blocks[0]"], gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", para("a", {"t": "왼쪽"}), para("b", {"t": "오른쪽"})))})
+check("guestbook: blocks side by side are refused", gb_err(r) == ["guestbook.layout|rows[0].blocks[1]"], gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", gb_pic, para("a", {"t": "옆"}), spans=[2, 1]), row("r2", para("b", {"t": "아래"})))})
+check("guestbook: a block over two rows is refused", (gb_err(r) or [""])[0].startswith("guestbook.layout|rows[0]"), gb_err(r))
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", gb_pic), thumbnail="img")})
+check("guestbook: a chosen thumbnail is refused", gb_err(r) == ["guestbook.thumbnail"], gb_err(r))
+
+# Fields: refused by name.
+fields = [("title", {"title": "제목"}, "title", "guestbook.title"), ("category", {"category": "notes"}, "category", "guestbook.category"),
+          ("tags", {"tags": ["태그"]}, "tags", "guestbook.tags"), ("fileIds", {"fileIds": [gb_up["id"]]}, "fileIds", "guestbook.files"),
+          ("references", {"references": [{"kind": "web", "title": "웹", "url": "https://example.com/"}]}, "references", "guestbook.references"),
+          ("protection", {"protection": prot_payload}, "protection", "guestbook.protection"), ("lang", {"lang": "ko"}, "lang", "guestbook.translation"),
+          ("translateTo", {"translateTo": ["en"]}, "lang", "guestbook.translation"),
+          ("unlisted", {"visibility": "unlisted"}, "visibility", "guestbook.visibility"),
+          ("protected", {"visibility": "protected"}, "visibility", "guestbook.visibility"),
+          ("text format", {"format": "text", "body": "평문"}, "format", "guestbook.format"),
+          ("an unknown field", {"thumbnail": "img"}, "thumbnail", "guestbook.field"), ("a parent", {"parentId": gb1}, "parentId", "guestbook.field")]
+for name, extra, key, code in fields:
+    r = gbu.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "글"}), **extra})
+    check(f"guestbook: {name} is refused", gb_err(r, key) == [code], (r.status_code, r.text[:200]))
+zip_bytes = b"PK\x05\x06" + b"\x00" * 18
+gb_zip = upload_bytes(gbu, "not-a-picture.zip", zip_bytes)
+r = gbu.post(GB, json={"format": "doc", "body": doc_of(row("r1", {**gb_pic, "file": fref(gb_zip, zip_bytes, "image/png")}))})
+check("guestbook: a file that is not a picture is refused", gb_err(r) == ["guestbook.not_image|rows[0].blocks[0].file"], gb_err(r))
+check("guestbook: visitors cannot write without an account", anon.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "x"})}, headers=H).status_code == 401)
+
+# Private entries: their author and admins read them; everyone else sees who and when.
+r = bob.post(GB, json={"visibility": "private", "format": "doc", "body": gb_text("1", {"t": "비밀 방명록"})})
+check("guestbook: a private entry", r.status_code == 201, r.text)
+gb_secret = r.json()["id"]
+def gb_item(s, eid): return next((x for x in s.get(GB).json()["items"] if x["entry"]["id"] == eid), None)
+it = gb_item(anon, gb_secret)
+check("guestbook: a private entry is locked for visitors (author and date only)", it and it["locked"] and it["entry"]["body"] == ""
+      and it["entry"]["author"]["username"] == "bob" and it["replies"] == [] and "비밀 방명록" not in anon.get(GB).text, it)
+check("guestbook: and for other members", gb_item(alice, gb_secret)["locked"] is True)
+check("guestbook: its author reads it", gb_item(bob, gb_secret)["locked"] is False and "비밀 방명록" in gb_item(bob, gb_secret)["entry"]["body"])
+check("guestbook: admins read it", gb_item(admin, gb_secret)["locked"] is False)
+check("guestbook: a private entry's page is 404 for others", anon.get(f"{ENT}/{gb_secret}").status_code == 404
+      and alice.get(f"{ENT}/{gb_secret}").status_code == 404 and admin.get(f"{ENT}/{gb_secret}").status_code == 200)
+
+# Replies: the entry endpoints, held to the same rules (admins' too).
+gb_admin_up = upload_bytes(admin, "reply.png", gb_png)
+r = admin.post(ENT, json={"parentId": gb1, "format": "doc", "body": doc_of(row("r1", para("p1", {"t": "관리자 답글"})),
+                                                                          row("r2", {**gb_pic, "file": fref(gb_admin_up, gb_png, "image/png")}))})
+check("guestbook: an admin replies with text and a picture", r.status_code == 201, r.text)
+gb_reply = r.json()["id"] if r.ok else None
+r = admin.post(ENT, json={"parentId": gb1, "format": "doc", "body": gb_text("1", {"t": "굵게", "b": True})})
+check("guestbook: an admin's reply with a mark is refused", gb_err(r) == ["guestbook.mark|rows[0].blocks[0]"], gb_err(r))
+r = admin.post(ENT, json={"parentId": gb1, "format": "doc", "body": doc_of(row("r1", {"id": "h", **others["heading"]}))})
+check("guestbook: an admin's reply with a heading is refused", gb_err(r) == ["guestbook.block|rows[0].blocks[0]"], gb_err(r))
+r = admin.post(ENT, json={"parentId": gb1, "body": "평문 답글"})
+check("guestbook: a plain text reply is refused", gb_err(r, "format") == ["guestbook.format"], gb_err(r, "format"))
+r = alice.post(ENT, json={"parentId": gb1, "format": "doc", "body": gb_text("1", {"t": "x"}), "title": "답글 제목"})
+check("guestbook: a reply's title is refused", gb_err(r, "title") == ["guestbook.title"], gb_err(r, "title"))
+r = admin.post(ENT, json={"parentId": gb1, "visibility": "private", "format": "doc", "body": gb_text("1", {"t": "비밀 답글"})})
+gb_private_reply = r.json()["id"]
+check("guestbook: a private reply shows to the entry's author and admins only",
+      gb_private_reply in {x["id"] for x in gb_item(gbu, gb1)["replies"]} and gb_private_reply in {x["id"] for x in gb_item(admin, gb1)["replies"]}
+      and gb_private_reply not in {x["id"] for x in gb_item(alice, gb1)["replies"]} and "비밀 답글" not in anon.get(GB).text)
+check("guestbook: replies come with the entry", gb_reply in {x["id"] for x in gb_item(anon, gb1)["replies"]})
+check("guestbook: replies are not comments in the admin's list", gb_reply not in
+      {x["id"] for x in admin.get(f"{API}/api/admin/entries", params={"kind": "comments", "pageSize": 100}).json()["items"]})
+
+# Guests: name and email, public, text only; the guest rate limit applies.
+gxf = {**H, "X-Forwarded-For": "192.168.77.10", "User-Agent": "SmokeGuest/1.0"}
+r = requests.post(f"{GB}/guest", json={"name": "나그네", "email": "visitor@example.com", "format": "doc", "body": gb_text("1", {"t": "비회원 방명록"})}, headers=gxf)
+check("guestbook: a guest writes", r.status_code == 201, r.text)
+gb_guest = r.json()["id"] if r.ok else None
+ga = anon.get(f"{ENT}/{gb_guest}").json()["entry"]["author"]
+check("guestbook: a guest is shown as 이름(a.b.*.*)", ga["name"] == "나그네(192.168.*.*)" and ga["kind"] == "guest", ga)
+check("guestbook: a guest's email is never shown", "visitor@example.com" not in anon.get(GB).text)
+gxf2 = {**gxf, "X-Forwarded-For": "192.168.77.11"}
+r = requests.post(f"{GB}/guest", json={"name": "나그네", "email": "visitor@example.com", "format": "doc", "body": doc_of(row("r1", gb_pic))}, headers=gxf2)
+check("guestbook: guests put in no pictures", gb_err(r) == ["guestbook.image|rows[0].blocks[0]"], gb_err(r))
+r = requests.post(f"{GB}/guest", json={"name": "나그네", "email": "visitor@example.com", "visibility": "private", "format": "doc", "body": gb_text("1", {"t": "x"})}, headers=gxf2)
+check("guestbook: guests write public only", gb_err(r, "visibility") == ["guest.visibility"], gb_err(r, "visibility"))
+r = requests.post(f"{GB}/guest", json={"name": "나그네", "email": "visitor@example.com", "format": "doc", "body": gb_text("1", {"t": "x"}), "tags": ["t"]}, headers=gxf2)
+check("guestbook: a guest's tags are refused", gb_err(r, "tags") == ["guestbook.tags"], gb_err(r, "tags"))
+r = requests.post(f"{ENT}/guest", json={"parentId": gb1, "name": "나그네", "email": "visitor@example.com", "format": "doc", "body": gb_text("1", {"t": "비회원 답글"})}, headers=gxf2)
+check("guestbook: a guest replies", r.status_code == 201, r.text)
+gxf3 = {**gxf, "X-Forwarded-For": "192.168.77.12"}
+r = requests.post(f"{ENT}/guest", json={"parentId": gb1, "name": "나그네", "email": "visitor@example.com", "format": "doc", "body": doc_of(row("r1", gb_pic))}, headers=gxf3)
+check("guestbook: a guest's reply with a picture is refused", gb_err(r) == ["guestbook.image|rows[0].blocks[0]"], gb_err(r))
+r = requests.post(f"{ENT}/guest", json={"parentId": gb1, "name": "나그네", "email": "visitor@example.com", "body": "평문"}, headers=gxf3)
+check("guestbook: a guest's plain text reply is refused", gb_err(r, "format") == ["guestbook.format"], gb_err(r, "format"))
+codes = [requests.post(f"{GB}/guest", json={"name": "나그네", "email": "visitor@example.com", "format": "doc", "body": gb_text("1", {"t": "또"})},
+                       headers={**gxf, "X-Forwarded-For": "192.168.77.13"}).status_code for _ in range(6)]
+check("guestbook: guests are rate-limited per address", codes[:5] == [201] * 5 and codes[5] == 429, codes)
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": False, "providers": []})
+r = requests.post(f"{GB}/guest", json={"name": "나그네", "email": "visitor@example.com", "format": "doc", "body": gb_text("1", {"t": "x"})},
+                  headers={**gxf, "X-Forwarded-For": "192.168.77.14"})
+check("guestbook: guests follow the comment settings", r.status_code == 403 and r.json().get("detail") == "guest.disabled", r.text)
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": False, "allowGuests": True, "providers": []})
+check("guestbook: members follow the comment settings", gbu.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "x"})}).json().get("detail") == "comment.not_allowed")
+check("guestbook: admins always write", admin.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "관리자 방명록"})}).status_code == 201)
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": []})
+
+# Edits: the same rules; a guestbook thread has no replies to re-encode.
+r = gbu.put(f"{ENT}/{gb1}", json={"format": "doc", "body": doc_of(row("r1", {"id": "h", **others["heading"]}))})
+check("guestbook: an edit adding a heading is refused", gb_err(r) == ["guestbook.block|rows[0].blocks[0]"], gb_err(r))
+r = gbu.put(f"{ENT}/{gb1}", json={"format": "doc", "body": gb_doc, "tags": ["태그"]})
+check("guestbook: an edit adding tags is refused", gb_err(r, "tags") == ["guestbook.tags"], gb_err(r, "tags"))
+r = gbu.put(f"{ENT}/{gb1}", json={"format": "doc", "body": gb_doc, "visibility": "protected", "protection": prot_payload})
+check("guestbook: an edit to protected is refused", r.status_code == 400 and gb_err(r, "protection") == ["guestbook.protection"], r.text[:200])
+r = gbu.put(f"{ENT}/{gb1}", json={"format": "doc", "body": gb_doc, "replies": [{"id": gb_reply, "revision": 1, "visibility": "public", "body": "x"}]})
+check("guestbook: no reply rewrites", gb_err(r, "replies") == ["guestbook.replies"], gb_err(r, "replies"))
+r = admin.put(f"{ENT}/{gb_reply}", json={"format": "doc", "body": gb_text("1", {"t": "고친 답글", "i": True})})
+check("guestbook: an admin's edit with a mark is refused", gb_err(r) == ["guestbook.mark|rows[0].blocks[0]"], gb_err(r))
+gb_doc2 = doc_of(row("r1", para("p1", {"t": "고친 방명록"})), row("r2", gb_pic))
+check("guestbook: an edit within the rules", gbu.put(f"{ENT}/{gb1}", json={"visibility": "private", "format": "doc", "body": gb_doc2}).status_code == 204)
+check("guestbook: and back to public", gbu.put(f"{ENT}/{gb1}", json={"visibility": "public", "format": "doc", "body": gb_doc2}).status_code == 204)
+revs = gbu.get(f"{ENT}/{gb1}/revisions").json()
+check("guestbook: revisions are kept", [x["revision"] for x in revs] == [3, 2, 1], revs)
+r = gbu.post(f"{ENT}/{gb1}/revisions/1/restore")
+check("guestbook: an old revision restores (checked again)", r.status_code == 204 and "방명록고래" in anon.get(f"{ENT}/{gb1}").json()["entry"]["body"], r.text)
+
+# Drafts: the guestbook's are read and held to the rules; others stay unread.
+def gb_draft(target, data, s=gbu, sealed=False, title=""):
+    return s.post(f"{API}/api/drafts", json={"target": target, "title": title, "sealed": sealed, "data": data})
+r = gb_draft("guestbook", {"v": 1, "visibility": "private", "doc": gb_doc})
+check("guestbook drafts: a draft within the rules", r.status_code == 201, r.text)
+gb_draft_id = r.json()["id"]
+r = gb_draft("guestbook", {"v": 1, "visibility": "public", "doc": doc_of(row("r1", {"id": "h", **others["heading"]}))})
+check("guestbook drafts: a heading is refused", gb_err(r, "data") == ["guestbook.block|rows[0].blocks[0]"], gb_err(r, "data"))
+r = gbu.put(f"{API}/api/drafts/{gb_draft_id}", json={"target": "new", "title": "", "sealed": False, "data": {"v": 1, "doc": gb_text("1", {"t": "x", "b": True})}})
+check("guestbook drafts: an update is checked against the stored target", gb_err(r, "data") == ["guestbook.mark|rows[0].blocks[0]"], gb_err(r, "data"))
+for name, data, code in [("a title", {"v": 1, "title": "제목"}, "guestbook.title"), ("tags", {"v": 1, "tags": []}, "guestbook.tags"),
+                         ("files", {"v": 1, "plainFiles": []}, "guestbook.files"), ("a category", {"v": 1, "category": ""}, "guestbook.category")]:
+    r = gb_draft(f"reply:{gb1}", data)
+    check(f"guestbook drafts: a reply draft with {name} is refused", gb_err(r, "data") == [code], gb_err(r, "data"))
+check("guestbook drafts: sealed drafts are refused", gb_err(gb_draft(f"edit:{gb1}", {"v": 1}, sealed=True), "data") == ["guestbook.protection"])
+check("guestbook drafts: a draft's title is refused", gb_err(gb_draft(f"edit:{gb1}", {"v": 1}, title="제목"), "data") == ["guestbook.title"])
+check("guestbook drafts: a member's reply draft may hold a picture",
+      gb_draft(f"reply:{gb1}", {"v": 1, "doc": doc_of(row("r1", gb_pic))}).status_code == 201)
+check("guestbook drafts: posts' drafts stay unread", gb_draft("new", {"v": 1, "anything": [1, 2, 3]}).status_code == 201)
+for d in gbu.get(f"{API}/api/drafts").json():
+    gbu.delete(f"{API}/api/drafts/{d['id']}")
+
+# Admin: the guestbook's own list (private entries readable), deletion.
+items = admin.get(f"{API}/api/admin/entries", params={"kind": "guestbook", "pageSize": 100}).json()["items"]
+ids = {x["id"] for x in items}
+check("admin: the guestbook list has entries and replies", {gb1, gb_secret, gb_reply, gb_guest} <= ids, ids)
+check("admin: a private guestbook entry is not hidden from admins", not next(x for x in items if x["id"] == gb_secret)["hidden"])
+check("admin: a guest's email and address", next(x for x in items if x["id"] == gb_guest)["email"] == "visitor@example.com")
+check("admin: deletes guestbook entries", admin.post(f"{API}/api/admin/entries/delete", json={"ids": [gb_guest]}).json() == 1
+      and gb_item(anon, gb_guest) is None)
+check("admin: deletes a private one from the guestbook page", admin.delete(f"{ENT}/{gb_secret}").status_code == 204 and gb_item(admin, gb_secret) is None)
+check("guestbook: others cannot delete", alice.delete(f"{ENT}/{gb1}").status_code == 403)
+
+# Closed: 404 everywhere, nothing written.
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": [], "guestbook": False})
+check("guestbook closed: the setting says so", anon.get(f"{API}/api/auth/comment-options").json()["guestbook"] is False
+      and admin.get(f"{API}/api/admin/settings/comments").json()["guestbook"] is False)
+check("guestbook closed: the list is 404", anon.get(GB).status_code == 404)
+check("guestbook closed: its entries are 404", anon.get(f"{ENT}/{gb1}").status_code == 404 and admin.get(f"{ENT}/{gb1}").status_code == 404)
+r = gbu.post(GB, json={"format": "doc", "body": gb_text("1", {"t": "x"})})
+check("guestbook closed: no new entries", r.status_code == 404 and r.json().get("detail") == "guestbook.disabled", r.text)
+check("guestbook closed: no replies", admin.post(ENT, json={"parentId": gb1, "format": "doc", "body": gb_text("1", {"t": "x"})}).status_code == 404)
+check("guestbook closed: no edits", gbu.put(f"{ENT}/{gb1}", json={"format": "doc", "body": gb_doc}).status_code == 404)
+check("guestbook closed: no restores", gbu.post(f"{ENT}/{gb1}/revisions/2/restore").status_code == 404)
+check("guestbook closed: an unrelated setting change keeps it closed",
+      admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": []}).json()["guestbook"] is False)
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": [], "guestbook": True})
+check("guestbook: opened again", anon.get(GB).status_code == 200 and anon.get(f"{ENT}/{gb1}").status_code == 200)
+admin.put(f"{API}/api/admin/settings/comments", json={"allowMembers": True, "allowGuests": True, "providers": ["github"]})
 
 # storage ---------------------------------------------------------------------------------------
 r = admin.get(f"{API}/api/admin/storage")

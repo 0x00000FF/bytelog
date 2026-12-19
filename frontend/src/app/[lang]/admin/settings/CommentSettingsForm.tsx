@@ -21,6 +21,8 @@ export interface CommentSettings {
   allowGuests: boolean;
   providers: Provider[];
   oidc: OidcSettings | null;
+  /** The guestbook is open (to the same people as comments). */
+  guestbook: boolean;
 }
 
 /** The SNS name in the page's language; the server's name for providers the pack doesn't know. */
@@ -50,6 +52,7 @@ export function CommentSettingsForm() {
           allowGuests: next.allowGuests,
           providers: next.providers.filter((p) => p.enabled).map((p) => p.key),
           signIn: next.providers.filter((p) => p.signIn).map((p) => p.key),
+          guestbook: next.guestbook,
         },
       }));
     } catch (e) {
@@ -67,6 +70,14 @@ export function CommentSettingsForm() {
           <ul className="setting-rows">
             <li><label className="check"><input type="checkbox" checked={s.allowMembers} onChange={(e) => saveToggles({ ...s, allowMembers: e.target.checked })} /> {m.common.member}</label></li>
             <li><label className="check"><input type="checkbox" checked={s.allowGuests} onChange={(e) => saveToggles({ ...s, allowGuests: e.target.checked })} /> {m.common.guest}</label></li>
+          </ul>
+        ) : !error && <Loading />}
+      </section>
+      <section>
+        <h2>{t.guestbook}</h2>
+        {s ? (
+          <ul className="setting-rows">
+            <li><label className="check"><input type="checkbox" name="guestbook" checked={s.guestbook} onChange={(e) => saveToggles({ ...s, guestbook: e.target.checked })} /> {t.guestbookOpen}</label></li>
           </ul>
         ) : !error && <Loading />}
       </section>

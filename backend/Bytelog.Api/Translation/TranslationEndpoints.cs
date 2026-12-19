@@ -142,7 +142,7 @@ public static class TranslationEndpoints
         string id, EntryRepository entries, TranslationRepository repo, TranslationQueue queue, ClaimsPrincipal user)
     {
         var e = PublicId.IsValid(id) ? await entries.GetAsync(id) : null;
-        if (e is null || e.IsDeleted || e.ParentId is not null) return TypedResults.NotFound();
+        if (e is null || e.IsDeleted || e.ParentId is not null || e.IsGuestbook) return TypedResults.NotFound();
         var access = (await entries.GetChainAccessAsync([e.Id], user.Id())).GetValueOrDefault(e.Id, ChainAccess.Missing);
         if (access.PrivateBlocked && !user.IsAdmin()) return TypedResults.NotFound();
         if (e.AuthorId != user.Id() && !user.IsAdmin())

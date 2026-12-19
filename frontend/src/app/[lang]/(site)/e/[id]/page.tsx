@@ -15,6 +15,8 @@ import { requestEmbedPolicy } from "@/lib/doc/embeds-server";
 import { parseDoc } from "@/lib/doc/parse";
 import { blocksOf, docText, type Doc } from "@/lib/doc/schema";
 import { fileUrl } from "@/lib/doc/files";
+import { GuestbookPermalink } from "@/components/GuestbookPermalink";
+import { getCommentOptions } from "@/lib/guestbook";
 
 /** A public document post's text for descriptions; a photo post without text says its alt text. */
 function docSummary(doc: Doc): string {
@@ -37,7 +39,7 @@ export async function generateMetadata({ params }: PageProps<"/[lang]/e/[id]">):
   if (!thread || thread.entry.deleted) return { title: m.pages.entry.notFound, robots: { index: false } };
   const e = thread.entry;
   const post = e.parentId === null ? e : thread.ancestors[0];
-  const title = e.title ?? post?.title ?? m.pages.entry.replyTitle;
+  const title = e.kind === "guestbook" ? m.pages.guestbook.title : e.title ?? post?.title ?? m.pages.entry.replyTitle;
   const doc = !e.protection && e.format === "doc" ? parseDoc(e.body) : null;
   const description = e.protection ? m.pages.entry.protectedDescription
     : summary(doc ? docSummary(doc) : e.body) || (doc ? title : undefined) || undefined;
@@ -89,6 +91,13 @@ async function EntryPage({ params }: { params: PageProps<"/[lang]/e/[id]">["para
   // check. With Cache Components it runs after the shell is sent: the status stays 200, and
   // Next.js renders not-found.tsx and injects <meta name="robots" content="noindex">.
   if (!thread) notFound();
+  // A guestbook entry (or a reply in one) shows as on the guestbook, with its whole thread.
+  if (thread.entry.kind === "guestbook") {
+    const rootId = thread.entry.rootId ?? thread.entry.id;
+    const root = rootId === thread.entry.id ? thread : await getThread(rootId);
+    if (!root) notFound();
+    return <GuestbookPermalink thread={root} me={auth.user} options={(await getCommentOptions()) ?? options} />;
+  }
   // The post's category is shown with its ancestors.
   const withAncestors: Thread = {
     ...thread,

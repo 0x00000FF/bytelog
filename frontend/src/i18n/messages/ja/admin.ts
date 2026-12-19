@@ -24,6 +24,7 @@ export const admin: Messages["admin"] = {
     stats: "統計",
     posts: "記事",
     comments: "コメント",
+    guestbook: "ゲストブック",
     tags: "タグ",
     categories: "カテゴリー",
     users: "ユーザー",
@@ -71,6 +72,8 @@ export const admin: Messages["admin"] = {
     created: "作成日時",
     hidden: "（非公開）",
     untitledComment: "（コメント）",
+    guestbookEntry: "ゲストブック",
+    guestbookReply: "（返信）",
   },
   visits: {
     includeBots: "ボットを含める",
@@ -127,5 +130,7 @@ export const admin: Messages["admin"] = {
     displayName: "表示名",
     issuer: "Issuer URL",
     scopes: "スコープ",
+    guestbook: "ゲストブック",
+    guestbookOpen: "ゲストブックを使う",
   },
 };

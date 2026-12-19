@@ -49,6 +49,7 @@ import { PRESETS, withPreset } from "@/app/[lang]/admin/csp/presets";
 import { newTable } from "./table/model";
 import { TableSizePicker } from "./table/TableSizePicker";
 import { schema, safeHref, TEXT_BLOCKS } from "./schema";
+import { guestbookGuard } from "./guestbook";
 import "prosemirror-view/style/prosemirror.css";
 import "@/styles/doc.css";
 import "@/styles/editor.css";
@@ -79,6 +80,14 @@ export interface BlockEditorProps {
   lang?: string;
   /** Problems the server found, by block id. */
   flagged?: Map<string, string>;
+  /**
+   * "guestbook": plain paragraphs and pictures only (see guestbook.ts) — no formatting, links,
+   * citations, other blocks, side-by-side or tall blocks, captions or thumbnails, and nothing in the
+   * toolbar, menus, keys or paste that makes them. Read once, like `initial`.
+   */
+  variant?: "post" | "guestbook";
+  /** Guestbook: pictures may be put in (members and SNS accounts; guests write text only). */
+  allowImages?: boolean;
 }
 
 type Popover =
@@ -165,7 +174,10 @@ const markActive = (state: EditorState, type: MarkType) => {
   return empty ? !!type.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, type);
 };
 
-export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, encrypted = false }: BlockEditorProps) {
+export function BlockEditor({
+  initial, onChange, upload, onBusy, lang, flagged, encrypted = false, variant = "post", allowImages = true,
+}: BlockEditorProps) {
+  const plain = variant === "guestbook";
   const { m, fmt, errorText } = useI18n();
   const t = m.editor;
   const confirm = useConfirm();
@@ -199,8 +211,8 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
   const pickers = {
     image: useRef<HTMLInputElement>(null), video: useRef<HTMLInputElement>(null), file: useRef<HTMLInputElement>(null), code: useRef<HTMLInputElement>(null),
   };
-  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText, encrypted });
-  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText, encrypted }; });
+  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText, encrypted, plain, allowImages });
+  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText, encrypted, plain, allowImages }; });
 
   const labels = useRef<Labels>(null!);
   labels.current = {
@@ -318,8 +330,12 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
   }), [work, setAttrs]);
 
   /** Uploads files into blocks: a placeholder at once, the block when the upload is done. */
-  const uploadFiles = useCallback(async (files: File[], kind: UploadKind | "auto", target?: Target) => {
+  const uploadFiles = useCallback(async (given: File[], kind: UploadKind | "auto", target?: Target) => {
     const v = viewRef.current;
+    // The guestbook takes pictures only (and from guests nothing).
+    const { plain: onlyPictures, allowImages: pictures } = latest.current;
+    const files = onlyPictures ? given.filter((f) => pictures && isImageFile(f)) : given;
+    if (onlyPictures && files.length < given.length) setErrors((e) => [...e, latest.current.m.editor.upload.imagesOnly]);
     if (!v || !files.length) return;
     const jobs: { id: string; file: File; kind: UploadKind }[] = [];
     let t = target;
@@ -663,7 +679,12 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
     const keyHost = { focusers, openLink: (v: EditorView) => openLinkRef.current(v), openCitation: (v: EditorView) => openCiteRef.current(v) };
     const startState = EditorState.create({
       doc: docToNode(initial),
-      plugins: [infoPlugin(), fixPlugin(), refPrunePlugin(), embedGuard(), history(), shortcuts(), ...editorKeymap(keyHost), decorationsPlugin(() => labels.current), activePlugin()],
+      plugins: [
+        infoPlugin(), fixPlugin(), refPrunePlugin(), embedGuard(),
+        ...(latest.current.plain ? [guestbookGuard(latest.current.allowImages)] : []),
+        history(), ...(latest.current.plain ? [] : [shortcuts()]),
+        ...editorKeymap(keyHost, { plain: latest.current.plain }), decorationsPlugin(() => labels.current), activePlugin(),
+      ],
     });
     let lastNumbers = "";
     const v: EditorView = new EditorView({ mount: mount.current! }, {
@@ -762,11 +783,12 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
     const { $from } = v.state.selection;
     if ($from.parent.type === n.code_text) return false;
     const text = data?.getData("text/plain") ?? "";
-    const html = data?.getData("text/html") ?? "";
+    // The guestbook takes pasted text as text: no formatting, and a URL stays a URL.
+    const html = plain ? "" : data?.getData("text/html") ?? "";
     const loc = currentBlock(v.state);
     const inEmptyParagraph = !!loc && loc.block.type === n.paragraph && loc.block.content.size === 0;
     // A lone URL in an empty paragraph: the URL first (one undo step back), then a video or a link card.
-    const url = singleUrl(text);
+    const url = plain ? null : singleUrl(text);
     if (url && inEmptyParagraph && isGitFileUrl(url)) {
       v.dispatch(v.state.tr.insertText(url).addMark(loc!.blockPos + 1, loc!.blockPos + 1 + url.length, schema.marks.link.create({ href: url })));
       setPopover({ kind: "embed", anchor: caretAnchor(v), initial: url, replace: loc!.block.attrs.id as string });
@@ -787,7 +809,7 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
     const inline = $from.parent.inlineContent;
     const topText = !!loc && TEXT_BLOCKS.has(loc.block.type.name) && $from.depth === 2;
     if (!html) {
-      if (!text) return false;
+      if (!text) return plain;
       const paras = text.replace(/\r\n?/g, "\n").split(/\n{2,}/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter(Boolean);
       const runs = paras.map((p) => inlineNodes(sanitizeInlines([{ t: p }])));
       if (paras.length <= 1 || !topText) {
@@ -870,7 +892,7 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
 
   // ---- slash menu ------------------------------------------------------------------------------------------
   const slash = state ? slashQuery(state) : null;
-  const slashOpen = !!slash && !(slashClosed?.id === slash.loc.block.attrs.id && slashClosed?.query === slash.query);
+  const slashOpen = !plain && !!slash && !(slashClosed?.id === slash.loc.block.attrs.id && slashClosed?.query === slash.query);
   const kindLabel = (k: AnyKind) => t.kinds[k];
   const slashItems = useMemo(() => {
     if (!slash) return [];
@@ -987,7 +1009,9 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
       const edge = Math.min(16, (bottom - top) / 4);
       if (y < top + edge) { const tt: Target = { kind: "row", index: g.start }; return ok(tt) ? { target: tt, hint: rowHint(g.start) } : null; }
       if (y > bottom - edge) { const tt: Target = { kind: "row", index: g.end }; return ok(tt) ? { target: tt, hint: rowHint(g.end) } : null; }
-      if (g.end - g.start === 1) {
+      if (plain) {
+        // The guestbook has one block per row: blocks only go between rows.
+      } else if (g.end - g.start === 1) {
         // Beside: before the first block whose middle is right of the pointer.
         const idx = bs.filter((b) => (b.rect.left + b.rect.right) / 2 < x).length;
         const tt: Target = { kind: "beside", row: g.start, index: idx };
@@ -1118,6 +1142,15 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
     };
     const kind = kindOf(loc.block);
     const items: (MenuItem | "separator")[] = [];
+    if (plain) {
+      const select = (s: EditorState, l: BlockLoc) => s.apply(s.tr.setSelection(NodeSelection.create(s.doc, l.blockPos)));
+      return [
+        { key: "up", label: t.menu.moveUp, onSelect: run((s, d, l) => moveVertical(select(s, l), d, -1)) },
+        { key: "down", label: t.menu.moveDown, onSelect: run((s, d, l) => moveVertical(select(s, l), d, 1)) },
+        "separator",
+        { key: "delete", label: t.menu.delete, danger: true, onSelect: run((s, d, l) => deleteBlock(s, d, l)) },
+      ];
+    }
     if (kind) {
       for (const k of TURN_KINDS) items.push({ key: `turn-${k}`, label: t.kinds[k], checked: k === kind, onSelect: run((s, d, l) => turnInto(s, d, l, k)) });
       items.push("separator");
@@ -1154,7 +1187,8 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
   }
 
   function insertMenuItems(target?: Target): MenuItem[] {
-    return INSERT_KINDS.map((k) => ({ key: k, label: t.kinds[k], icon: ICONS[k], onSelect: () => runInsert(k, target) }));
+    const kinds: readonly AnyKind[] = plain ? (allowImages ? ["paragraph", "image"] : ["paragraph"]) : INSERT_KINDS;
+    return kinds.map((k) => ({ key: k, label: t.kinds[k], icon: ICONS[k], onSelect: () => runInsert(k, target) }));
   }
 
   // ---- hosts for node views and inline editors ---------------------------------------------------------------
@@ -1327,7 +1361,7 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
     <InlineHostContext.Provider value={inlineHost}>
       <BlockHostContext.Provider value={host}>
         {/* Enter in the editor's own fields never submits the composer around it. */}
-        <div className={`ed${dragging ? " ed-dragging" : ""}`}
+        <div className={`ed${dragging ? " ed-dragging" : ""}${plain ? " ed-guestbook" : ""}`}
           onFocus={() => setFocused(true)}
           onBlur={(e) => {
             // Its toolbar, popovers and dialogs keep it "in the editor".
@@ -1337,6 +1371,9 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
           }}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault(); }}>
           <div className="ed-toolbar ed-keep-focus" role="toolbar" aria-label={t.toolbar.label}>
+            {plain ? (
+              allowImages && toolButton("image", t.kinds.image, faImage, () => runInsert("image"))
+            ) : (<>
             <Select<string> className="ed-kind" variant="plain" label={t.toolbar.blockType}
               value={curKind ?? "other"}
               options={[...TURN_KINDS.map((k) => ({ value: k, label: t.kinds[k] })), ...(curKind ? [] : [{ value: "other", label: cur ? t.kinds[kindName(cur.block)] : t.kinds.paragraph, disabled: true }])]}
@@ -1361,6 +1398,7 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
               onClick={(e) => setPopover({ kind: "insert", anchor: anchorAt(e.currentTarget.getBoundingClientRect()) })}>
               <Icon icon={faPlus} fixedWidth />
             </button>
+            </>)}
             <span className="ed-tool-spacer" />
             {busy > 0 && <span className="ed-busy" aria-live="polite"><span className="ed-upload-spinner" /></span>}
             {toolButton("undo", t.toolbar.undo, faRotateLeft, () => host.undo(), { disabled: !state || undoDepth(state) === 0 })}
@@ -1397,14 +1435,14 @@ export function BlockEditor({ initial, onChange, upload, onBusy, lang, flagged, 
                   }}>
                   <Icon icon={faPlus} />
                 </button>
-                {state && canBeside(state, chromeLoc) && (
+                {!plain && state && canBeside(state, chromeLoc) && (
                   <button type="button" className="ed-add ed-add-beside" aria-label={t.menu.insertBeside} title={t.menu.insertBeside}
                     style={{ left: chrome.left + chrome.width + 6, top: chrome.top + 7 }}
                     onClick={(e) => setPopover({ kind: "insert", anchor: anchorAt(e.currentTarget.getBoundingClientRect()), target: { kind: "beside", row: chromeLoc.rowIndex, index: chromeLoc.blockIndex + 1 } })}>
                     <Icon icon={faPlus} />
                   </button>
                 )}
-                {state && (spanOf(chromeLoc) > 1 || spanChange(state, chromeLoc, spanOf(chromeLoc) + 1)) && (
+                {!plain && state && (spanOf(chromeLoc) > 1 || spanChange(state, chromeLoc, spanOf(chromeLoc) + 1)) && (
                   <button type="button" className="ed-span-handle" aria-label={t.menu.extendDown} title={t.menu.extendDown}
                     style={{ left: chrome.left + chrome.width / 2 - 12, top: chrome.top + chrome.height - 6 }}
                     onPointerDown={(e) => startSpan(e, chromeLoc)}>

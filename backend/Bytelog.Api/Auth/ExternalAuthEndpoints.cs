@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 namespace Bytelog.Api.Auth;
 
 public sealed record ProviderDto(string Key, string Name);
-public sealed record CommentOptionsDto(bool Members, bool Guests, IReadOnlyList<ProviderDto> Providers);
+/// <param name="Guestbook">The guestbook is open (to the same people as comments).</param>
+public sealed record CommentOptionsDto(bool Members, bool Guests, IReadOnlyList<ProviderDto> Providers, bool Guestbook = true);
 
 public static class ExternalAuthEndpoints
 {
@@ -41,7 +42,7 @@ public static class ExternalAuthEndpoints
     {
         var s = await settings.GetCommentsAsync();
         var providers = (await EnabledAsync(credentials, settings)).Select(p => new ProviderDto(p.Key, ExternalProviders.NameOf(p, credentials))).ToList();
-        return TypedResults.Ok(new CommentOptionsDto(s.AllowMembers, s.AllowGuests, providers));
+        return TypedResults.Ok(new CommentOptionsDto(s.AllowMembers, s.AllowGuests, providers, s.Guestbook));
     }
 
     private static async Task<Results<ChallengeHttpResult, NotFound>> Challenge(

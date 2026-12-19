@@ -73,7 +73,7 @@ public sealed class TranslationRepository(NpgsqlDataSource db)
     {
         await using var conn = await db.OpenConnectionAsync();
         var row = await conn.QuerySingleOrDefaultAsync<(string? Lang, string? Title, string Body, int Revision, bool Translatable, bool AuthorIsAdmin, string Format, long AuthorId)>("""
-            SELECT e.lang, e.title, e.body, e.revision, (e.parent_id IS NULL AND e.ciphertext IS NULL) AS translatable,
+            SELECT e.lang, e.title, e.body, e.revision, (e.parent_id IS NULL AND e.ciphertext IS NULL AND e.kind = 'post') AS translatable,
                    COALESCE(u.is_admin, false) AS author_is_admin, e.format, e.author_id
             FROM entries e LEFT JOIN users u ON u.id = e.author_id
             WHERE e.id = @entryId AND e.deleted_at IS NULL
@@ -141,7 +141,7 @@ public sealed class TranslationRepository(NpgsqlDataSource db)
         var rows = await conn.QueryAsync<TranslationRow>("""
             SELECT entry_id, lang, title, body, status, source_revision, error, format
             FROM entry_translations WHERE entry_id = ANY(@ids)
-            ORDER BY entry_id, array_position(ARRAY['ko', 'en', 'ja'], lang)
+            ORDER BY entry_id, array_position(ARRAY['ko', 'en', 'ja'], lang), lang
             """, new { ids });
         return rows.ToLookup(r => r.EntryId);
     }

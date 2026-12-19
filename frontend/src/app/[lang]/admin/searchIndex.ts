@@ -51,6 +51,7 @@ export const SETTINGS: SettingEntry[] = [
   comments((m) => m.admin.settings.clientSecret, (m) => m.admin.settings.sns, ["oauth", "key", "secret", "키"]),
   comments((m) => m.admin.settings.issuer, (m) => m.admin.settings.oidc, ["oidc"]),
   comments((m) => m.admin.settings.scopes, (m) => m.admin.settings.oidc, ["oidc"]),
+  comments((m) => m.admin.settings.guestbookOpen, (m) => m.admin.settings.guestbook, ["guestbook", "방명록", "ゲストブック"]),
 
   mail((m) => m.site.mail.server, (m) => m.site.mail.server),
   mail((m) => m.site.mail.host, (m) => m.site.mail.server),

@@ -35,6 +35,7 @@ public static class EntryEndpoints
 
         app.MapGet("/api/tags", async (EntryService svc) => TypedResults.Ok(await svc.ListTagsAsync())).WithTags("Entries");
         app.MapGet("/api/search", Search).WithTags("Entries").RequireRateLimiting("search");
+        app.MapGuestbookEndpoints();
     }
 
     private static async Task<Results<Ok<PageDto<EntrySummaryDto>>, ValidationProblem>> List(
@@ -71,12 +72,14 @@ public static class EntryEndpoints
     }
 
     private static async Task<Results<Ok<ThreadDto>, NotFound, ProblemHttpResult>> Get(
-        string id, EntryService svc, ClaimsPrincipal user, HttpContext ctx, AccessProofLimiter limiter)
+        string id, EntryService svc, ClaimsPrincipal user, HttpContext ctx, AccessProofLimiter limiter, Settings.SiteSettingsService settings)
     {
         var proof = AccessProof.FromRequest(ctx.Request);
         if (proof is not null && limiter.IsBlocked(Http.ClientAddress.Key(ctx))) return AccessThrottled();
         var thread = await svc.GetThreadAsync(id, ToViewer(user), proof);
         if (proof is { Rejected: true }) limiter.RecordMiss(Http.ClientAddress.Key(ctx));
+        // A closed guestbook is gone, its entries with it.
+        if (thread is { Entry.Kind: EntryKinds.Guestbook } && !await GuestbookEndpoints.IsOpenAsync(settings)) return TypedResults.NotFound();
         return thread is null ? TypedResults.NotFound() : TypedResults.Ok(thread);
     }
 
@@ -130,11 +133,14 @@ public static class EntryEndpoints
             return TypedResults.Problem("comment.not_allowed", statusCode: StatusCodes.Status403Forbidden);
         if (!isRoot && !PublicId.IsValid(req.ParentId!.Trim()))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["parentId"] = ["reply.parent_invalid"] });
+        // A reply takes its thread's kind: in a guestbook thread it is held to the guestbook's rules.
+        var kind = isRoot ? EntryKinds.Post : await repo.GetKindAsync(req.ParentId!.Trim()) ?? EntryKinds.Post;
+        if (kind == EntryKinds.Guestbook && !await GuestbookEndpoints.IsOpenAsync(settings)) return GuestbookEndpoints.Closed();
 
         if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
-                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format))
+                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, kind, GuestbookEndpoints.MayAttach(user)))
             return TypedResults.ValidationProblem(errors);
-        if (await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft) is { } docFileError)
+        if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
         if (!isRoot && await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, user, ctx, limiter) is { } denied) return denied;
 
@@ -148,17 +154,22 @@ public static class EntryEndpoints
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Update(
         string id, UpdateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx, FileRepository files,
-        Docs.EntryThumbnails thumbs)
+        Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings)
     {
         var existing = PublicId.IsValid(id) ? await repo.GetAsync(id) : null;
         if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
         if (existing.AuthorId != user.Id())
             return TypedResults.Problem("entry.edit_forbidden", statusCode: StatusCodes.Status403Forbidden);
+        if (existing.IsGuestbook && !await GuestbookEndpoints.IsOpenAsync(settings)) return GuestbookEndpoints.Closed();
+        // A guestbook thread is never protected, so its replies are never re-encoded with it.
+        if (existing.IsGuestbook && req.Replies is { Length: > 0 })
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["replies"] = ["guestbook.replies"] });
 
         if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds,
-                req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format))
+                req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format,
+                existing.Kind, GuestbookEndpoints.MayAttach(user)))
             return TypedResults.ValidationProblem(errors);
-        if (await Docs.DocFileCheck.CheckAsync(files, existing.AuthorId, existing.Id, draft) is { } docFileError)
+        if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, existing.AuthorId, existing.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
 
         var rewrites = new List<ReplyRewrite>();
@@ -177,7 +188,7 @@ public static class EntryEndpoints
         }
 
         var status = await repo.UpdateAsync(existing.Id, existing.AuthorId, draft, Http.RequestMeta.From(ctx), rewrites);
-        if (status == EntryWriteStatus.Ok && existing.ParentId is null) await thumbs.RefreshAsync(existing.Id);
+        if (status == EntryWriteStatus.Ok && existing.ParentId is null && !existing.IsGuestbook) await thumbs.RefreshAsync(existing.Id);
         return status switch
         {
             EntryWriteStatus.Ok => TypedResults.NoContent(),
@@ -193,7 +204,8 @@ public static class EntryEndpoints
         if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
 
         var viewerId = user.Id();
-        var access = (await repo.GetChainAccessAsync([existing.Id], viewerId)).GetValueOrDefault(existing.Id, ChainAccess.Missing);
+        var access = (await repo.GetChainAccessAsync([existing.Id], viewerId, viewerIsAdmin: user.IsAdmin()))
+            .GetValueOrDefault(existing.Id, ChainAccess.Missing);
         if (access.PrivateBlocked) return TypedResults.NotFound();
         if (existing.AuthorId != viewerId && !user.IsAdmin())
             return TypedResults.Problem("entry.delete_forbidden", statusCode: StatusCodes.Status403Forbidden);
@@ -204,7 +216,7 @@ public static class EntryEndpoints
     }
 
     /// <summary>Members and SNS accounts comment only when an admin allows their kind (or provider).</summary>
-    private static async Task<bool> MayCommentAsync(ClaimsPrincipal user, Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials)
+    internal static async Task<bool> MayCommentAsync(ClaimsPrincipal user, Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials)
     {
         var s = await settings.GetCommentsAsync();
         return user.Kind() switch
@@ -215,9 +227,11 @@ public static class EntryEndpoints
         };
     }
 
+    /// <param name="Format">"text" (the default), or "doc" in a guestbook thread.</param>
     public sealed record GuestEntryRequest(
-        string? ParentId, string? Name, string? Email, string? Visibility, string? Title, string? Body,
-        EntryReferenceInput[]? References, ProtectionInput? Protection);
+        string? ParentId, string? Name, string? Email, string? Visibility, string? Title,
+        [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
+        EntryReferenceInput[]? References, ProtectionInput? Protection, string? Format = null);
 
     /// <summary>
     /// A comment from someone without an account: a name and an email (never shown publicly).
@@ -230,20 +244,16 @@ public static class EntryEndpoints
         if (!(await settings.GetCommentsAsync()).AllowGuests)
             return TypedResults.Problem("guest.disabled", statusCode: StatusCodes.Status403Forbidden);
 
-        var errors = new Dictionary<string, string[]>();
-        var name = Text.PlainText.Normalize(req.Name, singleLine: true);
-        if (name.Length == 0 || Text.PlainText.Length(name) > 20) errors["name"] = ["guest.name|20"];
-        var email = req.Email?.Trim() ?? "";
-        if (email.Length is 0 or > 254 || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
-            errors["email"] = ["guest.email"];
+        var (name, email, errors) = CheckGuest(req.Name, req.Email, req.Visibility);
         if (string.IsNullOrWhiteSpace(req.ParentId) || !PublicId.IsValid(req.ParentId.Trim()))
             errors["parentId"] = ["guest.reply_only"];
-        if (req.Visibility is { } v && v != "public")
-            errors["visibility"] = ["guest.visibility"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        var kind = await repo.GetKindAsync(req.ParentId!.Trim()) ?? EntryKinds.Post;
+        if (kind == EntryKinds.Guestbook && !await GuestbookEndpoints.IsOpenAsync(settings)) return GuestbookEndpoints.Closed();
 
+        // Guests attach nothing: in a guestbook thread, no pictures either.
         if (!EntryRules.TryValidate(false, req.Visibility, null, req.Title, req.Body, null, null, req.References, req.Protection,
-                out var draft, out var ruleErrors))
+                out var draft, out var ruleErrors, format: req.Format, kind: kind, allowImages: false))
             return TypedResults.ValidationProblem(ruleErrors);
         if (await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, ctx.User, ctx, limiter) is { } denied)
             return denied;
@@ -255,7 +265,21 @@ public static class EntryEndpoints
             : WriteProblem(status);
     }
 
-    private static ProblemHttpResult WriteProblem(EntryWriteStatus status) => status switch
+    /// <summary>A guest's name and email, and their visibility (public only), with what is wrong with them.</summary>
+    internal static (string Name, string Email, Dictionary<string, string[]> Errors) CheckGuest(string? rawName, string? rawEmail, string? visibility)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var name = Text.PlainText.Normalize(rawName, singleLine: true);
+        if (name.Length == 0 || Text.PlainText.Length(name) > 20) errors["name"] = ["guest.name|20"];
+        var email = rawEmail?.Trim() ?? "";
+        if (email.Length is 0 or > 254 || !System.Net.Mail.MailAddress.TryCreate(email, out var parsed) || parsed.Address != email)
+            errors["email"] = ["guest.email"];
+        if (visibility is { } v && v != "public")
+            errors["visibility"] = ["guest.visibility"];
+        return (name, email, errors);
+    }
+
+    internal static ProblemHttpResult WriteProblem(EntryWriteStatus status) => status switch
     {
         EntryWriteStatus.ParentNotFound => TypedResults.Problem("reply.parent_missing", statusCode: 422),
         EntryWriteStatus.ProtectedThread => TypedResults.Problem("thread.protected", statusCode: 422),
@@ -266,10 +290,11 @@ public static class EntryEndpoints
         EntryWriteStatus.InvalidFiles => TypedResults.Problem("file.not_allowed", statusCode: 422),
         EntryWriteStatus.InvalidReferences => TypedResults.Problem("reference.not_allowed", statusCode: 422),
         EntryWriteStatus.InvalidCategory => TypedResults.Problem("category.not_found", statusCode: 422),
+        EntryWriteStatus.KindMismatch => TypedResults.Problem("guestbook.kind_mismatch", statusCode: 422),
         _ => TypedResults.Problem(statusCode: 500),
     };
 
-    private static bool TryPaging(int? page, int? pageSize, out int p, out int s, out ValidationProblem problem)
+    internal static bool TryPaging(int? page, int? pageSize, out int p, out int s, out ValidationProblem problem)
     {
         p = page ?? 1;
         s = pageSize ?? 20;

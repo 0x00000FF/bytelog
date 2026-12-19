@@ -129,6 +129,7 @@ export const editor: Messages["editor"] = {
   },
   upload: {
     failed: "Could not upload “{name}”.",
+    imagesOnly: "Only pictures can be added.",
   },
   publish: {
     empty: "The body is empty.",

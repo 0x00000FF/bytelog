@@ -3,7 +3,7 @@
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
 import {
-  Icon, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faHardDrive, faLanguage, faListUl, faPlug, faRightToBracket, faShieldHalved, faTags, faUsers,
+  Icon, faBookOpen, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faHardDrive, faLanguage, faListUl, faPlug, faRightToBracket, faShieldHalved, faTags, faUsers,
 } from "@/components/icons";
 import { TabLinks } from "@/components/TabLinks";
 import { useI18n } from "@/i18n/client";
@@ -17,6 +17,7 @@ export const TABS = [
   { group: "overview", href: "/admin", segment: "", tab: "stats", icon: faChartLine },
   { group: "content", href: "/admin/posts", segment: "posts", tab: "posts", icon: faFileLines },
   { group: "content", href: "/admin/comments", segment: "comments", tab: "comments", icon: faComments },
+  { group: "content", href: "/admin/guestbook", segment: "guestbook", tab: "guestbook", icon: faBookOpen },
   { group: "content", href: "/admin/categories", segment: "categories", tab: "categories", icon: faFolderOpen },
   { group: "content", href: "/admin/tags", segment: "tags", tab: "tags", icon: faTags },
   { group: "people", href: "/admin/users", segment: "users", tab: "users", icon: faUsers },

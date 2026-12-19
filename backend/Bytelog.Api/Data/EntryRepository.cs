@@ -27,6 +27,8 @@ public sealed class EntryRow
     /// <summary>The address the entry was created from (text form).</summary>
     public string? ClientIp { get; init; }
     public string Visibility { get; init; } = "public";
+    /// <summary>"post" or "guestbook" (<see cref="EntryKinds"/>): what the entry's thread is.</summary>
+    public string Kind { get; init; } = EntryKinds.Post;
     public string? CategorySlug { get; init; }
     public string? CategoryName { get; init; }
     public string? Title { get; init; }
@@ -58,6 +60,7 @@ public sealed class EntryRow
 
     public Visibility Vis => VisibilityNames.FromDb(Visibility);
     public bool IsDeleted => DeletedAt is not null;
+    public bool IsGuestbook => Kind == EntryKinds.Guestbook;
 }
 
 public sealed class EntryTagRow
@@ -147,6 +150,8 @@ public enum EntryWriteStatus
     /// <summary>A reply changed after the client read it.</summary>
     ReplyConflict,
     InvalidFiles, InvalidReferences, InvalidCategory,
+    /// <summary>The content was checked as a post but the thread is a guestbook entry's, or the other way round.</summary>
+    KindMismatch,
 }
 
 /// <summary>A reply re-encoded by the post's author when the post's protection changes.</summary>
@@ -163,7 +168,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         e.id, e.public_id, e.parent_id, p.public_id AS parent_public_id, e.root_id, r.public_id AS root_public_id,
         r.title AS root_title, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
         u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
-        host(e.client_ip) AS client_ip, e.visibility,
+        host(e.client_ip) AS client_ip, e.visibility, e.kind,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body, e.format,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.lang, e.translate_to,
         e.created_at, e.updated_at, e.deleted_at,
@@ -193,7 +198,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     {
         await using var conn = await db.OpenConnectionAsync();
         const string filter = """
-            e.parent_id IS NULL AND e.deleted_at IS NULL
+            e.parent_id IS NULL AND e.deleted_at IS NULL AND e.kind = 'post'
             AND (CASE WHEN @authorId::bigint IS NULL THEN e.visibility IN ('public', 'protected')
                       ELSE e.author_id = @authorId::bigint END)
             AND (@tag::text IS NULL OR EXISTS (
@@ -239,6 +244,13 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             $"SELECT {EntryColumns} FROM entries e {EntryJoins} WHERE e.public_id = @publicId", new { publicId });
     }
 
+    /// <summary>The kind of an entry's thread (<see cref="EntryKinds"/>), or null when there is no such entry.</summary>
+    public async Task<string?> GetKindAsync(string publicId)
+    {
+        await using var conn = await db.OpenConnectionAsync();
+        return await conn.ExecuteScalarAsync<string?>("SELECT kind FROM entries WHERE public_id = @publicId", new { publicId });
+    }
+
     /// <summary>Ancestors of an entry, root first.</summary>
     public async Task<IReadOnlyList<EntryRow>> GetAncestorsAsync(long id)
     {
@@ -273,26 +285,63 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         return rows.AsList();
     }
 
-    /// <summary>Evaluates each entry together with its ancestors for <paramref name="viewerId"/> (null = anonymous).</summary>
+    /// <summary>
+    /// The guestbook's live entries, newest first (a deleted one takes its thread with it, like a post).
+    /// Visibility is the caller's to apply.
+    /// </summary>
+    public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListGuestbookAsync(int offset, int limit)
+    {
+        const string filter = "e.kind = 'guestbook' AND e.parent_id IS NULL AND e.deleted_at IS NULL";
+        await using var conn = await db.OpenConnectionAsync();
+        var items = await conn.QueryAsync<EntryRow>($"""
+            SELECT {EntryColumns} FROM entries e {EntryJoins}
+            WHERE {filter}
+            ORDER BY e.created_at DESC, e.id DESC
+            OFFSET @offset LIMIT @limit
+            """, new { offset, limit });
+        var total = await conn.ExecuteScalarAsync<long>($"SELECT count(*) FROM entries e WHERE {filter}");
+        return (items.AsList(), total);
+    }
+
+    /// <summary>Every entry under the given posts (any depth), oldest first, tombstones included.</summary>
+    public async Task<IReadOnlyList<EntryRow>> GetThreadEntriesAsync(IReadOnlyCollection<long> rootIds)
+    {
+        var ids = rootIds.Distinct().ToArray();
+        if (ids.Length == 0) return [];
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<EntryRow>($"""
+            SELECT {EntryColumns} FROM entries e {EntryJoins}
+            WHERE e.root_id = ANY(@ids)
+            ORDER BY e.created_at, e.id
+            """, new { ids });
+        return rows.AsList();
+    }
+
+    /// <summary>
+    /// Evaluates each entry together with its ancestors for <paramref name="viewerId"/> (null = anonymous).
+    /// <paramref name="viewerIsAdmin"/>: admins also see the private entries of guestbook threads.
+    /// </summary>
     public async Task<IReadOnlyDictionary<long, ChainAccess>> GetChainAccessAsync(
-        IReadOnlyCollection<long> entryIds, long? viewerId, IDbConnection? conn = null, IDbTransaction? tx = null)
+        IReadOnlyCollection<long> entryIds, long? viewerId, IDbConnection? conn = null, IDbTransaction? tx = null,
+        bool viewerIsAdmin = false)
     {
         var ids = entryIds.Distinct().ToArray();
         if (ids.Length == 0) return new Dictionary<long, ChainAccess>();
 
         const string sql = """
             WITH RECURSIVE chain AS (
-                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id, e.deleted_at,
+                SELECT e.id AS start_id, e.parent_id, e.visibility, e.author_id, e.kind, e.deleted_at,
                        coalesce(r.author_id, e.author_id) AS root_author
                 FROM entries e LEFT JOIN entries r ON r.id = e.root_id
                 WHERE e.id = ANY(@ids)
                 UNION ALL
-                SELECT c.start_id, x.parent_id, x.visibility, x.author_id, x.deleted_at, c.root_author
+                SELECT c.start_id, x.parent_id, x.visibility, x.author_id, x.kind, x.deleted_at, c.root_author
                 FROM chain c JOIN entries x ON x.id = c.parent_id
             )
             SELECT start_id AS id,
                    bool_or(visibility = 'private' AND author_id IS DISTINCT FROM @viewerId::bigint
-                           AND (parent_id IS NULL OR root_author IS DISTINCT FROM @viewerId::bigint))
+                           AND (parent_id IS NULL OR root_author IS DISTINCT FROM @viewerId::bigint)
+                           AND NOT (@viewerIsAdmin AND kind = 'guestbook'))
                    -- A deleted post takes its whole thread with it, for everyone.
                    OR bool_or(parent_id IS NULL AND deleted_at IS NOT NULL) AS private_blocked,
                    bool_or(visibility = 'unlisted' AND author_id IS DISTINCT FROM @viewerId::bigint) AS unlisted,
@@ -304,11 +353,11 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         if (conn is null)
         {
             await using var own = await db.OpenConnectionAsync();
-            rows = await own.QueryAsync<(long, bool, bool, bool)>(sql, new { ids, viewerId });
+            rows = await own.QueryAsync<(long, bool, bool, bool)>(sql, new { ids, viewerId, viewerIsAdmin });
         }
         else
         {
-            rows = await conn.QueryAsync<(long, bool, bool, bool)>(sql, new { ids, viewerId }, tx);
+            rows = await conn.QueryAsync<(long, bool, bool, bool)>(sql, new { ids, viewerId, viewerIsAdmin }, tx);
         }
         return rows.ToDictionary(r => r.Id, r => new ChainAccess(r.PrivateBlocked, r.Unlisted, r.InProtectedThread));
     }
@@ -424,7 +473,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             LEFT JOIN categories c ON c.id = e.category_id
             LEFT JOIN categories rc ON rc.id = r.category_id
             LEFT JOIN entry_thumbnails th ON th.entry_id = e.id
-            WHERE e.deleted_at IS NULL
+            WHERE e.deleted_at IS NULL AND e.kind = 'post'
               AND e.visibility IN ('public', 'protected')
               AND (e.root_id IS NULL OR (r.deleted_at IS NULL AND r.visibility = 'public'))
               AND {string.Join(" AND ", conditions)}
@@ -444,7 +493,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             FROM tags t
             JOIN entry_tags et ON et.tag_id = t.id
             JOIN entries e ON e.id = et.entry_id
-            WHERE e.parent_id IS NULL AND e.deleted_at IS NULL AND e.visibility IN ('public', 'protected')
+            WHERE e.parent_id IS NULL AND e.deleted_at IS NULL AND e.kind = 'post' AND e.visibility IN ('public', 'protected')
             GROUP BY t.name
             ORDER BY count DESC, t.name
             """);
@@ -471,6 +520,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             // Hold the post until commit: if its protection changes meanwhile (UpdateAsync locks it
             // FOR UPDATE), this reply must be among the ones re-encoded, or be written after.
             var thread = await LockThreadAsync(conn, tx, parentId.Value, forUpdate: false);
+            if (thread.Kind != draft.Kind) return (EntryWriteStatus.KindMismatch, null);
             var access = (await GetChainAccessAsync([parentId.Value], authorId, conn, tx)).GetValueOrDefault(parentId.Value, ChainAccess.Missing);
             if (access.PrivateBlocked) return (EntryWriteStatus.ParentNotFound, null);
             if (thread.Check(draft) is var fit and not EntryWriteStatus.Ok) return (fit, null);
@@ -489,16 +539,16 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             draft.Format, draft.BodyText,
             kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
             clientIp = meta?.Ip, lang = parentId is null ? draft.Lang : null,
-            translateTo = parentId is null ? draft.Targets.ToArray() : [],
+            translateTo = parentId is null ? draft.Targets.ToArray() : [], draft.Kind,
         };
         // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
         var id = await conn.ExecuteScalarAsync<long>("""
             INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, category_id, title, body,
                                  format, body_text,
-                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip, lang, translate_to)
+                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip, lang, translate_to, kind)
             SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
                    @visibility, @categoryId, @Title, @Body, @Format, @BodyText, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext,
-                   @clientIp::inet, @lang, @translateTo::text[]
+                   @clientIp::inet, @lang, @translateTo::text[], coalesce(par.kind, @Kind)
             FROM (SELECT 1) AS one
             LEFT JOIN entries par ON par.id = @parentId::bigint
             RETURNING id
@@ -532,6 +582,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         // Lock order is post, then replies, everywhere: a reply waits while its post re-keys.
         var thread = await LockThreadAsync(conn, tx, id, forUpdate: true);
         if (thread.RootId is null) return EntryWriteStatus.NotFound;
+        if (thread.Kind != draft.Kind) return EntryWriteStatus.KindMismatch;
         var isRoot = thread.RootId == id;
 
         var access = (await GetChainAccessAsync([id], authorId, conn, tx)).GetValueOrDefault(id, ChainAccess.Missing);
@@ -562,6 +613,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                     if (!byId.Remove(reply.PublicId, out var rw)) return EntryWriteStatus.RepliesMustFollow;
                     if (rw.Revision != reply.Revision) return EntryWriteStatus.ReplyConflict;
                     if (rw.Draft.Visibility.ToDb() != reply.Visibility) return EntryWriteStatus.InvalidReplyRewrite;
+                    if (rw.Draft.Kind != thread.Kind) return EntryWriteStatus.KindMismatch;
                     if (next.Check(rw.Draft) != EntryWriteStatus.Ok) return EntryWriteStatus.InvalidReplyRewrite;
                     plan.Add((reply.Id, rw));
                 }
@@ -671,6 +723,8 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     private sealed record ThreadKey(bool Protected, int? Iterations, byte[]? Salt)
     {
         public long? RootId { get; init; }
+        /// <summary>The thread's kind (<see cref="EntryKinds"/>): what its entries were checked as must match.</summary>
+        public string Kind { get; init; } = EntryKinds.Post;
 
         public static ThreadKey Of(EntryDraft post) =>
             new(post.Visibility == Visibility.Protected, post.Protection?.Iterations, post.Protection?.Salt);
@@ -696,11 +750,11 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         var rootId = await conn.ExecuteScalarAsync<long?>(
             "SELECT coalesce(root_id, id) FROM entries WHERE id = @entryId AND deleted_at IS NULL", new { entryId }, tx);
         if (rootId is null) return new ThreadKey(false, null, null);
-        var row = await conn.QuerySingleAsync<(string Visibility, int? Iterations, byte[]? Salt)>($"""
-            SELECT visibility, kdf_iterations, kdf_salt FROM entries WHERE id = @rootId
+        var row = await conn.QuerySingleAsync<(string Visibility, int? Iterations, byte[]? Salt, string Kind)>($"""
+            SELECT visibility, kdf_iterations, kdf_salt, kind FROM entries WHERE id = @rootId
             {(forUpdate && rootId == entryId ? "FOR UPDATE" : "FOR SHARE")}
             """, new { rootId }, tx);
-        return new ThreadKey(row.Visibility == "protected", row.Iterations, row.Salt) { RootId = rootId };
+        return new ThreadKey(row.Visibility == "protected", row.Iterations, row.Salt) { RootId = rootId, Kind = row.Kind };
     }
 
     public sealed record LoadedContent(RevisionContent Content, int Revision, DateTime UpdatedAt);
@@ -818,7 +872,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         if (publicIds.Length > 0)
         {
             var rows = await conn.QueryAsync<(long Id, string PublicId)>(
-                "SELECT id, public_id FROM entries WHERE public_id = ANY(@publicIds) AND deleted_at IS NULL",
+                "SELECT id, public_id FROM entries WHERE public_id = ANY(@publicIds) AND deleted_at IS NULL AND kind = 'post'",
                 new { publicIds }, tx);
             foreach (var (tid, pid) in rows) targets[pid] = tid;
             if (targets.Count != publicIds.Length) return (EntryWriteStatus.InvalidReferences, targets);

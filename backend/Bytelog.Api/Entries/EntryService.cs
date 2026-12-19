@@ -114,7 +114,8 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         var entry = await entries.GetAsync(publicId);
         if (entry is null) return null;
 
-        var access = (await entries.GetChainAccessAsync([entry.Id], viewer.UserId)).GetValueOrDefault(entry.Id, ChainAccess.Missing);
+        var access = (await entries.GetChainAccessAsync([entry.Id], viewer.UserId, viewerIsAdmin: viewer.IsAdmin))
+            .GetValueOrDefault(entry.Id, ChainAccess.Missing);
         if (access.PrivateBlocked) return null;
 
         var ancestors = await entries.GetAncestorsAsync(entry.Id);
@@ -128,7 +129,9 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             accessUnset = viewer.UserId == post.AuthorId && post.AccessHash is null;
             if (!open) (entry, ancestors) = LockedView(entry, ancestors, viewer);
         }
-        var replies = open ? Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer, postAuthorId) : [];
+        var replies = open
+            ? Prune(entry, await entries.GetDescendantsAsync(entry.Id), viewer, postAuthorId, adminSeesPrivate: entry.IsGuestbook && viewer.IsAdmin)
+            : [];
 
         var all = ancestors.Append(entry).Concat(replies).ToList();
         var parts = await entries.GetPartsAsync(all.Where(e => !e.IsDeleted).Select(e => e.Id).ToList());
@@ -154,10 +157,12 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
 
     /// <summary>
     /// Keeps the replies a viewer may see in a thread. A reply is listed when it is public, or the
-    /// viewer wrote it, or it is private and the viewer wrote the post; anything else hides its
-    /// whole subtree. Tombstones stay only when something below them is shown.
+    /// viewer wrote it, or it is private and the viewer wrote the post (or, in a guestbook thread,
+    /// is an admin: <paramref name="adminSeesPrivate"/>); anything else hides its whole subtree.
+    /// Tombstones stay only when something below them is shown.
     /// </summary>
-    internal static List<EntryRow> Prune(EntryRow root, IReadOnlyList<EntryRow> descendants, Viewer viewer, long postAuthorId)
+    internal static List<EntryRow> Prune(
+        EntryRow root, IReadOnlyList<EntryRow> descendants, Viewer viewer, long postAuthorId, bool adminSeesPrivate = false)
     {
         var children = descendants.ToLookup(d => d.ParentId);
         var keep = new HashSet<long>();
@@ -168,7 +173,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             foreach (var c in children[node.Id])
             {
                 var listed = c.Vis is Visibility.Public or Visibility.Protected || c.AuthorId == viewer.UserId
-                    || (c.Vis == Visibility.Private && viewer.UserId == postAuthorId);
+                    || (c.Vis == Visibility.Private && (viewer.UserId == postAuthorId || adminSeesPrivate));
                 if (listed && Visit(c)) anyChild = true;
             }
             var shown = !node.IsDeleted || anyChild;
@@ -220,8 +225,41 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             parts.Tags[e.Id].Select(t => t.Name).ToList(), files, refs, protection,
             Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision,
             e.ParentId is null ? e.Lang : null, e.ParentId is null ? e.TranslateTo : null,
-            e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null, e.Format, Docs.EntryThumbnails.Dto(e));
+            e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null, e.Format,
+            e.IsGuestbook ? null : Docs.EntryThumbnails.Dto(e), e.Kind);
     }
+
+    /// <summary>
+    /// A page of the guestbook, newest first, each entry with the replies this viewer may see. A
+    /// private entry shows to its author and admins; anyone else gets it locked (who and when only).
+    /// </summary>
+    public async Task<PageDto<GuestbookItemDto>> ListGuestbookAsync(int page, int pageSize, Viewer viewer)
+    {
+        var (roots, total) = await entries.ListGuestbookAsync((page - 1) * pageSize, pageSize);
+        var below = (await entries.GetThreadEntriesAsync(roots.Select(r => r.Id).ToList())).ToLookup(x => x.RootId);
+        var items = new List<(EntryRow Root, List<EntryRow> Replies, bool Locked)>();
+        foreach (var root in roots)
+        {
+            var mayRead = root.Vis != Visibility.Private || root.AuthorId == viewer.UserId || viewer.IsAdmin;
+            if (!mayRead) { items.Add((root, [], true)); continue; }
+            items.Add((root, Prune(root, below[root.Id].ToList(), viewer, root.AuthorId, adminSeesPrivate: viewer.IsAdmin), false));
+        }
+
+        var shown = items.Where(i => !i.Locked).SelectMany(i => i.Replies.Prepend(i.Root)).Where(e => !e.IsDeleted).Select(e => e.Id).ToList();
+        var parts = await entries.GetPartsAsync(shown, includeReferences: false);
+        var none = new Dictionary<long, ChainAccess>();
+        var noTranslations = Array.Empty<Translation.TranslationRow>().ToLookup(t => 0L);
+        EntryDto Map(EntryRow e) => ToDto(e, parts, none, viewer, noTranslations);
+        var list = items.Select(i => i.Locked
+            ? new GuestbookItemDto(LockedDto(i.Root), [], Locked: true)
+            : new GuestbookItemDto(Map(i.Root), i.Replies.Select(Map).ToList())).ToList();
+        return new PageDto<GuestbookItemDto>(list, page, pageSize, total);
+    }
+
+    /// <summary>A private guestbook entry as someone who may not read it sees it: who wrote it and when.</summary>
+    private static EntryDto LockedDto(EntryRow e) => new(
+        e.PublicId, null, null, 0, e.Visibility, null, null, "", AuthorDto.Of(e), [], [], [], null,
+        Deleted: false, CanEdit: false, CanDelete: false, e.CreatedAt, e.CreatedAt, 0, Format: e.Format, Kind: e.Kind);
 
     /// <summary>Finished translations for everyone; the post's author and admins also see the rest. None for protected posts.</summary>
     internal static IReadOnlyList<TranslationDto> TranslationsFor(EntryRow post, IEnumerable<Translation.TranslationRow> rows, Viewer viewer)

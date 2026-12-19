@@ -11,10 +11,13 @@ namespace Bytelog.Api.Admin;
 /// <param name="SignIn">Offered for signing in to accounts (and linking an identity to one).</param>
 public sealed record ProviderSettingDto(string Key, string Name, bool Configured, bool Enabled, string? ClientId, bool SignIn);
 /// <param name="Oidc">The generic OpenID Connect provider's settings (null until stored).</param>
-public sealed record CommentSettingsDto(bool AllowMembers, bool AllowGuests, IReadOnlyList<ProviderSettingDto> Providers, OidcSettingsDto? Oidc);
+/// <param name="Guestbook">The guestbook is open.</param>
+public sealed record CommentSettingsDto(bool AllowMembers, bool AllowGuests, IReadOnlyList<ProviderSettingDto> Providers, OidcSettingsDto? Oidc,
+    bool Guestbook = true);
 public sealed record OidcSettingsDto(string DisplayName, string Issuer, string Scopes);
 /// <param name="SignIn">null keeps the current choice.</param>
-public sealed record CommentSettingsInput(bool AllowMembers, bool AllowGuests, string[]? Providers, string[]? SignIn = null);
+/// <param name="Guestbook">null keeps the current choice.</param>
+public sealed record CommentSettingsInput(bool AllowMembers, bool AllowGuests, string[]? Providers, string[]? SignIn = null, bool? Guestbook = null);
 /// <param name="ClientSecret">Empty keeps the stored secret.</param>
 public sealed record OAuthCredentialInput(string? ClientId, string? ClientSecret);
 
@@ -58,12 +61,13 @@ public static class AdminSettingsEndpoints
         CommentSettingsInput input, SiteSettingsService settings, OAuthCredentialStore credentials)
     {
         var keys = (input.Providers ?? []).Distinct().ToArray();
-        var signIn = input.SignIn?.Distinct().ToArray() ?? (await settings.GetCommentsAsync()).SignInProviders;
+        var current = await settings.GetCommentsAsync();
+        var signIn = input.SignIn?.Distinct().ToArray() ?? current.SignInProviders;
         var errors = new Dictionary<string, string[]>();
         if (keys.Any(k => ExternalProviders.Find(k) is null)) errors["providers"] = ["sns.unknown_provider"];
         if (signIn.Any(k => ExternalProviders.Find(k) is null)) errors["signIn"] = ["sns.unknown_provider"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
-        var value = new CommentSettings(keys, input.AllowGuests, input.AllowMembers, signIn);
+        var value = new CommentSettings(keys, input.AllowGuests, input.AllowMembers, signIn, input.Guestbook ?? current.Guestbook);
         await settings.SetCommentsAsync(value);
         return TypedResults.Ok(ToDto(value, credentials));
     }
@@ -102,5 +106,6 @@ public static class AdminSettingsEndpoints
             credentials.Get(p.Key)?.ClientId, s.SignInProviders.Contains(p.Key))).ToList(),
         credentials.Get(ExternalProviders.Oidc) is { Authority: { } issuer } c
             ? new OidcSettingsDto(c.DisplayName ?? "", issuer, c.Scopes ?? OidcRules.DefaultScopes)
-            : null);
+            : null,
+        s.Guestbook);
 }

@@ -32,6 +32,15 @@ export const pages = {
   edit: {
     post: "글 수정",
     reply: "댓글 수정",
+    guestbook: "방명록 수정",
+  },
+  guestbook: {
+    title: "방명록",
+    submit: "남기기",
+    secret: "비밀글입니다.",
+    empty: "아직 방명록이 없습니다.",
+    confirmDelete: "이 방명록 글을 삭제할까요?",
+    back: "방명록",
   },
   history: {
     title: "기록",

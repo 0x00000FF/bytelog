@@ -76,7 +76,7 @@ public static class UserAdminEndpoints
         SELECT u.id, u.username, u.display_name, u.avatar_file_id, u.external_avatar_url, u.kind, u.provider, u.email,
                u.is_admin, u.suspended_at IS NOT NULL AS suspended, u.totp_enabled_at IS NOT NULL AS two_factor, u.created_at,
                (SELECT max(l.at) FROM login_events l WHERE l.user_id = u.id AND l.result = 'success') AS last_login_at,
-               (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NULL AND e.deleted_at IS NULL) AS posts,
+               (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NULL AND e.kind = 'post' AND e.deleted_at IS NULL) AS posts,
                (SELECT count(*) FROM entries e WHERE e.author_id = u.id AND e.parent_id IS NOT NULL AND e.deleted_at IS NULL) AS comments,
                (SELECT count(*) FROM passkeys k WHERE k.user_id = u.id) AS passkeys,
                u.email_verified_at IS NOT NULL AS email_verified, u.pending_email

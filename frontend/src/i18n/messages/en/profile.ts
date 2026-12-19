@@ -11,6 +11,7 @@ export const profile: Messages["profile"] = {
       new: "New post",
       edit: "Edit",
       reply: "Comment",
+      guestbook: "Guestbook",
     },
     untitled: "Untitled",
     delete: "Delete draft",

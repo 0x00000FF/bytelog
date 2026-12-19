@@ -32,6 +32,15 @@ export const pages: Messages["pages"] = {
   edit: {
     post: "記事を編集",
     reply: "コメントを編集",
+    guestbook: "ゲストブックの書き込みを編集",
+  },
+  guestbook: {
+    title: "ゲストブック",
+    submit: "書き込む",
+    secret: "非公開の書き込みです。",
+    empty: "まだ書き込みがありません。",
+    confirmDelete: "この書き込みを削除しますか？",
+    back: "ゲストブック",
   },
   history: {
     title: "履歴",

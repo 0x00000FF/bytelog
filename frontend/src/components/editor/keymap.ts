@@ -231,8 +231,22 @@ const selectAllInBlock: Command = (state, dispatch) => {
   return true;
 };
 
-export function editorKeymap(host: KeyHost) {
+/** Formatting keys a plain editor swallows, so the browser's own formatting does not happen either. */
+const FORMAT_KEYS = ["Mod-b", "Mod-i", "Mod-u", "Mod-Shift-x", "Mod-e", "Mod-k", "Mod-Shift-k"];
+const swallow: Command = () => true;
+
+/**
+ * `plain`: the guestbook's editor — no text formatting, links or citations, and no moving a block
+ * beside another (Alt+Shift+←/→); those keys do nothing.
+ */
+export function editorKeymap(host: KeyHost, { plain = false }: { plain?: boolean } = {}) {
   const blockNav = (dir: -1 | 1): Command => (_s, _d, view) => (view ? focusSibling(view, dir, host.focusers) : false);
+  const sideways: Record<string, Command> = plain
+    ? { "Alt-Shift-ArrowLeft": swallow, "Alt-Shift-ArrowRight": swallow }
+    : {
+        "Alt-Shift-ArrowLeft": (state, dispatch) => moveHorizontal(state, dispatch ?? (() => {}), -1),
+        "Alt-Shift-ArrowRight": (state, dispatch) => moveHorizontal(state, dispatch ?? (() => {}), 1),
+      };
   return [
     keymap(withCtrl({
       Enter: enter,
@@ -246,8 +260,7 @@ export function editorKeymap(host: KeyHost) {
       "Mod-ArrowDown": blockNav(1),
       "Alt-Shift-ArrowUp": (state, dispatch) => moveVertical(state, dispatch ?? (() => {}), -1),
       "Alt-Shift-ArrowDown": (state, dispatch) => moveVertical(state, dispatch ?? (() => {}), 1),
-      "Alt-Shift-ArrowLeft": (state, dispatch) => moveHorizontal(state, dispatch ?? (() => {}), -1),
-      "Alt-Shift-ArrowRight": (state, dispatch) => moveHorizontal(state, dispatch ?? (() => {}), 1),
+      ...sideways,
       Home: lineEdge("start", false),
       End: lineEdge("end", false),
       "Shift-Home": lineEdge("start", true),
@@ -258,7 +271,7 @@ export function editorKeymap(host: KeyHost) {
       "Mod-z": undo,
       "Mod-Shift-z": redo,
       "Mod-y": redo,
-      ...markKeys(host),
+      ...(plain ? Object.fromEntries(FORMAT_KEYS.map((k) => [k, swallow])) : markKeys(host)),
     })),
     keymap({ ...baseKeymap, Backspace: chainCommands(baseKeymap.Backspace) }),
   ];

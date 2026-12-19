@@ -24,6 +24,7 @@ export const admin = {
     stats: "통계",
     posts: "글",
     comments: "댓글",
+    guestbook: "방명록",
     tags: "태그",
     categories: "카테고리",
     users: "사용자",
@@ -71,6 +72,8 @@ export const admin = {
     created: "작성",
     hidden: "(비공개)",
     untitledComment: "(댓글)",
+    guestbookEntry: "방명록",
+    guestbookReply: "(답글)",
   },
   visits: {
     includeBots: "봇 포함",
@@ -127,5 +130,7 @@ export const admin = {
     displayName: "표시 이름",
     issuer: "Issuer URL",
     scopes: "Scopes",
+    guestbook: "방명록",
+    guestbookOpen: "방명록 사용",
   },
 };
