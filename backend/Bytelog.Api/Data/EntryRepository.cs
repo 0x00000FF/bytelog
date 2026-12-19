@@ -99,7 +99,7 @@ public sealed class BacklinkRow
 /// </summary>
 /// <param name="PrivateBlocked">Some entry on the chain is private and not the viewer's: the entry is invisible.</param>
 /// <param name="Unlisted">Some entry on the chain is unlisted and not the viewer's: reachable by link only, never listed.</param>
-/// <param name="InProtectedThread">The entry or an ancestor is protected: new replies must be encrypted too.</param>
+/// <param name="InProtectedThread">The entry or an ancestor is protected: every reply below it must be protected too.</param>
 public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProtectedThread)
 {
     public static readonly ChainAccess Missing = new(true, true, false);
@@ -109,7 +109,7 @@ public sealed record ChainAccess(bool PrivateBlocked, bool Unlisted, bool InProt
 public sealed record EntryParts(
     ILookup<long, EntryTagRow> Tags, ILookup<long, EntryFileRow> Files, ILookup<long, EntryReferenceRow> References);
 
-public enum EntryWriteStatus { Ok, NotFound, ParentNotFound, ProtectedThread, InvalidFiles, InvalidReferences, InvalidCategory }
+public enum EntryWriteStatus { Ok, NotFound, ParentNotFound, ProtectedThread, UnprotectedReplies, InvalidFiles, InvalidReferences, InvalidCategory }
 
 /// <summary>
 /// Data access for entries. Top-level posts and replies share one table and one code path;
@@ -383,9 +383,19 @@ public sealed class EntryRepository(NpgsqlDataSource db)
                 new { parentPublicId }, tx);
             if (parentId is null) return (EntryWriteStatus.ParentNotFound, null);
 
+            // Hold the ancestors until commit: an ancestor turning protected meanwhile (UpdateAsync
+            // locks it FOR UPDATE) would otherwise end up with this plain reply below it.
+            await conn.ExecuteAsync("""
+                WITH RECURSIVE up AS (
+                    SELECT id, parent_id FROM entries WHERE id = @parentId
+                    UNION ALL
+                    SELECT x.id, x.parent_id FROM entries x JOIN up ON x.id = up.parent_id
+                )
+                SELECT e.id FROM entries e WHERE e.id IN (SELECT id FROM up) FOR SHARE
+                """, new { parentId }, tx);
             var access = (await GetChainAccessAsync([parentId.Value], authorId, conn, tx)).GetValueOrDefault(parentId.Value, ChainAccess.Missing);
             if (access.PrivateBlocked) return (EntryWriteStatus.ParentNotFound, null);
-            if (access.InProtectedThread && draft.Visibility is not (Visibility.Protected or Visibility.Private))
+            if (access.InProtectedThread && draft.Visibility != Visibility.Protected)
                 return (EntryWriteStatus.ProtectedThread, null);
         }
 
@@ -427,11 +437,13 @@ public sealed class EntryRepository(NpgsqlDataSource db)
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
 
+        // Lock first: replies being written below wait for this to commit (see CreateAsync).
+        await conn.ExecuteAsync("SELECT id FROM entries WHERE id = @id FOR UPDATE", new { id }, tx);
         var access = (await GetChainAccessAsync([id], authorId, conn, tx)).GetValueOrDefault(id, ChainAccess.Missing);
         if (access.PrivateBlocked) return EntryWriteStatus.NotFound;
 
-        // In a protected thread, an entry may only stay encrypted or become private. Whether the
-        // entry itself is protected right now counts too, so check against its ancestors only.
+        // Everything below a protected entry is protected. Whether the entry itself is protected
+        // right now does not matter here, so check against its ancestors only.
         var parentInProtected = await conn.ExecuteScalarAsync<bool>("""
             WITH RECURSIVE up AS (
                 SELECT parent_id AS id FROM entries WHERE id = @id
@@ -440,8 +452,20 @@ public sealed class EntryRepository(NpgsqlDataSource db)
             )
             SELECT EXISTS (SELECT 1 FROM up JOIN entries a ON a.id = up.id WHERE a.visibility = 'protected')
             """, new { id }, tx);
-        if (parentInProtected && draft.Visibility is not (Visibility.Protected or Visibility.Private))
+        if (parentInProtected && draft.Visibility != Visibility.Protected)
             return EntryWriteStatus.ProtectedThread;
+
+        // Becoming protected: the replies below would stay readable, so every live one must be
+        // protected already. The server cannot encrypt them; only their authors could.
+        if (draft.Visibility == Visibility.Protected && await conn.ExecuteScalarAsync<bool>("""
+            WITH RECURSIVE down AS (
+                SELECT id, visibility, deleted_at FROM entries WHERE parent_id = @id
+                UNION ALL
+                SELECT x.id, x.visibility, x.deleted_at FROM entries x JOIN down ON x.parent_id = down.id
+            )
+            SELECT EXISTS (SELECT 1 FROM down WHERE deleted_at IS NULL AND visibility <> 'protected')
+            """, new { id }, tx))
+            return EntryWriteStatus.UnprotectedReplies;
 
         var (categoryOk, categoryId) = await ResolveCategoryAsync(conn, tx, draft.Category);
         if (!categoryOk) return EntryWriteStatus.InvalidCategory;

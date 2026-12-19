@@ -168,8 +168,7 @@ await page.screenshot({ path: `${SHOTS}/2-protected-unlocked.png`, fullPage: tru
 
 // reply inside the protected thread: must be encrypted, password carried over
 const replyBox = page.locator(".replies > .composer");
-const radios = await replyBox.locator(".visibility-picker label").allInnerTexts();
-check("protected thread only offers 보호됨/비공개 for replies", radios.length === 2 && radios[0].includes("보호됨"), radios);
+check("replies in a protected thread offer no visibility choice", await replyBox.locator(".visibility-picker").count() === 0);
 await replyBox.locator(".body-input").fill("보호된 글에 단 댓글");
 await replyBox.locator('button:has-text("댓글 달기")').click();
 await page.waitForSelector(".reply-tree .body-text", { timeout: 30000 });

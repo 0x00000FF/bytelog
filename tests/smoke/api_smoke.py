@@ -109,6 +109,23 @@ r = create(alice, parentId=prot, body="평문 댓글")
 check("plain reply in protected thread -> 422", r.status_code == 422, r.status_code)
 r = create(alice, parentId=prot, visibility="protected", protection=prot_payload)
 check("encrypted reply in protected thread ok", r.status_code == 201, r.text)
+enc_reply = r.json()["id"]
+r = create(alice, parentId=prot, body="비공개 댓글", visibility="private")
+check("private reply in protected thread -> 422", r.status_code == 422, r.status_code)
+r = alice.put(f"{API}/api/entries/{enc_reply}", json={"body": "평문으로", "visibility": "private"})
+check("reply in protected thread cannot become private", r.status_code == 422, r.status_code)
+
+sw = create(admin, title="나중에 보호할 글", body="처음엔 공개").json()["id"]
+sw_reply = create(alice, parentId=sw, body="공개 댓글").json()["id"]
+sw_unlisted = create(alice, parentId=sw_reply, body="링크공개 대댓글", visibility="unlisted").json()["id"]
+r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload})
+check("post with plain replies cannot become protected", r.status_code == 422 and "보호" in r.text, r.status_code)
+alice.delete(f"{API}/api/entries/{sw_unlisted}")
+r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload})
+check("one plain reply left still blocks it", r.status_code == 422, r.status_code)
+alice.delete(f"{API}/api/entries/{sw_reply}")
+r = admin.put(f"{API}/api/entries/{sw}", json={"title": "나중에 보호할 글", "visibility": "protected", "protection": prot_payload})
+check("once only deleted replies remain, it can become protected", r.status_code in (200, 204), r.text)
 
 # references & backlinks ----------------------------------------------------------------------
 r = create(alice, parentId=pub, body="참조", references=[{"entryId": prv}])

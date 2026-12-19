@@ -181,7 +181,9 @@ public static class EntryEndpoints
     {
         EntryWriteStatus.ParentNotFound => TypedResults.Problem("The entry you are replying to does not exist.", statusCode: 422),
         EntryWriteStatus.ProtectedThread => TypedResults.Problem(
-            "Replies in a protected thread must be protected (encrypted) or private.", statusCode: 422),
+            "보호된 글의 댓글은 보호됨으로만 쓸 수 있습니다.", statusCode: 422),
+        EntryWriteStatus.UnprotectedReplies => TypedResults.Problem(
+            "보호되지 않은 댓글이 달려 있어 보호됨으로 바꿀 수 없습니다.", statusCode: 422),
         EntryWriteStatus.InvalidFiles => TypedResults.Problem(
             "Files must be your own uploads, encrypted exactly when the entry is protected.", statusCode: 422),
         EntryWriteStatus.InvalidReferences => TypedResults.Problem(

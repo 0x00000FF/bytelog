@@ -48,7 +48,7 @@ export function Composer({
   parentId?: string;
   isRoot: boolean;
   initial?: ComposerInitial;
-  /** Replying inside a protected thread: only protected or private are allowed. */
+  /** Replying inside a protected thread: the reply is protected, nothing else. */
   protectedThread?: boolean;
   defaultPassword?: string;
   onDone: (id: string) => void;
@@ -57,7 +57,7 @@ export function Composer({
   /** Resume this draft (new posts). Reply and edit drafts are found by their target. */
   draftId?: string;
 }) {
-  const allowed: Visibility[] = protectedThread ? ["protected", "private"] : ["public", "unlisted", "protected", "private"];
+  const allowed: Visibility[] = protectedThread ? ["protected"] : ["public", "unlisted", "protected", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
     allowed.includes(initial.visibility) ? initial.visibility : allowed[0]);
   const [category, setCategory] = useState(initial.category ?? "");
@@ -303,15 +303,17 @@ export function Composer({
         </div>
       )}
 
-      <fieldset className="visibility-picker">
-        <legend className="sr-only">공개 범위</legend>
-        {allowed.map((v) => (
-          <label key={v} className={visibility === v ? "selected" : ""}>
-            <input type="radio" name="visibility" value={v} checked={visibility === v} onChange={() => setVisibility(v)} />
-            <Icon icon={VISIBILITY[v].icon} /> {VISIBILITY[v].label}
-          </label>
-        ))}
-      </fieldset>
+      {allowed.length > 1 && (
+        <fieldset className="visibility-picker">
+          <legend className="sr-only">공개 범위</legend>
+          {allowed.map((v) => (
+            <label key={v} className={visibility === v ? "selected" : ""}>
+              <input type="radio" name="visibility" value={v} checked={visibility === v} onChange={() => setVisibility(v)} />
+              <Icon icon={VISIBILITY[v].icon} /> {VISIBILITY[v].label}
+            </label>
+          ))}
+        </fieldset>
+      )}
 
       {isRoot && categories && categories.length > 0 && (
         <select className="category-select" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="카테고리">
