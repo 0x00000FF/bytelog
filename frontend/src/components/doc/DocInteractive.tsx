@@ -117,14 +117,17 @@ export function DocInteractive({ images, model, children }: {
   }, [images]);
 
   useEffect(() => {
+    let gone = false;
     const onHash = () => {
       const el = targetOf(window.location.hash);
       if (el && root.current?.contains(el)) flash(el, true, land(el));
     };
-    // Deep links: the browser has jumped already (or will); highlight once the page has settled.
-    const t = window.setTimeout(onHash, 50);
+    // Deep links: the browser has jumped already (or will); highlight once the page has settled,
+    // the web fonts included: until they arrive the text is set in a fallback face of another
+    // height, and a smooth scroll started then ends far from its target.
+    const t = window.setTimeout(() => { void document.fonts.ready.then(() => { if (!gone) onHash(); }); }, 50);
     window.addEventListener("hashchange", onHash);
-    return () => { window.clearTimeout(t); window.removeEventListener("hashchange", onHash); };
+    return () => { gone = true; window.clearTimeout(t); window.removeEventListener("hashchange", onHash); };
   }, []);
 
   const onClick = (e: React.MouseEvent<HTMLDivElement>) => {
