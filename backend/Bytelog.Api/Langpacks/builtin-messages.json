@@ -637,6 +637,9 @@
    "doc.ref": "없는 참고 문헌을 인용했습니다. ({0})",
    "doc.link": "링크는 http, https 또는 mailto 주소여야 합니다. ({0})",
    "doc.ref_url": "참고 문헌 주소는 http 또는 https여야 합니다. ({0})",
+   "doc.ref_entry": "인용한 글의 주소가 올바르지 않습니다. ({0})",
+   "doc.ref_date": "출판물의 날짜는 2024, 2024-05, 2024-05-01 꼴이어야 합니다. ({0})",
+   "doc.ref_doi": "DOI가 올바르지 않습니다. ({0})",
    "doc.heading_level": "제목 수준이 올바르지 않습니다. ({0})",
    "doc.table": "표의 칸 배치가 올바르지 않습니다. ({0})",
    "doc.shade": "색은 이름 있는 색이나 #rrggbb여야 합니다. ({0})",
@@ -1405,10 +1408,25 @@
     "removeCitation": "이 인용 삭제",
     "badUrl": "http 또는 https 주소가 아닙니다",
     "untitled": "레퍼런스 {n}",
+    "kind": "형식",
+    "kinds": {
+     "web": "웹 페이지",
+     "publication": "출판물",
+     "entry": "이 블로그의 글"
+    },
     "fields": {
      "title": "제목",
      "url": "URL",
-     "note": "메모"
+     "note": "메모",
+     "authors": "저자",
+     "date": "날짜 (YYYY-MM-DD)",
+     "publisher": "출판사",
+     "volume": "권",
+     "issue": "호",
+     "pageStart": "시작 쪽",
+     "pageEnd": "끝 쪽",
+     "locator": "DOI 또는 URL",
+     "entry": "글 주소"
     }
    },
    "upload": {
@@ -1418,7 +1436,7 @@
    "publish": {
     "empty": "본문이 비어 있습니다.",
     "busy": "파일을 올리는 중입니다.",
-    "refUrl": "레퍼런스 URL이 올바르지 않습니다."
+    "ref": "레퍼런스에 올바르지 않은 값이 있습니다."
    },
    "lorem": {
     "title": "Lorem ipsum",
@@ -2606,6 +2624,9 @@
    "doc.ref": "A citation points to a missing reference ({0}).",
    "doc.link": "Links must be http, https or mailto addresses ({0}).",
    "doc.ref_url": "Reference addresses must be http or https ({0}).",
+   "doc.ref_entry": "A cited post's address is not valid ({0}).",
+   "doc.ref_date": "A publication's date must look like 2024, 2024-05 or 2024-05-01 ({0}).",
+   "doc.ref_doi": "A DOI is not valid ({0}).",
    "doc.heading_level": "Invalid heading level ({0}).",
    "doc.table": "The table's cells don't line up ({0}).",
    "doc.shade": "Colours must be a named shade or #rrggbb ({0}).",
@@ -3372,10 +3393,25 @@
     "removeCitation": "Remove this citation",
     "badUrl": "Not an http or https address",
     "untitled": "Reference {n}",
+    "kind": "Kind",
+    "kinds": {
+     "web": "Web page",
+     "publication": "Publication",
+     "entry": "Post on this blog"
+    },
     "fields": {
      "title": "Title",
      "url": "URL",
-     "note": "Note"
+     "note": "Note",
+     "authors": "Authors",
+     "date": "Date (YYYY-MM-DD)",
+     "publisher": "Publisher",
+     "volume": "Volume",
+     "issue": "Issue",
+     "pageStart": "First page",
+     "pageEnd": "Last page",
+     "locator": "DOI or URL",
+     "entry": "Post address"
     }
    },
    "upload": {
@@ -3385,7 +3421,7 @@
    "publish": {
     "empty": "The body is empty.",
     "busy": "Files are still uploading.",
-    "refUrl": "A reference URL is not valid."
+    "ref": "A reference has a value that is not valid."
    },
    "lorem": {
     "title": "Lorem ipsum",
@@ -4578,6 +4614,9 @@
    "doc.ref": "存在しない参考文献を引用しています（{0}）。",
    "doc.link": "リンクは http、https、mailto のアドレスにしてください（{0}）。",
    "doc.ref_url": "参考文献のアドレスは http か https にしてください（{0}）。",
+   "doc.ref_entry": "引用した投稿のアドレスが正しくありません（{0}）。",
+   "doc.ref_date": "出版物の日付は 2024、2024-05、2024-05-01 の形にしてください（{0}）。",
+   "doc.ref_doi": "DOI が正しくありません（{0}）。",
    "doc.heading_level": "見出しのレベルが正しくありません（{0}）。",
    "doc.table": "表のセルの配置が正しくありません（{0}）。",
    "doc.shade": "色は名前付きの色か #rrggbb にしてください（{0}）。",
@@ -5344,10 +5383,25 @@
     "removeCitation": "この引用を削除",
     "badUrl": "http または https のアドレスではありません",
     "untitled": "参考文献 {n}",
+    "kind": "種類",
+    "kinds": {
+     "web": "ウェブページ",
+     "publication": "出版物",
+     "entry": "このブログの投稿"
+    },
     "fields": {
      "title": "タイトル",
      "url": "URL",
-     "note": "メモ"
+     "note": "メモ",
+     "authors": "著者",
+     "date": "日付 (YYYY-MM-DD)",
+     "publisher": "出版社",
+     "volume": "巻",
+     "issue": "号",
+     "pageStart": "開始ページ",
+     "pageEnd": "終了ページ",
+     "locator": "DOI または URL",
+     "entry": "投稿のアドレス"
     }
    },
    "upload": {
@@ -5357,7 +5411,7 @@
    "publish": {
     "empty": "本文が空です。",
     "busy": "ファイルをアップロード中です。",
-    "refUrl": "参考文献の URL が正しくありません。"
+    "ref": "参考文献に正しくない値があります。"
    },
    "lorem": {
     "title": "Lorem ipsum",

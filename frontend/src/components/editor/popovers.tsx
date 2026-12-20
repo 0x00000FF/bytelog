@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
-import { MAX_NOTE_LENGTH, cleanNote, type Ref } from "@/lib/doc/schema";
+import { MAX_NOTE_LENGTH, cleanNote, compactRef, refProblem, type Ref } from "@/lib/doc/schema";
 import { Icon, faCheck, faPlus, faXmark } from "../icons";
+import { RefFields } from "./RefFields";
 import { safeHref } from "./schema";
 
 /**
@@ -227,19 +228,19 @@ export function CitePopover({ anchor, refs, numbers, onCite, onClose }: {
   const root = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(refs.length === 0);
-  const [draft, setDraft] = useState({ title: "", url: "", note: "" });
-  const [bad, setBad] = useState(false);
+  const [draft, setDraft] = useState<Ref>({ id: "" });
+  const [bad, setBad] = useState<ReturnType<typeof refProblem>>(null);
   const [active, setActive] = useState(0);
   useDismiss(root, onClose);
   const sorted = useMemo(() => [...refs].sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0)), [refs, numbers]);
   const q = query.trim().toLowerCase();
-  const shown = q ? sorted.filter((r) => [r.title, r.url, r.note].some((x) => x?.toLowerCase().includes(q))) : sorted;
+  const shown = q ? sorted.filter((r) => [r.title, r.url, r.note, r.authors, r.publisher, r.doi].some((x) => x?.toLowerCase().includes(q))) : sorted;
 
   const create = () => {
-    const url = draft.url.trim();
-    if (url && !/^https?:\/\//i.test(safeHref(url) ?? "")) { setBad(true); return; }
-    if (!draft.title.trim() && !url) { setBad(true); return; }
-    onCite({ id: "", title: draft.title.trim() || undefined, url: url ? safeHref(url)! : undefined, note: draft.note.trim() || undefined }, true);
+    const ref = compactRef(draft);
+    const problem = refProblem(ref);
+    if (problem) { setBad(problem); return; }
+    onCite({ ...ref, ...(ref.url ? { url: safeHref(ref.url)! } : {}) }, true);
   };
 
   return (
@@ -261,7 +262,7 @@ export function CitePopover({ anchor, refs, numbers, onCite, onClose }: {
               <li key={r.id} role="option" aria-selected={i === active} className={i === active ? "active" : undefined}
                 onPointerEnter={() => setActive(i)} onClick={() => onCite(r, false)}>
                 <span className="ed-cite-n">{numbers.get(r.id)}</span>
-                <span className="ed-cite-text">{r.title || r.url || r.note}</span>
+                <span className="ed-cite-text">{r.title || r.url || r.entryId || r.note}</span>
               </li>
             ))}
           </ul>
@@ -269,13 +270,7 @@ export function CitePopover({ anchor, refs, numbers, onCite, onClose }: {
         </>
       ) : (
         <SubForm className="ed-cite-form" onSubmit={create}>
-          <input autoFocus placeholder={t.fields.title} aria-label={t.fields.title} value={draft.title} maxLength={500}
-            onChange={(e) => { setDraft({ ...draft, title: e.target.value }); setBad(false); }} />
-          <input placeholder={t.fields.url} aria-label={t.fields.url} value={draft.url} maxLength={2048}
-            className={bad ? "invalid" : undefined} aria-invalid={bad || undefined}
-            onChange={(e) => { setDraft({ ...draft, url: e.target.value }); setBad(false); }} />
-          <textarea placeholder={t.fields.note} aria-label={t.fields.note} value={draft.note} rows={2} maxLength={2000}
-            onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+          <RefFields value={draft} autoFocus invalid={bad} onChange={(patch) => { setDraft((d) => ({ ...d, ...patch })); setBad(null); }} />
           <div className="ed-popover-actions">
             {refs.length > 0 && (
               <button type="button" className="secondary" onClick={() => setCreating(false)}><Icon icon={faXmark} /> {m.common.cancel}</button>
@@ -303,19 +298,13 @@ export function RefPopover({ anchor, value, number, onChange, onRemoveCitation, 
   const t = m.editor.cite;
   const root = useRef<HTMLDivElement>(null);
   useDismiss(root, onClose);
-  const badUrl = !!value.url?.trim() && !/^https?:/i.test(safeHref(value.url) ?? "");
+  const problem = refProblem(value);
   return (
     <div ref={root} role="dialog" aria-label={t.title} className="ed-popover ed-cite-popover ed-ref-popover ed-keep-focus"
       style={{ left: anchor.left, top: anchor.top }}
       onKeyDown={(e) => { if (e.key === "Escape" || (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT")) { e.preventDefault(); onClose(); } }}>
       <div className="ed-ref-popover-head"><span className="ed-cite-n">[{number ?? "?"}]</span> {t.title}</div>
-      <input autoFocus placeholder={t.fields.title} aria-label={t.fields.title} value={value.title ?? ""} maxLength={500}
-        onChange={(e) => onChange({ title: e.target.value })} />
-      <input placeholder={t.fields.url} aria-label={t.fields.url} value={value.url ?? ""} maxLength={2048} spellCheck={false}
-        className={badUrl ? "invalid" : undefined} aria-invalid={badUrl || undefined}
-        onChange={(e) => onChange({ url: e.target.value })} />
-      <textarea placeholder={t.fields.note} aria-label={t.fields.note} value={value.note ?? ""} rows={2} maxLength={2000}
-        onChange={(e) => onChange({ note: e.target.value })} />
+      <RefFields value={value} autoFocus invalid={problem === "title" ? null : problem} onChange={onChange} />
       <div className="ed-popover-actions">
         <button type="button" className="secondary danger-text" onClick={onRemoveCitation}>{t.removeCitation}</button>
         <button type="button" onClick={onClose}>{m.common.close}</button>

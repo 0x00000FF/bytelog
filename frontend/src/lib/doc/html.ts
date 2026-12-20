@@ -7,7 +7,7 @@ import type { Messages } from "@/i18n/messages";
 import { evaluateTable, formatValue, isError, readNumber } from "./formula";
 import { definesMacros } from "./tex";
 import {
-  blocksOf, captionNumbers, equationNumbers, inlineText, isBreak, isRefMark, refNumbers,
+  blocksOf, captionNumbers, equationNumbers, inlineText, isBreak, isRefMark, refHref, refKind, refNumbers,
   type Block, type CaptionKind, type Doc, type Inline, type TableBlock,
 } from "./schema";
 
@@ -162,8 +162,20 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
   const ordered = [...doc.refs].sort((a, b) => (refs.get(a.id) ?? 0) - (refs.get(b.id) ?? 0));
   if (ordered.length > 0) {
     parts.push(`<h2>${esc(t.references)}</h2><ol>${ordered.map((r) => {
-      const title = esc(r.title || r.url || "");
-      const head = r.url ? `<a href="${attr(r.url)}" rel="noopener noreferrer">${title}</a>` : title;
+      const href = refHref(r);
+      const link = (text: string) => (href ? `<a href="${attr(abs(href))}" rel="noopener noreferrer">${text}</a>` : text);
+      const kind = refKind(r);
+      let head: string;
+      if (kind === "entry") head = link(esc(r.title || abs(href ?? "")));
+      else if (kind === "web") head = [r.authors && esc(r.authors), link(esc(r.title || r.url || ""))].filter(Boolean).join(", ");
+      else {
+        const volumeIssue = r.volume ? (r.issue ? `${r.volume}(${r.issue})` : r.volume) : r.issue ? `(${r.issue})` : "";
+        const pages = r.pageStart ? (r.pageEnd ? `${r.pageStart}–${r.pageEnd}` : r.pageStart) : "";
+        head = [r.authors, r.date].filter(Boolean).map((x) => esc(x!))
+          .concat(r.title ? [`<cite>${esc(r.title)}</cite>`] : [], [r.publisher, volumeIssue, pages].filter(Boolean).map((x) => esc(x!)),
+            href ? [link(esc(r.doi ? `doi:${r.doi}` : href))] : [])
+          .join(", ");
+      }
       return `<li id="ref-${refs.get(r.id)}">${head}${r.note ? ` ${esc(r.note)}` : ""}</li>`;
     }).join("")}</ol>`);
   }

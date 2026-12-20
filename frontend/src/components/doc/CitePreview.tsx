@@ -3,33 +3,29 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon, faArrowDown, faXmark } from "../icons";
 import "@/styles/cite-preview.css";
+import { refHref, type Ref } from "@/lib/doc/schema";
 import type { LightboxModel } from "./DocInteractive";
+import { RefText } from "./RefText";
 
-/** What a reference says, read from the rendered list (#ref-<n>) so the server stays the source. */
-export interface RefPreview { n: number; title: string; url: string | null; note: string | null; host: string | null }
+/** A citation's reference, by its number in the post. */
+export interface RefPreview { n: number; ref: Ref }
 
-export function readRef(root: HTMLElement, n: number): RefPreview | null {
-  const li = root.querySelector<HTMLElement>(`#ref-${n}`);
-  if (!li) return null;
-  const a = li.querySelector<HTMLAnchorElement>(".doc-ref-body > a");
-  const href = a?.getAttribute("href") ?? null;
-  const url = href && /^https?:\/\//i.test(href) ? href : null;
-  const note = li.querySelector(".doc-ref-note")?.textContent?.trim() || null;
-  const body = li.querySelector<HTMLElement>(".doc-ref-body");
-  const title = (a?.textContent ?? body?.firstChild?.textContent ?? "").trim();
-  let host: string | null = null;
-  try { host = url ? new URL(url).host : null; } catch { host = null; }
-  return { n, title, url, note, host };
+export function readRef(model: LightboxModel, n: number): RefPreview | null {
+  const ref = model.sources.find((r) => model.refs.get(r.id) === n);
+  return ref ? { n, ref } : null;
 }
 
 function Body({ r }: { r: RefPreview }) {
+  const href = refHref(r.ref);
+  let host: string | null = null;
+  try { host = href && /^https?:/i.test(href) ? new URL(href).host : null; } catch { host = null; }
   return (
     <>
       <span className="doc-citeprev-n">[{r.n}]</span>
       <span className="doc-citeprev-text">
-        {r.url ? <a href={r.url} rel="noopener noreferrer nofollow ugc" target="_blank">{r.title || r.url}</a> : <strong>{r.title}</strong>}
-        {r.note && <span className="doc-citeprev-note">{r.note}</span>}
-        {r.host && <span className="doc-citeprev-host">{r.host}</span>}
+        <span className="doc-citeprev-ref"><RefText r={r.ref} /></span>
+        {r.ref.note && <span className="doc-citeprev-note">{r.ref.note}</span>}
+        {host && <span className="doc-citeprev-host">{host}</span>}
       </span>
     </>
   );

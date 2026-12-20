@@ -1,14 +1,15 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import type { ImageBlock } from "@/lib/doc/schema";
+import type { ImageBlock, Ref } from "@/lib/doc/schema";
 import { CiteSheet, CiteTooltip, NoteSheet, NoteTooltip, readRef, type RefPreview } from "./CitePreview";
 import { flash } from "./flash";
 import { Lightbox } from "./Lightbox";
 import type { DocModel } from "./model";
 
 /** The serializable part of the model the lightbox needs (it crosses from server to client). */
-export type LightboxModel = Pick<DocModel, "t" | "locale" | "captions" | "refs">;
+/** What the page's interactive parts need of a post: its messages, numbering and references. */
+export type LightboxModel = Pick<DocModel, "t" | "locale" | "captions" | "refs"> & { sources: Ref[] };
 
 const LightboxCtx = createContext<((imageId: string, from: HTMLElement | null) => void) | null>(null);
 
@@ -92,7 +93,7 @@ export function DocInteractive({ images, model, children }: {
       setTip((t) => (t?.kind === "note" && t.text === text && t.anchor.top === anchor.top && t.anchor.left === anchor.left ? t : { kind: "note", text, anchor }));
       return;
     }
-    const r = readRef(root.current, Number(el.dataset.cite));
+    const r = readRef(model, Number(el.dataset.cite));
     if (!r) return;
     window.clearTimeout(hideTimer.current);
     el.setAttribute("aria-describedby", `citeprev-${r.n}`);
@@ -146,8 +147,8 @@ export function DocInteractive({ images, model, children }: {
     if (!el) return;
     e.preventDefault();
     if (a.dataset.anchor !== undefined) { copyHeadingLink(a, el, hash, model.t); return; }
-    if (a.dataset.cite && touchOnly() && root.current) {
-      const r = readRef(root.current, Number(a.dataset.cite));
+    if (a.dataset.cite && touchOnly()) {
+      const r = readRef(model, Number(a.dataset.cite));
       if (r) { setSheet({ kind: "cite", r, from: a }); return; }
     }
     setTip(null);

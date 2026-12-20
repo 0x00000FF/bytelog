@@ -313,7 +313,7 @@ export function Composer({
       if (password !== password2) return setErrors([m.composer.passwordMismatch]);
     }
     if (isRoot && docBusy > 0) return setErrors([m.editor.publish.busy]);
-    if (isRoot && problem) return setErrors([problem === "empty" ? m.editor.publish.empty : m.editor.publish.refUrl]);
+    if (isRoot && problem) return setErrors([problem === "empty" ? m.editor.publish.empty : m.editor.publish.ref]);
     setFlagged(new Map());
     let sentDoc = doc;
 

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { docToNode, nodeToDoc, sanitizeInlines, codeLines } from "../../src/components/editor/convert.ts";
 import { fixLayout, placements } from "../../src/components/editor/layout.ts";
-import { layoutGroups, refNumbers, captionNumbers, equationNumbers, thumbnailBlock } from "../../src/lib/doc/schema.ts";
+import { layoutGroups, refNumbers, captionNumbers, equationNumbers, thumbnailBlock, refProblem, refHref, parseEntryId, parseDoi } from "../../src/lib/doc/schema.ts";
 import { legacyDoc } from "../../src/components/editor/legacy.ts";
 
 const file = (id, extra = {}) => ({ id, name: `${id}.bin`, type: "application/octet-stream", size: 10, sha256: "a".repeat(64), ...extra });
@@ -112,12 +112,45 @@ test("legacy posts: paragraphs, then attachments as blocks, references uncited",
     { kind: "publication", authors: "김", title: "논문", date: "2024-01-01", publisher: "학회", volume: "3", issue: "2", pageStart: "10", pageEnd: "20", doi: "10.1234/abc" },
     { kind: "entry", entryId: "AbCdEfGh1234", label: "다른 글" },
   ], [{ id: "p1", name: "a.png", contentType: "image/png", size: 5, encrypted: false, url: "" }],
-  [{ id: "e1", name: "b.zip", type: "application/zip", size: 7, key: "k", iv: "i" }], "https://blog.example");
+  [{ id: "e1", name: "b.zip", type: "application/zip", size: 7, key: "k", iv: "i" }]);
   const out = nodeToDoc(docToNode(doc));
   assert.deepEqual(out.rows.map((r) => r.blocks[0].type), ["paragraph", "paragraph", "image", "file"]);
   assert.deepEqual(out.rows[0].blocks[0].text, [{ t: "첫 문단" }, { br: true }, { t: "둘째 줄" }]);
   assert.equal(out.rows[3].blocks[0].file.key, "k");
-  assert.deepEqual(out.refs.map((r) => r.url), ["https://w.example/", "https://doi.org/10.1234/abc", "https://blog.example/e/AbCdEfGh1234"]);
-  assert.equal(out.refs[1].title, "논문");
-  assert.match(out.refs[1].note, /김, 2024-01-01, 학회, 3\(2\), 10–20/);
+  // Each old reference keeps its kind and fields.
+  assert.deepEqual(out.refs.map(({ id, ...r }) => r), [
+    { authors: "홍길동", title: "웹 문서", url: "https://w.example/" },
+    { kind: "publication", authors: "김", date: "2024-01-01", title: "논문", publisher: "학회", volume: "3", issue: "2", pageStart: "10", pageEnd: "20", doi: "10.1234/abc" },
+    { kind: "entry", entryId: "AbCdEfGh1234", title: "다른 글" },
+  ]);
+});
+
+test("references: each kind keeps its own fields; problems by field; where each leads", () => {
+  const ref = (r) => nodeToDoc(docToNode({ v: 1, rows: [{ id: "r", blocks: [{ id: "p", type: "paragraph", text: [{ t: "x" }, { ref: "a" }] }] }], refs: [{ id: "a", ...r }] })).refs[0];
+  assert.deepEqual(ref({ title: " 웹 ", url: "https://a.example/", date: "2024", publisher: "drop", note: " 메모 " }),
+    { id: "a", title: "웹", url: "https://a.example/", note: "메모" });
+  assert.deepEqual(ref({ kind: "publication", title: "논문", doi: "https://doi.org/10.1000/xyz", entryId: "AbCdEfGh1234" }),
+    { id: "a", kind: "publication", title: "논문", doi: "10.1000/xyz" });
+  assert.deepEqual(ref({ kind: "entry", entryId: "AbCdEfGh1234", title: "글", url: "https://drop.example/" }),
+    { id: "a", kind: "entry", entryId: "AbCdEfGh1234", title: "글" });
+  assert.deepEqual(ref({ kind: "nonsense", title: "t" }), { id: "a", title: "t" });
+
+  assert.equal(refProblem({ id: "a" }), "title");
+  assert.equal(refProblem({ id: "a", url: "https://x.example/" }), null);
+  assert.equal(refProblem({ id: "a", title: "t", url: "javascript:alert(1)" }), "url");
+  assert.equal(refProblem({ id: "a", kind: "publication", url: "https://x.example/" }), "title");
+  assert.equal(refProblem({ id: "a", kind: "publication", title: "t", date: "2024-13" }), "date");
+  assert.equal(refProblem({ id: "a", kind: "publication", title: "t", pageEnd: "9" }), "pageStart");
+  assert.equal(refProblem({ id: "a", kind: "publication", title: "t", doi: "11.1/x" }), "doi");
+  assert.equal(refProblem({ id: "a", kind: "publication", title: "t", date: "2024-05", doi: "doi:10.1000/x" }), null);
+  assert.equal(refProblem({ id: "a", kind: "entry", entryId: "short" }), "entryId");
+  assert.equal(refProblem({ id: "a", kind: "entry", entryId: "AbCdEfGh1234" }), null);
+
+  assert.equal(refHref({ id: "a", kind: "publication", doi: "10.1000/x", url: "https://x.example/" }), "https://doi.org/10.1000/x");
+  assert.equal(refHref({ id: "a", kind: "entry", entryId: "AbCdEfGh1234" }), "/e/AbCdEfGh1234");
+  assert.equal(refHref({ id: "a", url: "javascript:alert(1)" }), null);
+  assert.equal(parseEntryId("https://blog.example/e/AbCdEfGh1234", "https://blog.example"), "AbCdEfGh1234");
+  assert.equal(parseEntryId("/e/AbCdEfGh1234/", "https://blog.example"), "AbCdEfGh1234");
+  assert.equal(parseEntryId("https://other.example/e/AbCdEfGh1234", "https://blog.example"), null);
+  assert.equal(parseDoi("doi: 10.1000/xyz"), "10.1000/xyz");
 });

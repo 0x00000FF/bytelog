@@ -1,6 +1,6 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import {
-  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, cleanImageSize, cleanNote, isBreak, isRefMark, isText, newId,
+  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, cleanImageSize, cleanNote, cleanRef, compactRef, isBreak, isRefMark, isText, newId,
   type ArchiveListing, type Block, type Doc, type FileRef, type ImageExif, type Inline, type LinkBlock, type Ref, type Row,
   type TextRun, type VideoSource, type VideoPoster, type CodeSource, thumbnailBlock,
 } from "../../lib/doc/schema";
@@ -114,15 +114,7 @@ function sanitizeLink(o: Record<string, unknown>): Omit<LinkBlock, "id" | "type"
   };
 }
 
-export function sanitizeRef(raw: unknown): Ref | null {
-  const o = obj(raw);
-  if (typeof o.id !== "string" || !ID.test(o.id)) return null;
-  const r: Ref = { id: o.id };
-  const title = str(o.title, 500); if (title) r.title = title;
-  const url = str(o.url, 2048); if (url) r.url = url;
-  const note = str(o.note, 2000); if (note) r.note = note;
-  return r;
-}
+export const sanitizeRef = (raw: unknown): Ref | null => cleanRef(raw);
 
 /** Inline runs from anything: text runs keep known marks and safe links; newlines become breaks. */
 export function sanitizeInlines(raw: unknown, refs?: Set<string>): Inline[] {
@@ -353,12 +345,7 @@ export function nodeToDoc(doc: PMNode): Doc {
     if (layout[i].spans) r.spans = layout[i].spans!;
     if (layout[i].widths) r.widths = layout[i].widths!;
   });
-  const refs = ((doc.attrs.refs as Ref[]) ?? []).map((r) => ({
-    id: r.id,
-    ...(r.title?.trim() ? { title: r.title.trim() } : {}),
-    ...(r.url?.trim() ? { url: r.url.trim() } : {}),
-    ...(r.note?.trim() ? { note: r.note.trim() } : {}),
-  }));
+  const refs = ((doc.attrs.refs as Ref[]) ?? []).map(compactRef);
   const out: Doc = { v: DOC_VERSION, rows, refs };
   // A chosen thumbnail that no longer exists (or can't be one) is dropped: the default applies.
   const chosen = doc.attrs.thumbnail as string | null;

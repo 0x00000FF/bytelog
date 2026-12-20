@@ -713,16 +713,58 @@ public static partial class DocRules
         var id = Id(o["id"], path + ".id");
         if (!s.RefIds.Add(id)) throw Fail("doc.id", path + ".id");
         var r = new JsonObject { ["id"] = id };
-        if (Plain(o["title"], path + ".title", MaxRefTitleLength, required: false) is { Length: > 0 } title) r["title"] = title;
-        if (o["url"] is { } u)
+        // Left out (or "web"): a web page; fields of another kind are dropped.
+        var kind = o["kind"] is null ? "web" : Str(o["kind"], path + ".kind");
+        if (kind is not ("web" or "publication" or "entry")) throw Fail("doc.invalid", path + ".kind");
+        if (kind != "web") r["kind"] = kind;
+        string? Field(string name, int max) =>
+            o[name] is null ? null : Plain(o[name], $"{path}.{name}", max, required: false) is { Length: > 0 } v ? v : null;
+        void Put(string name, string? value) { if (value is not null) r[name] = value; }
+        string? Url()
         {
+            if (o["url"] is not { } u) return null;
             var raw = Str(u, path + ".url");
-            if (raw.Length > 0)
-            {
-                if (!EntryRules.TryNormalizeUrl(raw, out var url)) throw Fail("doc.ref_url", path + ".url");
-                r["url"] = url;
-            }
+            if (raw.Length == 0) return null;
+            return EntryRules.TryNormalizeUrl(raw, out var url) ? url : throw Fail("doc.ref_url", path + ".url");
         }
+
+        switch (kind)
+        {
+            case "entry":
+            {
+                var entryId = Field("entryId", 64);
+                if (!PublicId.IsValid(entryId)) throw Fail("doc.ref_entry", path + ".entryId");
+                Put("entryId", entryId);
+                Put("title", Field("title", MaxRefTitleLength));
+                break;
+            }
+            case "publication":
+            {
+                Put("authors", Field("authors", EntryRules.MaxAuthorsLength));
+                var date = Field("date", 10);
+                if (date is not null && !EntryRules.IsCitationDate(date)) throw Fail("doc.ref_date", path + ".date");
+                Put("date", date);
+                Put("title", Field("title", MaxRefTitleLength));
+                Put("publisher", Field("publisher", EntryRules.MaxPublisherLength));
+                foreach (var f in new[] { "volume", "issue", "pageStart", "pageEnd" }) Put(f, Field(f, EntryRules.MaxShortFieldLength));
+                if (r["pageEnd"] is not null && r["pageStart"] is null) throw Fail("doc.invalid", path + ".pageStart");
+                if (Field("doi", EntryRules.MaxDoiLength + 20) is { } rawDoi)
+                {
+                    if (!EntryRules.TryNormalizeDoi(rawDoi, out var doi)) throw Fail("doc.ref_doi", path + ".doi");
+                    r["doi"] = doi;
+                }
+                var url = Url();
+                if (url is not null && r["doi"] is not null) throw Fail("doc.invalid", path + ".url");
+                Put("url", url);
+                break;
+            }
+            default:
+                Put("authors", Field("authors", EntryRules.MaxAuthorsLength));
+                Put("title", Field("title", MaxRefTitleLength));
+                Put("url", Url());
+                break;
+        }
+
         if (o["note"] is { } n && n.GetValueKind() == JsonValueKind.String)
         {
             var note = Clean(n.GetValue<string>()).Trim();

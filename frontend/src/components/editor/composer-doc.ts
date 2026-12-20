@@ -1,12 +1,11 @@
 import { ApiError, uploadFile } from "@/lib/api-client";
-import { docShape, type Doc, type FileRef, type ImageExif } from "@/lib/doc/schema";
+import { docShape, refProblem, type Doc, type FileRef, type ImageExif } from "@/lib/doc/schema";
 import type { UploadResult } from "./BlockEditor";
 import { openFile } from "@/lib/doc/files";
 import { encryptFile, type EncryptedFileRef } from "@/lib/protected-crypto";
 import type { FileInfo, ReferenceInput } from "@/lib/types";
 import { docToNode, nodeToDoc } from "./convert";
 import { legacyDoc } from "./legacy";
-import { safeHref } from "./schema";
 
 /**
  * The composer's side of posts written as documents: the document it opens with (also for posts
@@ -23,8 +22,7 @@ export function openingDoc(init: {
   doc?: Doc | null; body: string; references: ReferenceInput[]; plainFiles: FileInfo[]; encryptedFiles: EncryptedFileRef[];
 }): Doc {
   if (init.doc) return normalizeDoc(init.doc);
-  const origin = typeof window === "undefined" ? "" : window.location.origin;
-  return normalizeDoc(legacyDoc(init.body, init.references, init.plainFiles, init.encryptedFiles, origin));
+  return normalizeDoc(legacyDoc(init.body, init.references, init.plainFiles, init.encryptedFiles));
 }
 
 /** Uploads a file for the editor: plain, or encrypted with its own key for a protected post. */
@@ -87,9 +85,10 @@ export async function reconcileFiles(doc: Doc, encrypted: boolean, progress?: (n
 }
 
 /** Why a document can't be published yet (null: it can). Drafts are saved regardless. */
-export function docProblem(doc: Doc): "empty" | "refUrl" | null {
+export function docProblem(doc: Doc): "empty" | "ref" | null {
   if (docShape(doc) === "empty") return "empty";
-  if (doc.refs.some((r) => r.url?.trim() && !/^https?:/i.test(safeHref(r.url) ?? ""))) return "refUrl";
+  // A reference may be untitled; a malformed address, DOI, date, post or page range can't be saved.
+  if (doc.refs.some((r) => { const p = refProblem(r); return p !== null && p !== "title"; })) return "ref";
   return null;
 }
 

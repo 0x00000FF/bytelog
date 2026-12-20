@@ -1,6 +1,7 @@
 import { linkImageUrl } from "./media-urls";
 import { NO_EMBEDS, type EmbedPolicy } from "@/lib/doc/embeds";
-import { docShape, inlineText, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
+import { docShape, inlineText, refKind, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
+import { RefText } from "./RefText";
 import { languageName, tokens } from "./highlight";
 import { MathView } from "./Math";
 import { Caption } from "./Caption";
@@ -11,7 +12,7 @@ import { DocInteractive } from "./DocInteractive";
 import { DocTable } from "./DocTable";
 import { DocVideo } from "./DocVideo";
 import { Exif } from "./exif";
-import { Inlines, linkRel } from "./Inlines";
+import { Inlines } from "./Inlines";
 import { Icon, faCheck, faGitAlt, faGithub, faGitlab, faHashtag, faPlay } from "../icons";
 import { docToc, headingId } from "@/lib/doc/toc";
 import { TocSource } from "./Toc";
@@ -30,7 +31,7 @@ export function DocView({ doc, t, locale, lang, embeds = NO_EMBEDS, toc = false 
   const model = { ...buildModel(doc, t, locale), embeds };
   const shape = docShape(doc);
   return (
-    <DocInteractive images={model.images} model={{ t, locale, captions: model.captions, refs: model.refs }}>
+    <DocInteractive images={model.images} model={{ t, locale, captions: model.captions, refs: model.refs, sources: doc.refs }}>
       <div className={`doc doc-shape-${shape}`} lang={lang}>
         {model.groups.map((g, i) => <Group key={g.rows[0]?.id ?? i} group={g} model={model} />)}
         <References model={model} />
@@ -240,12 +241,11 @@ function References({ model }: { model: DocModel }) {
         {refs.map((r) => {
           const n = model.refs.get(r.id)!;
           const backs = model.citedFrom.get(r.id) ?? [];
-          const title = r.title || r.url || "";
           return (
-            <li key={r.id} id={`ref-${n}`} className="doc-ref">
+            <li key={r.id} id={`ref-${n}`} className="doc-ref" data-kind={refKind(r)}>
               <span className="doc-ref-n">[{n}]</span>
               <span className="doc-ref-body">
-                {r.url ? <a href={r.url} rel={linkRel(r.url)}>{title}</a> : title}
+                <RefText r={r} />
                 {r.note && <> <span className="doc-ref-note">{r.note}</span></>}
                 {backs.length > 0 && (
                   <span className="doc-ref-back">

@@ -1,4 +1,4 @@
-import { docFromText, newId, type Block, type Doc, type FileRef, type Ref } from "../../lib/doc/schema";
+import { compactRef, docFromText, newId, parseDoi, type Block, type Doc, type FileRef, type Ref } from "../../lib/doc/schema";
 import type { EncryptedFileRef } from "../../lib/protected-crypto";
 import type { FileInfo, ReferenceInput } from "../../lib/types";
 import { IMAGE_TYPES, VIDEO_TYPES } from "./files";
@@ -9,7 +9,7 @@ import { IMAGE_TYPES, VIDEO_TYPES } from "./files";
  * become the document's (uncited, so they are numbered in list order). File hashes are filled
  * in by the editor when it opens (they were never recorded).
  */
-export function legacyDoc(body: string, references: ReferenceInput[], plain: FileInfo[], encrypted: EncryptedFileRef[], origin: string): Doc {
+export function legacyDoc(body: string, references: ReferenceInput[], plain: FileInfo[], encrypted: EncryptedFileRef[]): Doc {
   const doc = docFromText(body, newId);
   const files: FileRef[] = [
     ...plain.map((f) => ({ id: f.id, name: f.name, type: f.contentType, size: f.size, sha256: "" })),
@@ -22,7 +22,7 @@ export function legacyDoc(body: string, references: ReferenceInput[], plain: Fil
         : { id, type: "file", file };
     doc.rows.push({ id: newId(), blocks: [block] });
   }
-  doc.refs = references.map((r) => legacyRef(r, origin)).filter((r): r is Ref => r !== null);
+  doc.refs = references.map(legacyRef).filter((r): r is Ref => r !== null);
   return doc;
 }
 
@@ -31,23 +31,22 @@ const http = (u: string | null | undefined) => {
   try { const x = new URL(u); return x.protocol === "http:" || x.protocol === "https:" ? x.href : undefined; } catch { return undefined; }
 };
 
-/** An old reference (publication, web page or entry) as title + URL + note. */
-export function legacyRef(r: ReferenceInput, origin: string): Ref | null {
+/** An old reference (publication, web page or entry), kept as the same kind with the same fields. */
+export function legacyRef(r: ReferenceInput): Ref | null {
   const id = newId();
+  const v = (s: string | null | undefined) => (s?.trim() ? s.trim() : undefined);
   if (r.kind === "entry") {
     if (!r.entryId) return null;
-    return { id, title: r.label || r.entryId, url: `${origin}/e/${r.entryId}` };
+    return compactRef({ id, kind: "entry", entryId: r.entryId, title: v(r.label) });
   }
-  const doiUrl = r.doi ? `https://doi.org/${r.doi.replace(/^(doi:|https?:\/\/(dx\.)?doi\.org\/)/i, "")}` : undefined;
-  const url = http(doiUrl ?? r.url);
   if (r.kind === "web") {
-    const title = r.title || url;
-    return title ? { id, title, ...(url ? { url } : {}), ...(r.authors ? { note: r.authors } : {}) } : null;
+    const url = http(r.url ?? undefined);
+    return r.title || url ? compactRef({ id, authors: v(r.authors), title: v(r.title), url }) : null;
   }
-  const pages = r.pageStart ? (r.pageEnd ? `${r.pageStart}–${r.pageEnd}` : r.pageStart) : "";
-  const volume = r.volume ? (r.issue ? `${r.volume}(${r.issue})` : r.volume) : r.issue ? `(${r.issue})` : "";
-  const note = [r.authors, r.date, r.publisher, volume, pages, r.doi ? `doi:${r.doi}` : ""].filter(Boolean).join(", ");
-  const title = r.title || note;
-  if (!title) return null;
-  return { id, title, ...(url ? { url } : {}), ...(note && note !== title ? { note } : {}) };
+  const ref = compactRef({
+    id, kind: "publication", authors: v(r.authors), date: v(r.date), title: v(r.title), publisher: v(r.publisher),
+    volume: v(r.volume), issue: v(r.issue), pageStart: v(r.pageStart), pageEnd: v(r.pageEnd),
+    doi: r.doi ? parseDoi(r.doi) ?? undefined : undefined, url: r.doi ? undefined : http(r.url ?? undefined),
+  });
+  return ref.title || ref.authors ? ref : null;
 }

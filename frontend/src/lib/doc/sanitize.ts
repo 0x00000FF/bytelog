@@ -1,5 +1,5 @@
 import {
-  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES, cleanImageSize, cleanNote,
+  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES, cleanImageSize, cleanNote, cleanRef, parseDoi, parseEntryId,
   type ArchiveListing, type Block, type CellBorder, type CodeSource, type Doc, type FileRef, type Inline, type Ref, type Row, type Shade,
   type TableCell,
 } from "./schema";
@@ -14,10 +14,12 @@ export function sanitizeDoc(raw: unknown): Doc | null {
   const o = obj(raw);
   if (!o || o.v !== DOC_VERSION || !Array.isArray(o.rows)) return null;
   const refs: Ref[] = (Array.isArray(o.refs) ? o.refs : []).slice(0, MAX_REFS).flatMap((r): Ref[] => {
-    const x = obj(r);
-    if (!x || !isId(x.id)) return [];
-    const url = typeof x.url === "string" && httpUrl(x.url) ? x.url : undefined;
-    return [{ id: x.id, title: str(x.title, 500), url, note: str(x.note, 2000) }];
+    const ref = cleanRef(r);
+    if (!ref) return [];
+    if (ref.url && !httpUrl(ref.url)) delete ref.url;
+    if (ref.doi && !parseDoi(ref.doi)) delete ref.doi;
+    if (ref.kind === "entry" && !parseEntryId(ref.entryId ?? "", "http://localhost")) return [];
+    return [ref];
   });
   const refIds = new Set(refs.map((r) => r.id));
   const rows: Row[] = o.rows.slice(0, MAX_ROWS).flatMap((r): Row[] => {

@@ -1,8 +1,7 @@
 "use client";
 
 import { useI18n } from "@/i18n/client";
-import type { Ref } from "@/lib/doc/schema";
-import { safeHref } from "./schema";
+import { refHref, refKind, refProblem, type Ref } from "@/lib/doc/schema";
 
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
@@ -29,7 +28,16 @@ export function RefList({ refs, numbers, sites, onJump }: {
         {sorted.map((r) => {
           const n = numbers.get(r.id);
           const count = sites.get(r.id) ?? 0;
-          const url = r.url && /^https?:/i.test(safeHref(r.url) ?? "") ? safeHref(r.url)! : null;
+          const problem = refProblem(r);
+          const bad = problem !== null && problem !== "title";
+          const kind = refKind(r);
+          const href = refHref(r);
+          const volumeIssue = r.volume ? (r.issue ? `${r.volume}(${r.issue})` : r.volume) : r.issue ? `(${r.issue})` : "";
+          const pages = r.pageStart ? (r.pageEnd ? `${r.pageStart}–${r.pageEnd}` : r.pageStart) : "";
+          // Fields of another kind (left from switching kinds) are dropped on save; not shown either.
+          const meta = kind === "entry" ? (r.entryId ? `/e/${r.entryId}` : "")
+            : kind === "web" ? r.authors ?? ""
+              : [r.authors, r.date, r.publisher, volumeIssue, pages].filter(Boolean).join(", ");
           return (
             <li key={r.id} className={`ed-ref${count ? "" : " uncited"}`} data-ref={r.id}>
               <span className="ed-ref-n">{n}</span>
@@ -44,11 +52,15 @@ export function RefList({ refs, numbers, sites, onJump }: {
                     ))}
                   </span>
                 )}
+                <span className="ed-ref-kind" data-kind={kind}>{t.kinds[kind]}</span>
                 {r.title && <span className="ed-ref-title">{r.title}</span>}
-                {url && <a className="ed-ref-url" href={url} target="_blank" rel="noopener noreferrer nofollow">{url}</a>}
-                {!url && r.url && <span className="ed-ref-url invalid" title={t.badUrl}>{r.url}</span>}
+                {meta && <span className="ed-ref-meta">{meta}</span>}
+                {!bad && href && kind !== "entry" && (
+                  <a className="ed-ref-url" href={href} target="_blank" rel="noopener noreferrer nofollow">{r.doi ? `doi:${r.doi}` : href}</a>
+                )}
+                {bad && <span className="ed-ref-url invalid" title={t.badUrl}>{r.url ?? r.doi ?? r.entryId ?? r.date}</span>}
                 {r.note && <span className="ed-ref-note">{r.note}</span>}
-                {!r.title && !r.url && !r.note && <span className="muted">{fmt(t.untitled, { n: n ?? "" })}</span>}
+                {!r.title && !meta && !href && !r.note && <span className="muted">{fmt(t.untitled, { n: n ?? "" })}</span>}
               </span>
             </li>
           );

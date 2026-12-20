@@ -299,12 +299,122 @@ export type Block =
   | TableBlock | ImageBlock | VideoBlock | CodeBlock | FileBlock | LinkBlock | MathBlock;
 export type BlockType = Block["type"];
 
+/**
+ * A source cited in the text, of one of three kinds (`kind` left out: a web page, which is also
+ * what a bare title, URL and note are):
+ *   web:         authors, title, url
+ *   publication: authors, date (YYYY, YYYY-MM or YYYY-MM-DD), title, publisher, volume, issue,
+ *                pages (pageStart–pageEnd), and a DOI or a URL
+ *   entry:       a post of this site (entryId), shown under `title`
+ * Any kind may carry a note. Fields of another kind are dropped.
+ */
 export interface Ref {
   id: string;
+  kind?: "publication" | "entry";
   title?: string;
   /** http(s) only */
   url?: string;
   note?: string;
+  authors?: string;
+  date?: string;
+  publisher?: string;
+  volume?: string;
+  issue?: string;
+  pageStart?: string;
+  pageEnd?: string;
+  /** "10.1000/xyz" */
+  doi?: string;
+  /** A post's public id (12 letters and digits). */
+  entryId?: string;
+}
+export type RefKind = "web" | "publication" | "entry";
+export const REF_KINDS: RefKind[] = ["web", "publication", "entry"];
+export const refKind = (r: Ref): RefKind => r.kind ?? "web";
+type RefField = Exclude<keyof Ref, "id" | "kind">;
+/** The fields each kind keeps, in the order they are written and cited. */
+export const REF_FIELDS: Record<RefKind, RefField[]> = {
+  web: ["authors", "title", "url", "note"],
+  publication: ["authors", "date", "title", "publisher", "volume", "issue", "pageStart", "pageEnd", "doi", "url", "note"],
+  entry: ["entryId", "title", "note"],
+};
+/** Longest value of each field, in characters (the API enforces the same). */
+export const REF_LIMITS: Record<RefField, number> = {
+  title: 500, url: 2048, note: 2000, authors: 500, date: 10, publisher: 200,
+  volume: 20, issue: 20, pageStart: 20, pageEnd: 20, doi: 200, entryId: 12,
+};
+const ENTRY_ID = /^[A-Za-z0-9]{12}$/;
+const REF_DATE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
+const DOI = /^10\.\d{4,9}\/\S+$/;
+
+/** "10.1000/xyz", "doi:10.1000/xyz" or a doi.org address → "10.1000/xyz"; anything else null. */
+export function parseDoi(raw: string): string | null {
+  const t = raw.trim().replace(/^(doi:|https?:\/\/(dx\.)?doi\.org\/)/i, "").trim();
+  return t.length <= REF_LIMITS.doi && DOI.test(t) ? t : null;
+}
+
+/** "AbCdEfGh1234", "/e/AbCdEfGh1234" or a link to a post of this site (`origin`) → the post's id; else null. */
+export function parseEntryId(raw: string, origin: string): string | null {
+  const t = raw.trim();
+  if (ENTRY_ID.test(t)) return t;
+  try {
+    const u = new URL(t, origin);
+    const m = u.pathname.match(/^\/e\/([A-Za-z0-9]{12})\/?$/);
+    return m && u.origin === new URL(origin).origin ? m[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A reference from anything (a saved or pasted document): known fields of its kind, cut to length. */
+export function cleanRef(raw: unknown): Ref | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(o.id)) return null;
+  const kind = o.kind === "publication" || o.kind === "entry" ? o.kind : undefined;
+  const r: Ref = { id: o.id, ...(kind ? { kind } : {}) };
+  for (const f of REF_FIELDS[kind ?? "web"]) {
+    const v = o[f];
+    if (typeof v === "string" && v.trim()) r[f] = v.slice(0, REF_LIMITS[f]);
+  }
+  return r;
+}
+
+/** A reference as saved: its kind's fields only, trimmed, empty ones left out. */
+export function compactRef(r: Ref): Ref {
+  const kind = refKind(r);
+  const out: Ref = { id: r.id, ...(kind === "web" ? {} : { kind }) };
+  for (const f of REF_FIELDS[kind]) {
+    const v = r[f]?.trim();
+    if (v) out[f] = v;
+  }
+  if (out.doi) out.doi = parseDoi(out.doi) ?? out.doi;
+  return out;
+}
+
+/** What is wrong with a reference, field by field (the API refuses the same), or null. */
+export function refProblem(r: Ref): RefField | null {
+  const kind = refKind(r);
+  const v = (f: RefField) => r[f]?.trim() ?? "";
+  const http = (s: string) => { try { const u = new URL(s); return u.protocol === "http:" || u.protocol === "https:"; } catch { return false; } };
+  if (kind === "entry") return ENTRY_ID.test(v("entryId")) ? null : "entryId";
+  if (kind === "web") {
+    if (!v("title") && !v("url")) return "title";
+    return v("url") && !http(v("url")) ? "url" : null;
+  }
+  if (!v("title")) return "title";
+  if (v("date") && !REF_DATE.test(v("date"))) return "date";
+  if (v("pageEnd") && !v("pageStart")) return "pageStart";
+  if (v("doi") && !parseDoi(v("doi"))) return "doi";
+  if (v("url") && !http(v("url"))) return "url";
+  return null;
+}
+
+/** Where a reference leads: a post of this site, its DOI, or its URL. */
+export function refHref(r: Ref): string | null {
+  const kind = refKind(r);
+  if (kind === "entry") return r.entryId && ENTRY_ID.test(r.entryId) ? `/e/${r.entryId}` : null;
+  if (kind === "publication" && r.doi) return `https://doi.org/${r.doi}`;
+  return r.url && /^https?:\/\//i.test(r.url) ? r.url : null;
 }
 
 // ---- limits (the API enforces the same) ------------------------------------------------------------

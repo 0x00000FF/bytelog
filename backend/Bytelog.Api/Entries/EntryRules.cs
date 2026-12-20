@@ -333,6 +333,9 @@ public static partial class EntryRules
         _ => (a.Doi is not null && a.Doi == b.Doi) || (a.Title == b.Title && a.Authors == b.Authors && a.Date == b.Date),
     };
 
+    /// <summary>A citation's date: YYYY, YYYY-MM or YYYY-MM-DD.</summary>
+    public static bool IsCitationDate(string value) => DatePattern().IsMatch(value);
+
     /// <summary>Accepts "10.1000/xyz", "doi:10.1000/xyz" and doi.org URLs; returns "10.1000/xyz".</summary>
     public static bool TryNormalizeDoi(string raw, out string doi)
     {

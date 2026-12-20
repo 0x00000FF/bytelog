@@ -111,7 +111,9 @@ public static class DocTranslation
         for (var i = 0; i < refs.Count; i++)
         {
             var k = i;
-            if (refs[k]!["title"]?.GetValue<string>() is { Length: > 0 } title) AddPlain(p, title, (d, v) => d["refs"]![k]!["title"] = v);
+            // A publication keeps its title as published: that is what finds it.
+            if (refs[k]!["kind"]?.GetValue<string>() != "publication" && refs[k]!["title"]?.GetValue<string>() is { Length: > 0 } title)
+                AddPlain(p, title, (d, v) => d["refs"]![k]!["title"] = v);
             if (refs[k]!["note"]?.GetValue<string>() is { Length: > 0 } note) AddPlain(p, note, (d, v) => d["refs"]![k]!["note"] = v);
         }
 

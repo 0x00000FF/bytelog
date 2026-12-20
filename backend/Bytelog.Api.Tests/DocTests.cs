@@ -749,3 +749,71 @@ public class DocImageSizeTests
         Assert.Contains("\"size\":40", outcome.Body);
     }
 }
+
+public class DocRefKindTests
+{
+    private static readonly System.Text.Json.JsonSerializerOptions Js = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static string Doc(string refJson) =>
+        $$$"""{"v":1,"rows":[{"id":"r","blocks":[{"id":"p","type":"paragraph","text":[{"t":"x"},{"ref":"a"}]}]}],"refs":[{{{refJson}}}]}""";
+
+    private static JsonNode Ref(string refJson)
+    {
+        Assert.True(DocRules.TryValidate(Doc(refJson), out var d, out var e), e);
+        return d.Root["refs"]![0]!;
+    }
+
+    [Fact]
+    public void A_web_page_needs_no_kind_and_keeps_only_its_fields()
+    {
+        var r = Ref("""{"id":"a","title":"웹","url":"https://a.example/x","authors":"홍길동","date":"2024","entryId":"AbCdEfGh1234","note":"메모"}""");
+        Assert.Equal("""{"id":"a","authors":"홍길동","title":"웹","url":"https://a.example/x","note":"메모"}""", r.ToJsonString(Js));
+        Assert.Equal(r.ToJsonString(Js), Ref("""{"id":"a","kind":"web","title":"웹","url":"https://a.example/x","authors":"홍길동","note":"메모"}""").ToJsonString(Js));
+    }
+
+    [Fact]
+    public void A_publication_keeps_every_citation_field_and_a_normalized_doi()
+    {
+        var r = Ref("""{"id":"a","kind":"publication","authors":"Kim, J.","date":"2024-05","title":"A paper","publisher":"ACM","volume":"3","issue":"2","pageStart":"10","pageEnd":"20","doi":"https://doi.org/10.1145/12345","url":""}""");
+        Assert.Equal("""{"id":"a","kind":"publication","authors":"Kim, J.","date":"2024-05","title":"A paper","publisher":"ACM","volume":"3","issue":"2","pageStart":"10","pageEnd":"20","doi":"10.1145/12345"}""",
+            r.ToJsonString(Js));
+    }
+
+    [Fact]
+    public void A_post_of_this_site_is_its_id_and_a_title()
+    {
+        var r = Ref("""{"id":"a","kind":"entry","entryId":"AbCdEfGh1234","title":"다른 글","url":"https://drop.example/"}""");
+        Assert.Equal("""{"id":"a","kind":"entry","entryId":"AbCdEfGh1234","title":"다른 글"}""", r.ToJsonString(Js));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"a","kind":"book","title":"t"}""", "doc.invalid|refs[0].kind")]
+    [InlineData("""{"id":"a","kind":"entry"}""", "doc.ref_entry|refs[0].entryId")]
+    [InlineData("""{"id":"a","kind":"entry","entryId":"https://x.example/e/AbCdEfGh1234"}""", "doc.ref_entry|refs[0].entryId")]
+    [InlineData("""{"id":"a","kind":"publication","title":"t","date":"2024-13-01"}""", "doc.ref_date|refs[0].date")]
+    [InlineData("""{"id":"a","kind":"publication","title":"t","doi":"11.1/x"}""", "doc.ref_doi|refs[0].doi")]
+    [InlineData("""{"id":"a","kind":"publication","title":"t","pageEnd":"9"}""", "doc.invalid|refs[0].pageStart")]
+    [InlineData("""{"id":"a","kind":"publication","title":"t","doi":"10.1000/x","url":"https://x.example/"}""", "doc.invalid|refs[0].url")]
+    [InlineData("""{"id":"a","kind":"publication","title":"t","url":"javascript:alert(1)"}""", "doc.ref_url|refs[0].url")]
+    [InlineData("""{"id":"a","kind":"publication","title":"t","volume":"123456789012345678901"}""", "doc.too_long|refs[0].volume")]
+    public void Malformed_references_are_refused(string refJson, string error)
+    {
+        Assert.False(DocRules.TryValidate(Doc(refJson), out _, out var e));
+        Assert.Equal(error, e);
+    }
+
+    [Fact]
+    public void A_translation_keeps_a_publications_title_and_translates_the_rest()
+    {
+        Assert.True(DocRules.TryValidate(D.Doc(D.Row("r", D.P("p", "x")),
+            """{"id":"a","kind":"publication","authors":"김","title":"원제","note":"설명"},{"id":"b","title":"웹 제목"}"""), out var d, out var e), e);
+        var p = DocTranslation.Prepare(d.Root);
+        Assert.DoesNotContain("원제", p.Body);
+        Assert.Contains("웹 제목", p.Body);
+        var (outcome, _) = DocTranslation.Finish(p, new TranslationOutcome(true, "T", p.Body.Replace("x", "y").Replace("설명", "note").Replace("웹 제목", "Web title")));
+        Assert.True(outcome.Ok, outcome.Error);
+        Assert.Contains("\"title\":\"원제\"", outcome.Body);
+        Assert.Contains("\"kind\":\"publication\"", outcome.Body);
+        Assert.Contains("\"title\":\"Web title\"", outcome.Body);
+    }
+}

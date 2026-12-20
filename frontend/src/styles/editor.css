@@ -228,6 +228,13 @@ figure.ed-image, figure.ed-video { margin: 0; }
 .ed-cite-n { color: var(--accent); font-weight: 700; min-width: 1.4rem; }
 .ed-cite-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-cite-form { display: flex; flex-direction: column; gap: 0.4rem; }
+/* A reference's kind, then its fields; short ones (date and publisher, volume to pages) share a line. */
+.ed-ref-kinds { align-self: flex-start; max-width: 100%; }
+.ed-ref-kinds button { white-space: nowrap; }
+.ed-ref-row { display: flex; gap: 0.4rem; }
+.ed-ref-row > input { flex: 1 1 0; min-width: 0; }
+.ed-ref-row > input[data-field="publisher"] { flex-grow: 1.6; }
+.ed-ref-popover { gap: 0.4rem; }
 .ed-cite-popover .link-button { align-self: flex-start; }
 
 /* ---- references ----------------------------------------------------------------------------- */
@@ -244,7 +251,9 @@ figure.ed-image, figure.ed-video { margin: 0; }
 .ed-ref-back { display: inline-flex; gap: 0.15rem; }
 .ed-ref-back .link-button { color: var(--accent); font-size: 0.8rem; padding: 0 0.15rem; border-radius: 3px; }
 .ed-ref-back .link-button:hover, .ed-ref-back .link-button:focus-visible { background: var(--accent-soft); }
+.ed-ref-kind { font-size: 0.72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 0.45rem; line-height: 1.5; }
 .ed-ref-title { font-weight: 600; }
+.ed-ref-meta { font-size: 0.85rem; }
 .ed-ref-url { word-break: break-all; font-size: 0.85rem; }
 .ed-ref-url.invalid { color: var(--danger); }
 .ed-ref-note { color: var(--muted); font-size: 0.85rem; }
