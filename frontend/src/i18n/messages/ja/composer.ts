@@ -21,6 +21,16 @@ export const composer: Messages["composer"] = {
   publish: "公開する",
   postComment: "コメントする",
   openFailed: "開けませんでした。",
+  schedule: {
+    option: "予約",
+    at: "公開日時",
+    past: "予約日時は現在より後にしてください。",
+  },
+  republish: {
+    message: "投稿日時を現在に変更しますか？",
+    now: "現在に変更",
+    keep: "そのままにする",
+  },
   draft: {
     offer: "下書き · {date}",
     load: "読み込む",

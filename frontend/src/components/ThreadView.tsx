@@ -295,7 +295,8 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
         </Link>
         {entry.updatedAt !== entry.createdAt && <span className="muted">{m.entry.edited}</span>}
         {entry.restored && <span className="badge badge-restored">{m.entry.restored}</span>}
-        <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility} />
+        <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility}
+          publishAt={entry.publishAt} />
       </div>
       {extra}
     </header>

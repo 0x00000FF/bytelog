@@ -1,4 +1,5 @@
 import { intlLocale, type Locale } from "./config";
+import { SITE_TIME_ZONE } from "@/lib/site-time";
 
 /** A message with forms by count. `other` is required; English also gives `one`. */
 export interface Plural {
@@ -31,7 +32,7 @@ const dateTimeFormats = new Map<Locale, Intl.DateTimeFormat>();
 export function formatDateTime(locale: Locale, iso: string): string {
   let f = dateTimeFormats.get(locale);
   if (!f) {
-    f = new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Seoul" });
+    f = new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "medium", timeStyle: "short", timeZone: SITE_TIME_ZONE });
     dateTimeFormats.set(locale, f);
   }
   return f.format(new Date(iso));

@@ -2,6 +2,9 @@ import type { Messages } from "../ko";
 
 export const errors: Messages["errors"] = {
   // posts and comments
+  "entry.schedule_invalid": "Only a post saved as private can be scheduled.",
+  "entry.schedule_past": "The scheduled time must be in the future.",
+  "entry.schedule_far": "The scheduled time is too far ahead.",
   "entry.visibility_invalid": "Visibility must be public, unlisted, protected or private.",
   "entry.title_required": "Enter a title.",
   "entry.title_too_long": "The title can be at most {0} characters.",

@@ -60,6 +60,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
         protection: isRoot && entry.protection ? { salt: entry.protection.salt, iterations: entry.protection.iterations } : undefined,
         ...language,
         doc,
+        publishAt: entry.publishAt,
       }
     : {
         visibility: entry.visibility,
@@ -72,6 +73,7 @@ export function EditEntry({ entry, postProtection }: { entry: Entry; postProtect
         encryptedFiles: [],
         ...language,
         doc,
+        publishAt: entry.publishAt,
       };
 
   const threadKey = !isRoot && postProtection && unlocked

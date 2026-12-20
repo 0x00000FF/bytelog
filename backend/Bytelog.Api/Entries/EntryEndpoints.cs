@@ -141,6 +141,9 @@ public static class EntryEndpoints
                 req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, kind, GuestbookEndpoints.MayAttach(user),
                 langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx)))
             return TypedResults.ValidationProblem(errors);
+        if (!EntryRules.TryValidatePublishAt(req.PublishAt, isRoot, draft, DateTime.UtcNow, out var publishAt, out errors))
+            return TypedResults.ValidationProblem(errors);
+        draft = draft with { PublishAt = publishAt };
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
         if (!isRoot && await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, user, ctx, limiter) is { } denied) return denied;
@@ -170,6 +173,9 @@ public static class EntryEndpoints
                 req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format,
                 existing.Kind, GuestbookEndpoints.MayAttach(user), langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx)))
             return TypedResults.ValidationProblem(errors);
+        if (!EntryRules.TryValidatePublishAt(req.PublishAt, existing.ParentId is null, draft, DateTime.UtcNow, out var publishAt, out errors))
+            return TypedResults.ValidationProblem(errors);
+        draft = draft with { PublishAt = publishAt };
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, existing.AuthorId, existing.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
 
@@ -188,7 +194,7 @@ public static class EntryEndpoints
             rewrites.Add(new ReplyRewrite(r.Id!, r.Revision.Value, replyDraft));
         }
 
-        var status = await repo.UpdateAsync(existing.Id, existing.AuthorId, draft, Http.RequestMeta.From(ctx), rewrites);
+        var status = await repo.UpdateAsync(existing.Id, existing.AuthorId, draft, Http.RequestMeta.From(ctx), rewrites, req.Republish);
         if (status == EntryWriteStatus.Ok && existing.ParentId is null && !existing.IsGuestbook) await thumbs.RefreshAsync(existing.Id);
         return status switch
         {

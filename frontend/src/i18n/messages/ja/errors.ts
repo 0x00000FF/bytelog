@@ -2,6 +2,9 @@ import type { Messages } from "../ko";
 
 export const errors: Messages["errors"] = {
   // posts and comments
+  "entry.schedule_invalid": "予約公開は非公開で保存する投稿にのみ設定できます。",
+  "entry.schedule_past": "予約日時は現在より後にしてください。",
+  "entry.schedule_far": "予約日時が先すぎます。",
   "entry.visibility_invalid": "公開範囲は公開、限定公開、保護、非公開のいずれかにしてください。",
   "entry.title_required": "タイトルを入力してください。",
   "entry.title_too_long": "タイトルは{0}文字以内にしてください。",

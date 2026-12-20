@@ -21,6 +21,13 @@
    "category": "카테고리",
    "tags": "태그",
    "searchQuery": "검색어",
+   "scheduled": "예약 · {date}",
+   "datePicker": {
+    "prevMonth": "이전 달",
+    "nextMonth": "다음 달",
+    "hour": "시",
+    "minute": "분"
+   },
    "visibility": {
     "public": "공개",
     "unlisted": "링크공개",
@@ -111,6 +118,16 @@
    "publish": "발행",
    "postComment": "댓글 달기",
    "openFailed": "열지 못했습니다.",
+   "schedule": {
+    "option": "예약",
+    "at": "공개 일시",
+    "past": "예약 시각은 지금 이후여야 합니다."
+   },
+   "republish": {
+    "message": "등록 일자를 지금으로 바꿀까요?",
+    "now": "지금으로 바꾸기",
+    "keep": "그대로 두기"
+   },
    "draft": {
     "offer": "임시저장 · {date}",
     "load": "불러오기",
@@ -426,6 +443,9 @@
    "views": "조회"
   },
   "errors": {
+   "entry.schedule_invalid": "예약 공개는 비공개로 저장하는 글에만 정할 수 있습니다.",
+   "entry.schedule_past": "예약 시각은 지금 이후여야 합니다.",
+   "entry.schedule_far": "예약 시각이 너무 멉니다.",
    "entry.visibility_invalid": "공개 범위는 공개, 링크공개, 보호됨, 비공개 중 하나여야 합니다.",
    "entry.title_required": "제목을 입력해 주세요.",
    "entry.title_too_long": "제목은 {0}자 이하여야 합니다.",
@@ -2000,6 +2020,13 @@
    "category": "Category",
    "tags": "Tags",
    "searchQuery": "Search terms",
+   "scheduled": "Scheduled · {date}",
+   "datePicker": {
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "hour": "Hour",
+    "minute": "Minute"
+   },
    "visibility": {
     "public": "Public",
     "unlisted": "Unlisted",
@@ -2091,6 +2118,16 @@
    "publish": "Publish",
    "postComment": "Comment",
    "openFailed": "Couldn't open.",
+   "schedule": {
+    "option": "Scheduled",
+    "at": "Publish at",
+    "past": "The scheduled time must be in the future."
+   },
+   "republish": {
+    "message": "Change the post's date to now?",
+    "now": "Change to now",
+    "keep": "Keep the date"
+   },
    "draft": {
     "offer": "Draft · {date}",
     "load": "Load",
@@ -2413,6 +2450,9 @@
    "views": "Views"
   },
   "errors": {
+   "entry.schedule_invalid": "Only a post saved as private can be scheduled.",
+   "entry.schedule_past": "The scheduled time must be in the future.",
+   "entry.schedule_far": "The scheduled time is too far ahead.",
    "entry.visibility_invalid": "Visibility must be public, unlisted, protected or private.",
    "entry.title_required": "Enter a title.",
    "entry.title_too_long": "The title can be at most {0} characters.",
@@ -3998,6 +4038,13 @@
    "category": "カテゴリー",
    "tags": "タグ",
    "searchQuery": "検索キーワード",
+   "scheduled": "予約 · {date}",
+   "datePicker": {
+    "prevMonth": "前の月",
+    "nextMonth": "次の月",
+    "hour": "時",
+    "minute": "分"
+   },
    "visibility": {
     "public": "公開",
     "unlisted": "限定公開",
@@ -4088,6 +4135,16 @@
    "publish": "公開する",
    "postComment": "コメントする",
    "openFailed": "開けませんでした。",
+   "schedule": {
+    "option": "予約",
+    "at": "公開日時",
+    "past": "予約日時は現在より後にしてください。"
+   },
+   "republish": {
+    "message": "投稿日時を現在に変更しますか？",
+    "now": "現在に変更",
+    "keep": "そのままにする"
+   },
    "draft": {
     "offer": "下書き · {date}",
     "load": "読み込む",
@@ -4403,6 +4460,9 @@
    "views": "閲覧数"
   },
   "errors": {
+   "entry.schedule_invalid": "予約公開は非公開で保存する投稿にのみ設定できます。",
+   "entry.schedule_past": "予約日時は現在より後にしてください。",
+   "entry.schedule_far": "予約日時が先すぎます。",
    "entry.visibility_invalid": "公開範囲は公開、限定公開、保護、非公開のいずれかにしてください。",
    "entry.title_required": "タイトルを入力してください。",
    "entry.title_too_long": "タイトルは{0}文字以内にしてください。",

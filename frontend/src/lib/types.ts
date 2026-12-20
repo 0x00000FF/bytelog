@@ -108,6 +108,8 @@ export interface Entry {
   thumbnail?: Thumbnail | null;
   /** What the entry's thread is: a post with its comments, or a guestbook entry with its replies. */
   kind?: EntryKind;
+  /** A private post scheduled to go public then. */
+  publishAt?: string | null;
   /** A deleted reply: withdrawn by its author (its mark stays) or removed by an admin; null for older ones. */
   deletedBy?: "author" | "admin" | null;
   /** An admin brought the reply back after it was deleted. */
@@ -168,6 +170,8 @@ export interface EntrySummary {
   format?: BodyFormat;
   /** A document post's thumbnail (never for protected or text posts). */
   thumbnail?: Thumbnail | null;
+  /** A private post scheduled to go public then. */
+  publishAt?: string | null;
 }
 
 /** A post's list thumbnail: its picked image, or a video's poster (`video`). */
@@ -301,6 +305,10 @@ export interface EntryInput {
   format?: BodyFormat;
   /** `accessToken`: posts only (see lib/access.ts). */
   protection?: { iterations: number; salt: string; iv: string; ciphertext: string; accessToken?: string };
+  /** Posts saved as private: when they go public (ISO time). */
+  publishAt?: string;
+  /** Editing a private post into a visible one: date it now. */
+  republish?: boolean;
 }
 
 /** RFC 9457 problem details, as ASP.NET returns them. */

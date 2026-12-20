@@ -21,6 +21,13 @@ export const common: Messages["common"] = {
   category: "カテゴリー",
   tags: "タグ",
   searchQuery: "検索キーワード",
+  scheduled: "予約 · {date}",
+  datePicker: {
+    prevMonth: "前の月",
+    nextMonth: "次の月",
+    hour: "時",
+    minute: "分",
+  },
   visibility: {
     public: "公開",
     unlisted: "限定公開",

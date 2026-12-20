@@ -83,3 +83,4 @@ export { faPlay } from "@fortawesome/free-solid-svg-icons";
 export { faExpand, faPause, faVolumeHigh, faVolumeLow, faVolumeXmark, faWindowRestore } from "@fortawesome/free-solid-svg-icons";
 export { faBoxArchive, faDatabase, faDownload, faFileContract, faHardDrive, faServer, faUpload } from "@fortawesome/free-solid-svg-icons";
 export { faBookOpen } from "@fortawesome/free-solid-svg-icons";
+export { faCalendarDays, faClock } from "@fortawesome/free-solid-svg-icons";

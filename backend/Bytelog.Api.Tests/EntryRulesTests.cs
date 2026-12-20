@@ -235,3 +235,52 @@ public class EntryRulesTests
         Assert.True(Validate(isRoot: false, title: null, visibility: "public", tags: []).Ok);
     }
 }
+
+public class PublishAtTests
+{
+    private static readonly DateTime Now = new(2026, 12, 20, 9, 0, 30, DateTimeKind.Utc);
+
+    private static EntryDraft Draft(string visibility = "private", bool isRoot = true)
+    {
+        Assert.True(EntryRules.TryValidate(isRoot, visibility, null, isRoot ? "제목" : null, "본문", null, null, null, null, out var d, out _));
+        return d;
+    }
+
+    private static (bool Ok, DateTime? At, string? Error) Check(DateTimeOffset? at, EntryDraft draft, bool isRoot = true)
+    {
+        var ok = EntryRules.TryValidatePublishAt(at, isRoot, draft, Now, out var publishAt, out var errors);
+        return (ok, publishAt, errors.TryGetValue("publishAt", out var e) ? e[0] : null);
+    }
+
+    [Fact]
+    public void No_schedule_is_fine()
+        => Assert.Equal((true, null, null), Check(null, Draft("public")));
+
+    [Fact]
+    public void A_private_post_goes_public_later_kept_to_the_minute()
+    {
+        var r = Check(new DateTimeOffset(2026, 12, 25, 18, 30, 45, TimeSpan.FromHours(9)), Draft());
+        Assert.True(r.Ok);
+        Assert.Equal(new DateTime(2026, 12, 25, 9, 30, 0, DateTimeKind.Utc), r.At);
+        Assert.Equal(DateTimeKind.Utc, r.At!.Value.Kind);
+    }
+
+    [Theory]
+    [InlineData("public")]
+    [InlineData("unlisted")]
+    public void Only_a_private_post_waits(string visibility)
+        => Assert.Equal("entry.schedule_invalid", Check(Now.AddDays(1), Draft(visibility)).Error);
+
+    [Fact]
+    public void Replies_are_never_scheduled()
+        => Assert.Equal("entry.schedule_invalid", Check(Now.AddDays(1), Draft(isRoot: false), isRoot: false).Error);
+
+    [Fact]
+    public void The_time_must_be_ahead_and_not_too_far()
+    {
+        Assert.Equal("entry.schedule_past", Check(Now.AddMinutes(-1), Draft()).Error);
+        Assert.Equal("entry.schedule_past", Check(Now, Draft()).Error);   // within this minute: already past
+        Assert.True(Check(Now.AddMinutes(1), Draft()).Ok);
+        Assert.Equal("entry.schedule_far", Check(Now + EntryRules.MaxSchedule + TimeSpan.FromDays(1), Draft()).Error);
+    }
+}

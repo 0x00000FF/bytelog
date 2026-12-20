@@ -114,6 +114,8 @@ public static class RevisionEndpoints
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
 
+        // A scheduled post stays scheduled while the restored version is private too.
+        if (draft.Visibility == Visibility.Private && e.PublishAt is { } at && at > DateTime.UtcNow) draft = draft with { PublishAt = at };
         var status = await entries.UpdateAsync(e.Id, e.AuthorId, draft, Http.RequestMeta.From(ctx));
         if (status == EntryWriteStatus.Ok && e.ParentId is null && !e.IsGuestbook) await thumbs.RefreshAsync(e.Id);
         return status switch

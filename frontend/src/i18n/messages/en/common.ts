@@ -21,6 +21,13 @@ export const common: Messages["common"] = {
   category: "Category",
   tags: "Tags",
   searchQuery: "Search terms",
+  scheduled: "Scheduled · {date}",
+  datePicker: {
+    prevMonth: "Previous month",
+    nextMonth: "Next month",
+    hour: "Hour",
+    minute: "Minute",
+  },
   visibility: {
     public: "Public",
     unlisted: "Unlisted",

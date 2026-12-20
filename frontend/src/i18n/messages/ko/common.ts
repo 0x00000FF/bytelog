@@ -20,6 +20,13 @@ export const common = {
   category: "카테고리",
   tags: "태그",
   searchQuery: "검색어",
+  scheduled: "예약 · {date}",
+  datePicker: {
+    prevMonth: "이전 달",
+    nextMonth: "다음 달",
+    hour: "시",
+    minute: "분",
+  },
   visibility: {
     public: "공개",
     unlisted: "링크공개",

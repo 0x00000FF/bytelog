@@ -21,6 +21,16 @@ export const composer: Messages["composer"] = {
   publish: "Publish",
   postComment: "Comment",
   openFailed: "Couldn't open.",
+  schedule: {
+    option: "Scheduled",
+    at: "Publish at",
+    past: "The scheduled time must be in the future.",
+  },
+  republish: {
+    message: "Change the post's date to now?",
+    now: "Change to now",
+    keep: "Keep the date",
+  },
   draft: {
     offer: "Draft · {date}",
     load: "Load",

@@ -21,6 +21,16 @@ export const composer = {
   publish: "발행",
   postComment: "댓글 달기",
   openFailed: "열지 못했습니다.",
+  schedule: {
+    option: "예약",
+    at: "공개 일시",
+    past: "예약 시각은 지금 이후여야 합니다.",
+  },
+  republish: {
+    message: "등록 일자를 지금으로 바꿀까요?",
+    now: "지금으로 바꾸기",
+    keep: "그대로 두기",
+  },
   draft: {
     offer: "임시저장 · {date}",
     load: "불러오기",

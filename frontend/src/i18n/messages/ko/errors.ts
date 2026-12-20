@@ -1,6 +1,9 @@
 /** API error codes ("code|arg0|arg1"); `{0}`, `{1}` are the code's arguments. */
 export const errors = {
   // posts and comments
+  "entry.schedule_invalid": "예약 공개는 비공개로 저장하는 글에만 정할 수 있습니다.",
+  "entry.schedule_past": "예약 시각은 지금 이후여야 합니다.",
+  "entry.schedule_far": "예약 시각이 너무 멉니다.",
   "entry.visibility_invalid": "공개 범위는 공개, 링크공개, 보호됨, 비공개 중 하나여야 합니다.",
   "entry.title_required": "제목을 입력해 주세요.",
   "entry.title_too_long": "제목은 {0}자 이하여야 합니다.",

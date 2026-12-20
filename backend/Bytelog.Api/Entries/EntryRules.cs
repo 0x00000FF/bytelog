@@ -30,7 +30,7 @@ public sealed record CreateEntryRequest(
     [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
     string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection, string? Lang = null, string[]? TranslateTo = null,
-    string? Format = null);
+    string? Format = null, DateTimeOffset? PublishAt = null);
 
 /// <summary>
 /// Replaces the whole entry: a missing category means "uncategorized". When a post's protection
@@ -42,7 +42,8 @@ public sealed record UpdateEntryRequest(
     [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
     string[]? Tags, Guid[]? FileIds,
     EntryReferenceInput[]? References, ProtectionInput? Protection, ReplyRewriteInput[]? Replies = null,
-    string? Lang = null, string[]? TranslateTo = null, string? Format = null);
+    string? Lang = null, string[]? TranslateTo = null, string? Format = null,
+    DateTimeOffset? PublishAt = null, bool Republish = false);
 
 /// <summary>One reply, as read at <see cref="Revision"/>, re-encoded for its post's new protection.</summary>
 public sealed record ReplyRewriteInput(
@@ -88,6 +89,9 @@ public sealed record EntryDraft(
 
     /// <summary>The content is ciphertext: a protected post, or a reply in a protected post's thread.</summary>
     public bool Encrypted => Protection is not null;
+
+    /// <summary>A private post waiting to go public at this time (UTC); not part of its revisions.</summary>
+    public DateTime? PublishAt { get; init; }
 }
 
 public static partial class EntryRules
@@ -106,6 +110,34 @@ public static partial class EntryRules
     public const int MaxShortFieldLength = 20;   // volume, issue, pages
     public const int MaxDoiLength = 200;
     public const int MaxCategoryNameLength = 50;
+    /// <summary>How far ahead a post may be scheduled to go public.</summary>
+    public static readonly TimeSpan MaxSchedule = TimeSpan.FromDays(366 * 5);
+
+    /// <summary>
+    /// Checks when a post is to go public: only a post (not a reply or a guestbook entry), only one
+    /// stored as private until then, and only in the future (within <see cref="MaxSchedule"/>).
+    /// The time is kept to the minute.
+    /// </summary>
+    public static bool TryValidatePublishAt(DateTimeOffset? at, bool isRoot, EntryDraft draft, DateTime nowUtc,
+        out DateTime? publishAt, out Dictionary<string, string[]> errors)
+    {
+        publishAt = null;
+        errors = [];
+        if (at is not { } t) return true;
+        var utc = t.UtcDateTime;
+        utc = new DateTime(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMinute, DateTimeKind.Utc);
+        string? error = !isRoot || draft.IsGuestbook || draft.Visibility != Visibility.Private ? "entry.schedule_invalid"
+            : utc <= nowUtc ? "entry.schedule_past"
+            : utc > nowUtc + MaxSchedule ? "entry.schedule_far"
+            : null;
+        if (error is not null)
+        {
+            errors["publishAt"] = [error];
+            return false;
+        }
+        publishAt = utc;
+        return true;
+    }
 
     // Protected entries. 600k iterations is OWASP's PBKDF2-HMAC-SHA256 recommendation.
     public const int MinKdfIterations = 600_000;

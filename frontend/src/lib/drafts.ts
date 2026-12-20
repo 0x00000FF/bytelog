@@ -24,6 +24,8 @@ export interface ComposerState {
   /** Posts written in the block editor: the document (body, refs and files then stay empty). */
   format?: "doc";
   doc?: Doc;
+  /** Posts: scheduled to go public then (ISO time; saved as private until then). */
+  publishAt?: string;
 }
 
 export interface DraftSummary {

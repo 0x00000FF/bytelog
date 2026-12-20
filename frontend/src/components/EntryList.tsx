@@ -62,7 +62,7 @@ export function EntryList({ page, basePath, query = {}, showAllBadges = false }:
                   <Icon icon={faLanguage} />
                 </span>
               )}{" "}
-              <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} />
+              <VisibilityBadge visibility={e.visibility} showPublic={showAllBadges} publishAt={e.publishAt} />
               <PhotoBadge thumb={e.thumbnail} />
             </h2>
             {e.excerpt && (

@@ -35,7 +35,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "",
             r.Format == "doc" ? Docs.DocText.Excerpt(r.Body, ExcerptLength) : r.Body, AuthorDto.Of(r),
             parts.Tags[r.Id].Select(t => t.Name).ToList(), ReplyCountFor(r, viewer ?? Viewer.Anonymous), r.CreatedAt, r.UpdatedAt,
-            r.Lang, r.Translated, r.Format, Docs.EntryThumbnails.Dto(r))).ToList();
+            r.Lang, r.Translated, r.Format, Docs.EntryThumbnails.Dto(r), r.PublishAt)).ToList();
         return new PageDto<EntrySummaryDto>(items, page, pageSize, total);
     }
 
@@ -254,7 +254,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             Deleted: false, CanEdit: mine, CanDelete: mine || viewer.IsAdmin, e.CreatedAt, e.UpdatedAt, e.Revision,
             e.ParentId is null ? e.Lang : null, e.ParentId is null ? e.TranslateTo : null,
             e.ParentId is null ? TranslationsFor(e, translated[e.Id], viewer) : null, e.Format,
-            e.IsGuestbook ? null : Docs.EntryThumbnails.Dto(e), e.Kind, Restored: e.RestoredAt is not null);
+            e.IsGuestbook ? null : Docs.EntryThumbnails.Dto(e), e.Kind, Restored: e.RestoredAt is not null, PublishAt: e.PublishAt);
     }
 
     /// <summary>

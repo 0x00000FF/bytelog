@@ -132,6 +132,34 @@ a:hover { text-decoration: underline; }
 .select-list li[aria-disabled="true"].active { background: none; }
 .select-check { font-size: 0.8em; }
 
+/* ---- date and time (components/DateTimePicker) ---------------------------------------------- */
+
+.datetime-picker { position: relative; display: inline-block; }
+.datetime-trigger { width: auto; }
+.datetime-picker.open .datetime-trigger { border-color: var(--accent); }
+.datetime-panel {
+  position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; width: 17rem; padding: 0.6rem;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+  display: flex; flex-direction: column; gap: 0.5rem;
+}
+.datetime-month { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 0.9rem; }
+.datetime-nav { background: none; border: none; color: var(--muted); padding: 0.25rem 0.5rem; border-radius: calc(var(--radius) - 3px); cursor: pointer; }
+.datetime-nav:hover:not(:disabled) { color: var(--text); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.datetime-nav:disabled { opacity: 0.35; cursor: default; }
+.datetime-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+.datetime-days .weekday { font-size: 0.72rem; color: var(--muted); padding: 0.2rem 0; }
+.datetime-days .day {
+  font: inherit; font-size: 0.85rem; padding: 0.35rem 0; border: none; border-radius: calc(var(--radius) - 3px);
+  background: none; color: var(--text); cursor: pointer;
+}
+.datetime-days .day:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.datetime-days .day[aria-pressed="true"] { background: var(--accent); color: var(--surface); font-weight: 600; }
+.datetime-days .day:disabled { opacity: 0.3; cursor: default; }
+.datetime-time { display: flex; align-items: center; gap: 0.4rem; justify-content: center; }
+.datetime-time .select { width: 4.5rem; }
+.datetime-time .select-list { max-height: 12rem; }
+.schedule-picker { align-self: flex-start; }
+
 /* ---- confirm dialog (components/ConfirmDialog) --------------------------------------------- */
 
 .confirm-dialog {
@@ -243,6 +271,7 @@ mark { background: var(--accent-soft); color: inherit; padding: 0 0.1em; border-
 .badge { display: inline-flex; align-items: center; gap: 0.3rem; font-family: var(--font-ui), sans-serif; font-size: 0.72rem; font-weight: 500; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); vertical-align: middle; }
 .badge-protected { color: var(--accent); border-color: currentColor; }
 .badge-private { color: var(--danger); border-color: currentColor; }
+.badge-scheduled { color: var(--accent); border-color: currentColor; border-style: dashed; }
 
 /* ---- entries --------------------------------------------------------------------------------- */
 

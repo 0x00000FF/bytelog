@@ -3,7 +3,7 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { useI18n } from "@/i18n/client";
 import type { Visibility } from "@/lib/types";
-import { Icon, faEyeSlash, faGlobe, faLink, faLock } from "./icons";
+import { Icon, faClock, faEyeSlash, faGlobe, faLink, faLock } from "./icons";
 
 /** Icons per visibility; the words are `m.common.visibility`. */
 export const VISIBILITY: Record<Visibility, { icon: IconDefinition }> = {
@@ -13,9 +13,19 @@ export const VISIBILITY: Record<Visibility, { icon: IconDefinition }> = {
   private: { icon: faEyeSlash },
 };
 
-export function VisibilityBadge({ visibility, showPublic = false }: { visibility: Visibility; showPublic?: boolean }) {
-  const { m } = useI18n();
+/** A post's visibility; a private one scheduled to go public (`publishAt`) says when. */
+export function VisibilityBadge({ visibility, showPublic = false, publishAt }: {
+  visibility: Visibility; showPublic?: boolean; publishAt?: string | null;
+}) {
+  const { m, fmt, dateTime } = useI18n();
   if (visibility === "public" && !showPublic) return null;
+  if (visibility === "private" && publishAt) {
+    return (
+      <span className="badge badge-scheduled">
+        <Icon icon={faClock} /> {fmt(m.common.scheduled, { date: dateTime(publishAt) })}
+      </span>
+    );
+  }
   return (
     <span className={`badge badge-${visibility}`}>
       <Icon icon={VISIBILITY[visibility].icon} /> {m.common.visibility[visibility]}

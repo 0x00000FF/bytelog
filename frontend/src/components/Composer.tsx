@@ -20,8 +20,10 @@ import { toInput, toRow, type ReferenceRow } from "@/lib/reference-rows";
 import { useCryptoErrorText } from "./Protected";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
-import { Icon, faFolder, faCircleExclamation, faFloppyDisk, faGlobe, faLanguage, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
+import { Icon, faClock, faFolder, faCircleExclamation, faFloppyDisk, faGlobe, faLanguage, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
 import { Select, type SelectOption } from "./Select";
+import { useChoose } from "./ConfirmDialog";
+import { DateTimePicker } from "./DateTimePicker";
 import { BlockEditor } from "./editor/BlockEditor";
 import { docProblem, filesOf, flaggedBlocks, openingDoc, reconcileFiles, uploadForDoc } from "./editor/composer-doc";
 import { DOC_VERSION, docText, type Doc } from "@/lib/doc/schema";
@@ -45,6 +47,8 @@ export interface ComposerInitial {
   translateTo?: Locale[] | null;
   /** Posts: the post's document (format "doc"); posts from before it open converted from the fields above. */
   doc?: Doc | null;
+  /** Posts: a private post scheduled to go public then (ISO time). */
+  publishAt?: string | null;
 }
 
 /** The languages a post can be written in and translated into: the built-in ones and the packs switched on. */
@@ -54,6 +58,15 @@ const postLanguages = (packs: readonly PackInfo[]): Locale[] =>
 const othersOf = (langs: readonly Locale[], lang: Locale) => langs.filter((l) => l !== lang);
 const targetsFor = (langs: readonly Locale[], lang: Locale, list: readonly string[] | null | undefined) =>
   othersOf(langs, lang).filter((l) => list?.includes(l));
+
+const isPast = (d: Date) => d.getTime() <= Date.now();
+
+/** The next full hour: where a new schedule starts. */
+const nextHour = () => {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setMinutes(0, 0, 0);
+  return d;
+};
 
 const EMPTY: ComposerInitial = {
   visibility: "public", title: "", body: "", tags: [], references: [], plainFiles: [], encryptedFiles: [],
@@ -112,6 +125,10 @@ export function Composer({
   const allowed: Visibility[] = isRoot ? ["public", "unlisted", "protected", "private"] : ["public", "private"];
   const [visibility, setVisibility] = useState<Visibility>(
     allowed.includes(initial.visibility) ? initial.visibility : allowed[0]);
+  // A scheduled post is saved as private until its time comes.
+  const [publishAt, setPublishAt] = useState<Date | null>(
+    () => (isRoot && initial.visibility === "private" && initial.publishAt ? new Date(initial.publishAt) : null));
+  const choose = useChoose();
   const [category, setCategory] = useState(initial.category ?? "");
   const [categories, setCategories] = useState<Category[] | null>(null);
   useEffect(() => {
@@ -163,9 +180,12 @@ export function Composer({
   const saving = useRef(false);
 
   const state: ComposerState = useMemo(() => (isRoot
-    ? { v: 1, visibility, category, title, body: "", tags, refs: [], plainFiles: [], encryptedFiles: [], lang, translateTo, format: "doc", doc }
+    ? {
+        v: 1, visibility, category, title, body: "", tags, refs: [], plainFiles: [], encryptedFiles: [], lang, translateTo, format: "doc", doc,
+        ...(publishAt ? { publishAt: publishAt.toISOString() } : {}),
+      }
     : { v: 1, visibility, category, title, body, tags, refs, plainFiles, encryptedFiles }),
-  [visibility, category, title, body, tags, refs, plainFiles, encryptedFiles, isRoot, lang, translateTo, doc]);
+  [visibility, category, title, body, tags, refs, plainFiles, encryptedFiles, isRoot, lang, translateTo, doc, publishAt]);
   const stateJson = useMemo(() => JSON.stringify(state), [state]);
   // Opening an editor must not create a draft by itself: compare against the state it opened with.
   const pristineJson = useRef(stateJson);
@@ -185,6 +205,7 @@ export function Composer({
 
   const applyState = useCallback((s: ComposerState) => {
     setVisibility(allowed.includes(s.visibility) ? s.visibility : allowed[0]);
+    setPublishAt(isRoot && s.visibility === "private" && s.publishAt ? new Date(s.publishAt) : null);
     setCategory(s.category ?? "");
     setTitle(s.title ?? "");
     setBody(s.body ?? "");
@@ -314,6 +335,16 @@ export function Composer({
     }
     if (isRoot && docBusy > 0) return setErrors([m.editor.publish.busy]);
     if (isRoot && problem) return setErrors([problem === "empty" ? m.editor.publish.empty : m.editor.publish.ref]);
+    if (publishAt && isPast(publishAt)) return setErrors([m.composer.schedule.past]);
+    // A private post made visible may take today's date, as if it were published just now.
+    let republish = false;
+    if (mode === "edit" && isRoot && initial.visibility === "private" && visibility !== "private") {
+      const t = m.composer.republish;
+      const choice = await choose({ message: t.message, confirmLabel: t.now, alternativeLabel: t.keep });
+      if (choice === null) return;
+      republish = choice === "confirm";
+    }
+    const schedule = publishAt ? { publishAt: publishAt.toISOString() } : {};
     setFlagged(new Map());
     let sentDoc = doc;
 
@@ -377,10 +408,10 @@ export function Composer({
       let id: string;
       if (mode === "create") {
         id = (await api<{ id: string }>("/api/entries", {
-          method: "POST", json: { ...input, ...language, parentId }, headers: await accessHeaders(isRoot ? null : threadKey),
+          method: "POST", json: { ...input, ...language, ...schedule, parentId }, headers: await accessHeaders(isRoot ? null : threadKey),
         })).id;
       } else {
-        await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...language, ...(replies ? { replies } : {}) } });
+        await api(`/api/entries/${entryId}`, { method: "PUT", json: { ...input, ...language, ...schedule, ...(republish ? { republish } : {}), ...(replies ? { replies } : {}) } });
         id = entryId!;
       }
       if (draftId) await deleteDraft(draftId).catch(() => {});
@@ -445,12 +476,24 @@ export function Composer({
         <fieldset className="visibility-picker">
           <legend className="sr-only">{m.composer.visibility}</legend>
           {allowed.map((v) => (
-            <label key={v} className={visibility === v ? "selected" : ""}>
-              <input type="radio" name="visibility" value={v} checked={visibility === v} onChange={() => setVisibility(v)} />
+            <label key={v} className={visibility === v && !publishAt ? "selected" : ""}>
+              <input type="radio" name="visibility" value={v} checked={visibility === v && !publishAt}
+                onChange={() => { setVisibility(v); setPublishAt(null); }} />
               <Icon icon={VISIBILITY[v].icon} /> {m.common.visibility[v]}
             </label>
           ))}
+          {isRoot && (
+            <label className={publishAt ? "selected" : ""}>
+              <input type="radio" name="visibility" value="scheduled" checked={!!publishAt}
+                onChange={() => { setVisibility("private"); setPublishAt(nextHour()); }} />
+              <Icon icon={faClock} /> {m.composer.schedule.option}
+            </label>
+          )}
         </fieldset>
+      )}
+
+      {publishAt && (
+        <DateTimePicker className="schedule-picker" label={m.composer.schedule.at} value={publishAt} onChange={setPublishAt} future />
       )}
 
       {isRoot && categories && categories.length > 0 && (

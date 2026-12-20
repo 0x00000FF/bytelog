@@ -71,7 +71,7 @@ public sealed record EntryDto(
     DateTime CreatedAt, DateTime UpdatedAt, int Revision,
     string? Lang = null, IReadOnlyList<string>? TranslateTo = null, IReadOnlyList<TranslationDto>? Translations = null,
     string Format = "text", Docs.ThumbnailDto? Thumbnail = null, string Kind = EntryKinds.Post,
-    string? DeletedBy = null, bool Restored = false);
+    string? DeletedBy = null, bool Restored = false, DateTime? PublishAt = null);
 
 /// <summary>A guestbook entry and its replies (flat, oldest first; nest them by parentId).</summary>
 /// <param name="Locked">
@@ -92,7 +92,8 @@ public sealed record TranslationDto(string Lang, string? Title, string Body, str
 public sealed record EntrySummaryDto(
     string Id, string Visibility, CategoryRefDto? Category, string Title, string Excerpt, AuthorDto Author,
     IReadOnlyList<string> Tags, long? ReplyCount, DateTime CreatedAt, DateTime UpdatedAt,
-    string? Lang = null, bool Translated = false, string Format = "text", Docs.ThumbnailDto? Thumbnail = null);
+    string? Lang = null, bool Translated = false, string Format = "text", Docs.ThumbnailDto? Thumbnail = null,
+    DateTime? PublishAt = null);
 
 /// <summary>A post or reply matching a search. For replies, Title is the thread's title.</summary>
 public sealed record SearchHitDto(

@@ -63,6 +63,8 @@ public sealed class EntryRow
     public string? DeletedBy { get; init; }
     /// <summary>An admin brought the reply back after it was deleted (the last time).</summary>
     public DateTime? RestoredAt { get; init; }
+    /// <summary>A private post scheduled to go public at this time.</summary>
+    public DateTime? PublishAt { get; init; }
     public long ReplyCount { get; init; }
 
     public Visibility Vis => VisibilityNames.FromDb(Visibility);
@@ -186,7 +188,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         host(e.client_ip) AS client_ip, e.visibility, e.kind,
         c.slug AS category_slug, c.name AS category_name, e.title, e.body, e.format,
         e.kdf_iterations, e.kdf_salt, e.cipher_iv, e.ciphertext, e.revision, e.lang, e.translate_to,
-        e.created_at, e.updated_at, e.deleted_at, e.deleted_by, e.restored_at,
+        e.created_at, e.updated_at, e.deleted_at, e.deleted_by, e.restored_at, e.publish_at,
         th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images
         """;
 
@@ -239,7 +241,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                    -- A document comes whole (its excerpt is its prose, cut by the service); text, cut here.
                    CASE WHEN e.format = 'doc' THEN coalesce(tr.body, e.body)
                         ELSE left(coalesce(tr.body_text, tr.body, e.body_text, e.body), @excerptLength) END AS body, e.format,
-                   e.lang, tr.entry_id IS NOT NULL AS translated, e.created_at, e.updated_at,
+                   e.lang, tr.entry_id IS NOT NULL AS translated, e.created_at, e.updated_at, e.publish_at,
                    th.version AS thumb_version, th.width AS thumb_width, th.height AS thumb_height, th.alt AS thumb_alt, th.video AS thumb_video, th.shape AS thumb_shape, th.images AS thumb_images,
                    (SELECT count(*) FROM entries c
                     WHERE c.root_id = e.id AND c.deleted_at IS NULL AND c.visibility IN ('public', 'protected')) AS reply_count
@@ -560,15 +562,16 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             kdfIterations = p?.Iterations, kdfSalt = p?.Salt, cipherIv = p?.Iv, ciphertext = p?.Ciphertext,
             clientIp = meta?.Ip, lang = parentId is null ? draft.Lang : null,
             translateTo = parentId is null ? draft.Targets.ToArray() : [], draft.Kind,
+            publishAt = parentId is null ? draft.PublishAt : null,
         };
         // Root and depth come from the parent inside the INSERT, so they cannot disagree with the tree.
         var id = await conn.ExecuteScalarAsync<long>("""
             INSERT INTO entries (public_id, author_id, parent_id, root_id, depth, visibility, category_id, title, body,
                                  format, body_text,
-                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip, lang, translate_to, kind)
+                                 kdf_iterations, kdf_salt, cipher_iv, ciphertext, client_ip, lang, translate_to, kind, publish_at)
             SELECT @publicId, @authorId, par.id, coalesce(par.root_id, par.id), coalesce(par.depth + 1, 0),
                    @visibility, @categoryId, @Title, @Body, @Format, @BodyText, @kdfIterations, @kdfSalt, @cipherIv, @ciphertext,
-                   @clientIp::inet, @lang, @translateTo::text[], coalesce(par.kind, @Kind)
+                   @clientIp::inet, @lang, @translateTo::text[], coalesce(par.kind, @Kind), @publishAt::timestamptz
             FROM (SELECT 1) AS one
             LEFT JOIN entries par ON par.id = @parentId::bigint
             RETURNING id
@@ -594,7 +597,8 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
     /// at the revision the author read. Everything is stored in one transaction.
     /// </summary>
     public async Task<EntryWriteStatus> UpdateAsync(
-        long id, long authorId, EntryDraft draft, RequestMeta? meta = null, IReadOnlyList<ReplyRewrite>? replies = null)
+        long id, long authorId, EntryDraft draft, RequestMeta? meta = null, IReadOnlyList<ReplyRewrite>? replies = null,
+        bool republish = false)
     {
         await using var conn = await db.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync();
@@ -654,9 +658,11 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
             }
         }
 
-        var previousLang = isRoot
-            ? await conn.ExecuteScalarAsync<string?>("SELECT lang FROM entries WHERE id = @id", new { id }, tx)
-            : null;
+        var (previousLang, previousVisibility) = isRoot
+            ? await conn.QuerySingleAsync<(string?, string)>("SELECT lang, visibility FROM entries WHERE id = @id", new { id }, tx)
+            : (null, "");
+        // The schedule goes before the visibility can change (only a private post has one), and comes back after.
+        if (isRoot) await conn.ExecuteAsync("UPDATE entries SET publish_at = NULL WHERE id = @id AND publish_at IS NOT NULL", new { id }, tx);
         var status = await ApplyAsync(conn, tx, id, authorId, draft, meta, editorIsAuthor: true);
         if (status != EntryWriteStatus.Ok) return status;
         foreach (var (replyId, rw) in plan)
@@ -666,6 +672,13 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         }
         if (isRoot)
         {
+            // A private post made visible may be dated now, as if it had just been published.
+            var redate = republish && previousVisibility == "private" && draft.Visibility != Visibility.Private;
+            if (draft.PublishAt is not null || redate)
+                await conn.ExecuteAsync("""
+                    UPDATE entries SET publish_at = @publishAt, created_at = CASE WHEN @redate THEN now() ELSE created_at END
+                    WHERE id = @id
+                    """, new { id, publishAt = draft.PublishAt, redate }, tx);
             // Language settings are not content: they change without a new revision.
             var revision = await conn.ExecuteScalarAsync<int>(
                 "UPDATE entries SET lang = @Lang, translate_to = @targets::text[] WHERE id = @id RETURNING revision",
@@ -737,6 +750,54 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         await InsertRevisionAsync(conn, tx, id, revision, editorId, snapshot,
             snapshot ? RevisionCodec.Snapshot(next) : delta, createdAt: null, meta);
         return EntryWriteStatus.Ok;
+    }
+
+    /// <summary>
+    /// Makes public the scheduled posts whose time has come (<paramref name="nowUtc"/>, the database's
+    /// clock when null): each as a new revision by its author, dated the time it was scheduled for.
+    /// Returns the posts it published.
+    /// </summary>
+    public async Task<IReadOnlyList<long>> PublishDueAsync(DateTime? nowUtc = null, CancellationToken ct = default)
+    {
+        await using var conn = await db.OpenConnectionAsync(ct);
+        var due = (await conn.QueryAsync<long>("""
+            SELECT id FROM entries
+            WHERE publish_at <= coalesce(@nowUtc::timestamptz, now()) AND deleted_at IS NULL
+            ORDER BY publish_at, id LIMIT 100
+            """, new { nowUtc })).AsList();
+        var done = new List<long>();
+        foreach (var id in due)
+        {
+            await using var tx = await conn.BeginTransactionAsync(ct);
+            var authorId = await conn.ExecuteScalarAsync<long?>("""
+                SELECT author_id FROM entries
+                WHERE id = @id AND publish_at <= coalesce(@nowUtc::timestamptz, now()) AND deleted_at IS NULL
+                FOR UPDATE
+                """, new { id, nowUtc }, tx);
+            if (authorId is null) continue;   // edited or deleted meanwhile
+            var current = await LoadContentAsync(conn, tx, id, forUpdate: true);
+            if (current is null) continue;
+            var next = current.Content with { Visibility = Visibility.Public.ToDb() };
+
+            // SET reads the row as it was: the post is dated the time it was scheduled for.
+            await conn.ExecuteAsync("""
+                UPDATE entries
+                SET visibility = 'public', created_at = publish_at, publish_at = NULL, revision = revision + 1, updated_at = now()
+                WHERE id = @id
+                """, new { id }, tx);
+            var hasHistory = await conn.ExecuteScalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM entry_revisions WHERE entry_id = @id)", new { id }, tx);
+            if (!hasHistory)
+                await InsertRevisionAsync(conn, tx, id, current.Revision, authorId.Value, isSnapshot: true,
+                    RevisionCodec.Snapshot(current.Content), current.UpdatedAt, meta: null);
+            var revision = current.Revision + 1;
+            var snapshot = RevisionCodec.NeedsSnapshot(revision, current.Content, next);
+            await InsertRevisionAsync(conn, tx, id, revision, authorId.Value, snapshot,
+                snapshot ? RevisionCodec.Snapshot(next) : RevisionCodec.Delta(current.Content, next), createdAt: null, meta: null);
+            await tx.CommitAsync(ct);
+            done.Add(id);
+        }
+        return done;
     }
 
     /// <summary>A thread's post and the key its replies must be encrypted with (none when it is not protected).</summary>
