@@ -24,7 +24,6 @@ export interface KeyHost {
 }
 
 const inCode = (state: EditorState) => state.selection.$from.parent.type === n.code_text;
-const inParent = (state: EditorState, type: typeof n.caption) => state.selection.$from.parent.type === type;
 
 const enter: Command = (state, dispatch) => {
   const { $from } = state.selection;
@@ -221,12 +220,14 @@ export function lineEdge(side: "start" | "end", extend: boolean): Command {
   };
 }
 
+/**
+ * Mod-a selects the paragraph (heading, list item, caption, code…) the caret is in, never the whole
+ * document; pressed again, or over several blocks or a selected block, it does nothing.
+ */
 const selectAllInBlock: Command = (state, dispatch) => {
-  // Mod-a in a caption/code: that text first, then everything.
   const { $from, $to } = state.selection;
-  if ($from.parent !== $to.parent || !$from.parent.inlineContent) return false;
-  if (state.selection.from === $from.start() && state.selection.to === $from.end()) return false;
-  if (!inCode(state) && !inParent(state, n.caption)) return false;
+  if ($from.parent !== $to.parent || !$from.parent.inlineContent) return true;
+  if (state.selection.from === $from.start() && state.selection.to === $from.end()) return true;
   dispatch?.(state.tr.setSelection(TextSelection.create(state.doc, $from.start(), $from.end())));
   return true;
 };

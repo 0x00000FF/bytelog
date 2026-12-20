@@ -149,10 +149,19 @@ const blockItems = await mp.locator(".ed-menu [role=menuitem]").allInnerTexts();
 check("the block menu: move and delete only", JSON.stringify(blockItems.map((x) => x.trim())) === JSON.stringify(["위로 이동", "아래로 이동", "삭제"]), blockItems);
 await mp.keyboard.press("Escape");
 
-// Start over: text, a line break, a phone photo.
+// Start over (Ctrl+A takes one paragraph: empty them one by one): text, a line break, a phone photo.
 await editor(mp).click();
-await mp.keyboard.press("ControlOrMeta+a");
-await mp.keyboard.press("Backspace");
+for (let k = 0; k < 30; k++) {
+  const left = await mp.evaluate(() => {
+    const root = document.querySelector(".guestbook-write .ed-content");
+    return root.querySelectorAll(".ed-row > [data-block]").length > 1 || root.textContent.trim() !== "";
+  });
+  if (!left) break;
+  await mp.keyboard.press("ControlOrMeta+End");
+  await mp.keyboard.press("ControlOrMeta+a");
+  await mp.keyboard.press("Backspace");
+  await mp.keyboard.press("Backspace");
+}
 await mp.keyboard.insertText(`회원 방명록 ${RUN}`);
 await mp.keyboard.press("Enter");
 await mp.keyboard.insertText("사진도 함께");
