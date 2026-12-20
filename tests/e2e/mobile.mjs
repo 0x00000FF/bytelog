@@ -500,6 +500,9 @@ async function interactions({ width, height, scheme = "light", lang = "ko", tag 
     }
     if (want("doc")) {
       await visit(page, { path: `/e/${fixtures.doc}`, wait: ".doc .doc-group" });
+      // Running text breaks between Hangul syllables (no whole word moved down) and hyphenates English.
+      const wrap = await page.evaluate(() => { const c = getComputedStyle(document.querySelector(".doc p.doc-p")); return { wordBreak: c.wordBreak, hyphens: c.hyphens }; });
+      check(`${tag} body text breaks between syllables, with hyphens`, wrap.wordBreak === "normal" && wrap.hyphens === "auto", JSON.stringify(wrap));
       // The sticky bar once the title has scrolled away: inside the screen, not over the text it follows.
       await page.evaluate(() => scrollTo({ top: document.querySelector("#b-tbl").getBoundingClientRect().top + scrollY - 200, behavior: "instant" }));
       await page.waitForSelector(".sticky-post-bar.shown", { timeout: 5000 }).catch(() => {});

@@ -36,7 +36,7 @@
   /* Rows stack from the top; they don't stretch to fill the minimum height. */
   align-content: start;
   outline: none; min-height: 12rem; font-family: var(--font-body), serif; font-size: 1.02rem; line-height: 1.8;
-  word-break: keep-all; overflow-wrap: anywhere;
+  overflow-wrap: anywhere;
 }
 .ed-content.ProseMirror { white-space: pre-wrap; }
 .ed-row { display: contents; }

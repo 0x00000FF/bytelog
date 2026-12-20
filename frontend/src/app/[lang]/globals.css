@@ -68,6 +68,14 @@ html { --font-ui-ko: var(--font-ui); --font-body-ko: var(--font-body); }
 }
 :is(:lang(ja), :lang(zh)):not(html) { word-break: normal; line-break: strict; overflow-wrap: anywhere; }
 [lang|="ko"]:not(html) { --font-ui: var(--font-ui-ko); --font-body: var(--font-body-ko); word-break: keep-all; }
+/*
+ * Running text (posts, comments, the guestbook and the editor) breaks between any two Hangul
+ * syllables instead of moving a whole word down, and English words break at their syllables with a
+ * hyphen. Headings keep Korean words whole. Same weight as the language rules above, so it comes after them.
+ */
+:is(.doc, .body-text, .guestbook-body, .ed-content):not(html) { word-break: normal; -webkit-hyphens: auto; hyphens: auto; }
+:is(.doc, .body-text, .guestbook-body, .ed-content) :is(code, pre, a, .doc-h, .ed-heading) { -webkit-hyphens: manual; hyphens: manual; }
+:is(.doc-h, .ed-heading):lang(ko) { word-break: keep-all; }
 /* Small UI pieces in another language (a list title, a language's own name) take its UI face. */
 :is(a, span, button, label, li)[lang]:not(html) { font-family: var(--font-ui), sans-serif; }
 
