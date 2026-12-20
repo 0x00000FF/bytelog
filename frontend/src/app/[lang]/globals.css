@@ -171,6 +171,14 @@ a:hover { text-decoration: underline; }
 @keyframes dialog-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 .confirm-dialog p { margin: 0 0 1.4rem; line-height: 1.6; white-space: pre-line; }
 .confirm-dialog .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.external-dialog p#external-dialog-message { margin-bottom: 0.6rem; }
+.external-url { color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; word-break: break-all; white-space: normal !important; }
+a.button {
+  border: 1px solid var(--accent); background: var(--accent); color: var(--bg); border-radius: var(--radius);
+  padding: 0.5rem 1rem; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;
+}
+a.button:hover, a.button:focus-visible { text-decoration: none; filter: brightness(0.94); }
+a.button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
 /* A filled red button (confirm dialogs, "turn off"). Text-style buttons keep their own look. */
 button.danger:not(.link-button):not(.icon-button) { background: var(--danger); border-color: var(--danger); color: var(--bg); }
 button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.92); }

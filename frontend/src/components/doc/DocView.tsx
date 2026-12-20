@@ -141,7 +141,7 @@ function Video({ block, model }: { block: VideoBlock; model: DocModel & { embeds
             </>
           ) : (
             // The CSP doesn't let this page frame the player: a card that opens the video instead.
-            <a className="doc-video-frame doc-video-card" href={watchUrl(src.embed.provider, src.embed.id)} rel="noopener noreferrer"
+            <a className="doc-video-frame doc-video-card" href={watchUrl(src.embed.provider, src.embed.id)} target="_blank" rel="noopener noreferrer"
               aria-label={(src.embed.provider === "youtube" ? model.t.watchOnYoutube : model.t.watchOnVimeo)}>
               {block.poster?.preview && (
                 // eslint-disable-next-line @next/next/no-img-element -- this site's own thumbnail endpoint
@@ -186,7 +186,7 @@ function Code({ block, model }: { block: CodeBlock; model: DocModel }) {
           {name && <span className="doc-code-file">{name}</span>}
           {lines && <span className="doc-code-range">{lines.start === lines.end ? `L${lines.start}` : `L${lines.start}–L${lines.end}`}</span>}
           {src?.kind === "git" && (
-            <a className="doc-code-source" href={src.url} rel="noopener noreferrer" title={src.commit || src.url}>
+            <a className="doc-code-source" href={src.url} target="_blank" rel="noopener noreferrer" title={src.commit || src.url}>
               <Icon icon={GIT_ICONS[src.provider] ?? faGitAlt} />
               {src.commit ? <> {src.repo} <span className="doc-code-commit">@{shortCommit(src.commit)}</span></> : <> {src.url}</>}
             </a>
@@ -214,7 +214,7 @@ export { linkImageUrl };
 function LinkCard({ block }: { block: LinkBlock }) {
   const host = hostOf(block.url);
   return (
-    <a className="doc-link-card" id={`b-${block.id}`} href={block.url} rel="noopener noreferrer nofollow ugc">
+    <a className="doc-link-card" id={`b-${block.id}`} href={block.url} target="_blank" rel="noopener noreferrer nofollow ugc">
       {block.image && (
         <span className="doc-link-thumb">
           {/* eslint-disable-next-line @next/next/no-img-element -- our own thumbnail of the page's image */}

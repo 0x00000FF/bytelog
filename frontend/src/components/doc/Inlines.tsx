@@ -4,8 +4,9 @@ import type { DocModel } from "./model";
 /** What runs need: reference numbers, and (on the page, not in the lightbox) the citations' element ids. */
 export type InlineModel = Pick<DocModel, "refs"> & Partial<Pick<DocModel, "citeIds">>;
 
-/** http(s) links leave the site: no opener, no referrer. mailto: links need neither. */
-export const linkRel = (href: string) => (/^https?:/i.test(href) ? "noopener noreferrer" : undefined);
+/** http(s) links leave the site: a new tab, no opener, no referrer. mailto: and #anchors stay as they are. */
+export const outbound = (href: string) =>
+  /^https?:/i.test(href) ? ({ target: "_blank", rel: "noopener noreferrer" } as const) : {};
 
 function Run({ run }: { run: TextRun }) {
   let node: React.ReactNode = run.t;
@@ -14,7 +15,7 @@ function Run({ run }: { run: TextRun }) {
   if (run.u) node = <u>{node}</u>;
   if (run.i) node = <em>{node}</em>;
   if (run.b) node = <strong>{node}</strong>;
-  if (run.href) node = <a href={run.href} rel={linkRel(run.href)}>{node}</a>;
+  if (run.href) node = <a href={run.href} {...outbound(run.href)}>{node}</a>;
   return node;
 }
 

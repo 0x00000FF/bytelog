@@ -4,6 +4,10 @@
    "ok": "확인",
    "save": "저장",
    "cancel": "취소",
+   "external": {
+    "message": "외부 사이트로 이동합니다.",
+    "go": "이동"
+   },
    "delete": "삭제",
    "edit": "수정",
    "close": "닫기",
@@ -2003,6 +2007,10 @@
    "ok": "OK",
    "save": "Save",
    "cancel": "Cancel",
+   "external": {
+    "message": "This link leaves the site.",
+    "go": "Open"
+   },
    "delete": "Delete",
    "edit": "Edit",
    "close": "Close",
@@ -4021,6 +4029,10 @@
    "ok": "OK",
    "save": "保存",
    "cancel": "キャンセル",
+   "external": {
+    "message": "外部サイトへ移動します。",
+    "go": "移動"
+   },
    "delete": "削除",
    "edit": "編集",
    "close": "閉じる",

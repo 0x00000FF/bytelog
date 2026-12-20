@@ -3,6 +3,7 @@ export const common = {
   ok: "확인",
   save: "저장",
   cancel: "취소",
+  external: { message: "외부 사이트로 이동합니다.", go: "이동" },
   delete: "삭제",
   edit: "수정",
   close: "닫기",

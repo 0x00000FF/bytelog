@@ -4,6 +4,7 @@ export const common: Messages["common"] = {
   ok: "OK",
   save: "保存",
   cancel: "キャンセル",
+  external: { message: "外部サイトへ移動します。", go: "移動" },
   delete: "削除",
   edit: "編集",
   close: "閉じる",

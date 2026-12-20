@@ -4,6 +4,7 @@ export const common: Messages["common"] = {
   ok: "OK",
   save: "Save",
   cancel: "Cancel",
+  external: { message: "This link leaves the site.", go: "Open" },
   delete: "Delete",
   edit: "Edit",
   close: "Close",

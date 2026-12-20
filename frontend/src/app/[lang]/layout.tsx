@@ -19,6 +19,7 @@ import { getLocale, getPack } from "@/i18n/server";
 import { getSite, ogBase, siteIconUrl, siteUrl } from "@/lib/site";
 import { getTheme } from "@/lib/theme-server";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
+import { ExternalLinkGuard } from "@/components/ExternalLinkGuard";
 
 /**
  * Every page renders per request: its scripts carry the request's CSP nonce (the proxy sets it),
@@ -91,6 +92,7 @@ export async function SiteFrame({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         {children}
+        <ExternalLinkGuard />
       </ConfirmProvider>
     </I18nProvider>
   );
