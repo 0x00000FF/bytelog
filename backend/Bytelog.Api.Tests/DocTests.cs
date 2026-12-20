@@ -701,3 +701,51 @@ public class DocNoteTests
     public void The_system_prompt_names_the_note_tag() =>
         Assert.Contains("<note id=\"N\">", TranslationRules.SystemPrompt);
 }
+
+public class DocImageSizeTests
+{
+    private static string Image(string size) =>
+        $$$"""{"id":"i","type":"image","file":{{{D.File()}}},"alt":"고양이"{{{size}}}}""";
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(55)]
+    [InlineData(100)]
+    public void A_size_is_a_whole_percentage_of_the_column(int size)
+    {
+        Assert.True(DocRules.TryValidate(D.One(Image($",\"size\":{size}")), out var d, out var e), e);
+        Assert.Equal(size, d.Root["rows"]![0]!["blocks"]![0]!["size"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public void No_size_is_its_own_size()
+    {
+        Assert.True(DocRules.TryValidate(D.One(Image("")), out var d, out var e), e);
+        Assert.Null(d.Root["rows"]![0]!["blocks"]![0]!["size"]);
+    }
+
+    [Theory]
+    [InlineData("9")]
+    [InlineData("101")]
+    [InlineData("0")]
+    [InlineData("-50")]
+    [InlineData("50.5")]
+    [InlineData("\"50\"")]
+    [InlineData("true")]
+    public void Other_sizes_are_refused(string size)
+    {
+        Assert.False(DocRules.TryValidate(D.One(Image($",\"size\":{size}")), out _, out var e));
+        Assert.Equal("doc.invalid|rows[0].blocks[0].size", e);
+    }
+
+    [Fact]
+    public void A_translation_keeps_the_size()
+    {
+        Assert.True(DocRules.TryValidate(D.One(Image(",\"size\":40")), out var d, out var e), e);
+        var p = DocTranslation.Prepare(d.Root);
+        var (outcome, _) = DocTranslation.Finish(p, new TranslationOutcome(true, "T", p.Body.Replace("고양이", "A cat")));
+        Assert.True(outcome.Ok, outcome.Error);
+        Assert.Contains("\"alt\":\"A cat\"", outcome.Body);
+        Assert.Contains("\"size\":40", outcome.Body);
+    }
+}

@@ -1,5 +1,5 @@
 import {
-  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES, cleanNote,
+  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES, cleanImageSize, cleanNote,
   type ArchiveListing, type Block, type CellBorder, type CodeSource, type Doc, type FileRef, type Inline, type Ref, type Row, type Shade,
   type TableCell,
 } from "./schema";
@@ -161,7 +161,7 @@ function block(v: unknown, refIds: Set<string>): Block[] {
       const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : undefined);
       return [{
         id, type: "image", file: f, alt: str(x.alt, 1000) ?? "", caption,
-        width: num(x.width), height: num(x.height),
+        width: num(x.width), height: num(x.height), size: cleanImageSize(x.size),
         exif: ex ? {
           make: str(ex.make, 100), model: str(ex.model, 100), lens: str(ex.lens, 100), focalLength: num(ex.focalLength),
           fNumber: num(ex.fNumber), exposureTime: num(ex.exposureTime), iso: num(ex.iso), takenAt: str(ex.takenAt, 40),

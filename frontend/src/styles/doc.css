@@ -95,6 +95,11 @@ h4.doc-h { font-size: 1.06rem; }
 
 .doc-image-button { display: block; width: 100%; padding: 0; margin: 0; border: 0; background: none; cursor: zoom-in; }
 .doc-image-button img, .doc-image img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px; }
+/* Sized in the editor: a share of the column, centred; on a phone never smaller than a thumb's width. */
+.doc-image[data-size] img { width: var(--image-size); }
+@media (max-width: 640px) {
+  .doc-image[data-size] img { width: max(var(--image-size), min(100%, 12rem)); }
+}
 .doc-exif {
   font-family: var(--font-ui), sans-serif; font-size: 0.8rem; color: var(--muted);
   display: flex; flex-wrap: wrap; justify-content: center; gap: 0.15rem 0.9rem; margin-top: 0.3rem; line-height: 1.5;
@@ -103,6 +108,7 @@ h4.doc-h { font-size: 1.06rem; }
 
 /* Photo and video posts: the medium alone, large and centred. */
 .doc-shape-image .doc-image-button img { max-height: 82vh; width: auto; }
+.doc-shape-image .doc-image[data-size] .doc-image-button img { max-height: none; width: var(--image-size); }
 .doc-shape-image .doc-caption { font-size: 0.98rem; }
 .doc-shape-video .doc-video-frame { max-width: none; }
 

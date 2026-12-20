@@ -1,6 +1,6 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import {
-  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, cleanNote, isBreak, isRefMark, isText, newId,
+  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, cleanImageSize, cleanNote, isBreak, isRefMark, isText, newId,
   type ArchiveListing, type Block, type Doc, type FileRef, type ImageExif, type Inline, type LinkBlock, type Ref, type Row,
   type TextRun, type VideoSource, type VideoPoster, type CodeSource, thumbnailBlock,
 } from "../../lib/doc/schema";
@@ -199,7 +199,7 @@ function blockNode(raw: unknown, refs: Set<string>, ids: Set<string>): PMNode | 
       if (!file) return null;
       return n.image.create({
         id, file, alt: str(o.alt, 500) ?? "", width: num(o.width, 1, 1e5) ?? null, height: num(o.height, 1, 1e5) ?? null,
-        exif: sanitizeExif(o.exif) ?? null,
+        exif: sanitizeExif(o.exif) ?? null, size: cleanImageSize(o.size) ?? null,
       }, caption(o.caption, refs));
     }
     case "video": {
@@ -315,6 +315,7 @@ export function nodeBlock(node: PMNode): Block | null {
       id, type: "image", file: a.file as FileRef, alt: a.alt as string, ...captionOf(node),
       ...(a.width ? { width: a.width as number } : {}), ...(a.height ? { height: a.height as number } : {}),
       ...(a.exif ? { exif: a.exif as ImageExif } : {}),
+      ...(cleanImageSize(a.size) ? { size: a.size as number } : {}),
     };
     case "video": return { id, type: "video", source: a.source as VideoSource, ...captionOf(node), ...(a.poster ? { poster: a.poster as VideoPoster } : {}) };
     case "code_block": return {

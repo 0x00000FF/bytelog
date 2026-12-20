@@ -91,7 +91,8 @@ function BlockView({ block, model }: { block: Block; model: DocModel }) {
     case "image": {
       const caption = model.captions.get(block.id);
       return (
-        <figure className="doc-figure doc-image" id={`b-${block.id}`}>
+        <figure className="doc-figure doc-image" id={`b-${block.id}`} data-size={block.size}
+          style={block.size ? ({ "--image-size": `${block.size}%` } as React.CSSProperties) : undefined}>
           <DocImage block={block} />
           {(caption || block.exif) && (
             <Caption kind="figure" n={caption?.n} runs={caption ? block.caption : undefined} model={model}>

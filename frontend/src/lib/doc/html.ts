@@ -109,7 +109,8 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
       case "image": {
         const exif = b.exif ? exifItems(b.exif, locale) : [];
         const cap = caption(b);
-        const size = `${b.width ? ` width="${b.width}"` : ""}${b.height ? ` height="${b.height}"` : ""}`;
+        const size = `${b.width ? ` width="${b.width}"` : ""}${b.height ? ` height="${b.height}"` : ""}`
+          + (b.size ? ` style="width:${b.size}%;height:auto"` : "");
         return `<figure><img src="${attr(abs(`/api/files/${encodeURIComponent(b.file.id)}`))}" alt="${attr(b.alt)}"${size}>`
           + (cap || exif.length ? (cap ? cap.replace("</figcaption>", exif.length ? `<br><small>${esc(exif.join(" · "))}</small></figcaption>` : "</figcaption>")
             : `<figcaption><small>${esc(exif.join(" · "))}</small></figcaption>`) : "")

@@ -65,6 +65,8 @@ export const editor: Messages["editor"] = {
   },
   image: {
     alt: "代替テキスト",
+    size: "画像サイズ",
+    natural: "元のサイズ",
   },
   code: {
     filename: "ファイル名",

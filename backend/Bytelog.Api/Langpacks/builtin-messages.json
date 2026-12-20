@@ -1340,7 +1340,9 @@
     "quote": "인용"
    },
    "image": {
-    "alt": "대체 텍스트"
+    "alt": "대체 텍스트",
+    "size": "이미지 크기",
+    "natural": "원래 크기"
    },
    "code": {
     "filename": "파일 이름",
@@ -3305,7 +3307,9 @@
     "quote": "Quote"
    },
    "image": {
-    "alt": "Alt text"
+    "alt": "Alt text",
+    "size": "Image size",
+    "natural": "Original size"
    },
    "code": {
     "filename": "File name",
@@ -5275,7 +5279,9 @@
     "quote": "引用"
    },
    "image": {
-    "alt": "代替テキスト"
+    "alt": "代替テキスト",
+    "size": "画像サイズ",
+    "natural": "元のサイズ"
    },
    "code": {
     "filename": "ファイル名",

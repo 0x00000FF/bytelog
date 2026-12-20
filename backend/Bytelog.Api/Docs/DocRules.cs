@@ -65,6 +65,8 @@ public static partial class DocRules
     public const int MaxRefNoteLength = 2000;
     /// <summary>A side note on a span of text (shown on hover or tap), one line.</summary>
     public const int MaxNoteLength = 1000;
+    /// <summary>An image's shown width: a whole percentage of its column (left out: its own size).</summary>
+    public const int MinImageSize = 10, MaxImageSize = 100;
     public const int MaxArchivePathLength = 1024;
     public const int MaxLanguageLength = 40;
     public const long MaxDimension = 100_000;
@@ -322,6 +324,12 @@ public static partial class DocRules
                     b[dim] = n;
                 }
                 if (o["exif"] is { } exif) b["exif"] = Exif(exif, path + ".exif");
+                if (o["size"] is not null)
+                {
+                    var size = Integer(o["size"], path + ".size");
+                    if (size is < MinImageSize or > MaxImageSize) throw Fail("doc.invalid", path + ".size");
+                    b["size"] = size;
+                }
                 break;
             }
             case "video":

@@ -136,6 +136,7 @@ export const schema = new Schema({
       content: "caption",
       attrs: {
         id, file: { default: null }, alt: { default: "" }, width: { default: null }, height: { default: null }, exif: { default: null },
+        size: { default: null },
       },
       isolating: true,
       parseDOM: [kindRule("image")],

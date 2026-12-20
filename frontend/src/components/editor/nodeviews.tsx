@@ -6,7 +6,7 @@ import type { EditorView, NodeView } from "prosemirror-view";
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/i18n/client";
-import type { CodeSource, FileRef, ImageExif, VideoPoster, VideoSource } from "@/lib/doc/schema";
+import { MAX_IMAGE_SIZE, MIN_IMAGE_SIZE, cleanImageSize, type CodeSource, type FileRef, type ImageExif, type VideoPoster, type VideoSource } from "@/lib/doc/schema";
 import { FileCard } from "../doc/FileCard";
 import { VideoPlayer } from "../doc/VideoPlayer";
 import { LANGUAGES, languageName } from "../doc/highlight";
@@ -212,6 +212,11 @@ export function exifParts(exif: ImageExif, locale: string): string[] {
 
 // ---- image ---------------------------------------------------------------------------------------------
 
+/** Sizes a dragged edge sticks to when it comes within 2% of one. */
+const SIZE_SNAPS = [25, 33, 50, 67, 75, 100];
+const clampSize = (n: number) => Math.min(MAX_IMAGE_SIZE, Math.max(MIN_IMAGE_SIZE, Math.round(n)));
+const snapSize = (n: number) => SIZE_SNAPS.find((p) => Math.abs(p - n) <= 2) ?? n;
+
 function ImageControls({ node }: { node: PMNode }) {
   const host = useHost();
   const { m, locale } = useI18n();
@@ -220,16 +225,84 @@ function ImageControls({ node }: { node: PMNode }) {
   const id = blockId(node);
   const exif = node.attrs.exif as ImageExif | null;
   const alt = node.attrs.alt as string;
+  const size = cleanImageSize(node.attrs.size) ?? null;
+  /** The size while an edge is being dragged (saved when it is let go). */
+  const [live, setLive] = useState<number | null>(null);
+  const [focused, setFocused] = useState(false);
+  const view = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const shown = live ?? size;
+
+  /** The image's width now as a share of its column (also when it has no size of its own). */
+  const current = () => {
+    const col = view.current?.getBoundingClientRect().width, w = frame.current?.getBoundingClientRect().width;
+    return col && w ? clampSize((w / col) * 100) : MAX_IMAGE_SIZE;
+  };
+  const save = (next: number | null) => { if (next !== size) host.setAttrs(id, { size: next }); };
+
+  /** Either edge: the image stays centred, so it grows by twice what the edge moves. */
+  const drag = (e: React.PointerEvent<HTMLSpanElement>, side: -1 | 1) => {
+    if (e.button !== 0 || !view.current || !frame.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const col = view.current.getBoundingClientRect().width;
+    const start = frame.current.getBoundingClientRect().width;
+    const x0 = e.clientX;
+    let next = clampSize((start / col) * 100), moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) < 3) return;
+      moved = true;
+      next = snapSize(clampSize(((start + side * 2 * (ev.clientX - x0)) / col) * 100));
+      setLive(next);
+    };
+    const stop = (ev: Event) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", stop);
+      handle.removeEventListener("pointercancel", stop);
+      window.removeEventListener("keydown", cancel, true);
+      setLive(null);
+      if (ev.type === "pointerup" && moved) save(next);
+    };
+    const cancel = (ev: KeyboardEvent) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); moved = false; stop(ev); } };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+    window.addEventListener("keydown", cancel, true);
+  };
+
+  /** The right edge is also a slider: arrows by 5% (Shift: 1%), Home/End, Delete for its own size. */
+  const keys = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 1 : 5;
+    const by: Record<string, number> = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step };
+    if (e.key in by && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); save(clampSize((size ?? current()) + by[e.key])); return; }
+    if (e.key === "Home") { e.preventDefault(); save(MIN_IMAGE_SIZE); return; }
+    if (e.key === "End") { e.preventDefault(); save(MAX_IMAGE_SIZE); return; }
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); save(null); return; }
+    fieldKeys(e, host, id);
+  };
+
   return (
-    <div className="ed-image-view" onFocus={() => selectOnFocus(host, id)}>
+    <div ref={view} className="ed-image-view" onFocus={() => selectOnFocus(host, id)}>
       {url
         ? (
-          // eslint-disable-next-line @next/next/no-img-element -- an uploaded (possibly decrypted) image
-          <img src={url} alt={alt} draggable={false}
-            onLoad={(e) => {
-              const img = e.currentTarget;
-              if (!node.attrs.width && img.naturalWidth) host.setAttrs(id, { width: img.naturalWidth, height: img.naturalHeight }, false);
-            }} />
+          <div ref={frame} className={`ed-image-frame${live !== null ? " resizing" : ""}`} data-size={shown ?? undefined}
+            style={shown ? ({ "--image-size": `${shown}%` } as React.CSSProperties) : undefined}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- an uploaded (possibly decrypted) image */}
+            <img src={url} alt={alt} draggable={false}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (!node.attrs.width && img.naturalWidth) host.setAttrs(id, { width: img.naturalWidth, height: img.naturalHeight }, false);
+              }} />
+            <span className="ed-resize ed-resize-start" aria-hidden="true" onPointerDown={(e) => drag(e, -1)} onDoubleClick={() => save(null)} />
+            <span className="ed-resize ed-resize-end" role="slider" tabIndex={0} aria-label={m.editor.image.size}
+              aria-valuemin={MIN_IMAGE_SIZE} aria-valuemax={MAX_IMAGE_SIZE} aria-valuenow={shown ?? undefined}
+              aria-valuetext={shown ? `${shown}%` : m.editor.image.natural}
+              onPointerDown={(e) => drag(e, 1)} onDoubleClick={() => save(null)} onKeyDown={keys}
+              onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
+            {(live !== null || focused) && <span className="ed-size-badge">{shown ? `${shown}%` : m.editor.image.natural}</span>}
+          </div>
         )
         : <div className="ed-image-loading"><span className="ed-upload-spinner" /></div>}
       {exif && (

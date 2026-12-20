@@ -13,6 +13,7 @@ const check = (name, cond, extra = "") => {
   console.log(`${cond ? "PASS" : "FAIL"} ${name}${!cond && extra !== "" ? `  [${typeof extra === "string" ? extra : JSON.stringify(extra)}]` : ""}`);
   if (!cond) fails++;
 };
+const near = (a, b, tol = 4) => Math.abs(a - b) <= tol;
 const LIGHT_BG = "rgb(251, 250, 247)";
 const DARK_BG = "rgb(23, 22, 20)";
 
@@ -114,17 +115,22 @@ try {
     check("system again: after a reload too", (await attr(page)) === null && (await bg(page)) === DARK_BG);
   });
 
-  await run("phone", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, async (page) => {
+  for (const width of [360, 390]) await run(`phone ${width}`, { viewport: { width, height: 844 }, hasTouch: true, isMobile: true }, async (page) => {
     await page.goto(`${WEB}/`);
     await menu(page).waitFor({ timeout: 60000 });
     const box = await menu(page).locator(".select-trigger").boundingBox();
     check("phone: the button is a 40px target", box && box.width >= 40 && box.height >= 40, box);
-    const head = await page.locator(".header-start").boundingBox();
-    check("phone: the header row fits the screen", head && head.x + head.width <= 390, head);
+    await page.locator(".nav .nav-link, .nav .profile-menu").first().waitFor();
+    const at = (sel) => page.locator(sel).first().boundingBox();
+    const [brand, nav, search, prefs] = await Promise.all([at(".brand"), at(".nav"), at(".search-box"), at(".header-prefs")]);
+    const mid = (b) => b.y + b.height / 2;
+    check("phone: the brand and the menu share the first row", near(mid(brand), mid(nav)) && nav.x + nav.width <= width - 10, { brand, nav });
+    check("phone: the search box, language and theme share the second row", near(mid(search), mid(prefs)) && mid(search) > mid(brand) + 20
+      && prefs.x >= search.x + search.width && prefs.x + prefs.width <= width - 10, { search, prefs });
     await menu(page).locator(".select-trigger").click();
     const list = await page.locator(".theme-menu .select-list").boundingBox();
-    check("phone: the list stays on screen", list && list.x >= 0 && list.x + list.width <= 390, list);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/theme-phone.png` });
+    check("phone: the list stays on screen", list && list.x >= 0 && list.x + list.width <= width, list);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/theme-phone-${width}.png` });
   });
 } finally {
   await browser.close();

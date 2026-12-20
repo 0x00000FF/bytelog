@@ -211,6 +211,17 @@ export interface ImageExif {
 }
 export interface ImageBlock extends BlockBase {
   type: "image"; file: FileRef; alt: string; caption?: Inline[]; width?: number; height?: number; exif?: ImageExif;
+  /**
+   * How wide it is shown: a whole percentage of its column (MIN_IMAGE_SIZE to MAX_IMAGE_SIZE),
+   * centred. Left out: its own size, no wider than the column.
+   */
+  size?: number;
+}
+export const MIN_IMAGE_SIZE = 10;
+export const MAX_IMAGE_SIZE = 100;
+/** A size as saved: a whole percentage in range, or undefined (its own size). */
+export function cleanImageSize(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= MIN_IMAGE_SIZE && raw <= MAX_IMAGE_SIZE ? raw : undefined;
 }
 export type VideoSource =
   | { file: FileRef }

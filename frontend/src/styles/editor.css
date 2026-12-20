@@ -97,6 +97,32 @@ h4.ed-heading { font-size: 1.06rem; line-height: 1.5; }
 
 figure.ed-image, figure.ed-video { margin: 0; }
 .ed-image-view img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px; }
+/* The image's box, sized like the post shows it: its own width (up to the column) or a share of it. */
+.ed-image-frame { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; }
+.ed-image-frame[data-size] { width: var(--image-size); }
+.ed-image-frame[data-size] img { width: 100%; }
+@media (max-width: 640px) {
+  .ed-image-frame[data-size] { width: max(var(--image-size), min(100%, 12rem)); }
+}
+/* Edges to drag, shown on the image under the pointer or in the block being edited. */
+.ed-resize {
+  position: absolute; top: 50%; left: 0.75rem; width: 0.45rem; height: min(3.25rem, 45%); transform: translate(-50%, -50%);
+  border-radius: 999px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); cursor: ew-resize; touch-action: none; outline: none;
+  opacity: 0; transition: opacity 0.15s, background-color 0.15s;
+}
+.ed-resize::before { content: ""; position: absolute; inset: -0.5rem -0.8rem; }
+.ed-resize-end { left: calc(100% - 0.75rem); }
+.ed-image:is(:hover, .ed-active, .ProseMirror-selectednode) .ed-resize, .ed-image-frame.resizing .ed-resize, .ed-resize:focus-visible { opacity: 1; }
+.ed-resize:hover, .ed-resize:focus-visible, .ed-image-frame.resizing .ed-resize { background: var(--accent); border-color: var(--accent); }
+.ed-image-frame.resizing { cursor: ew-resize; }
+.ed-size-badge {
+  position: absolute; top: 0.5rem; right: 0.5rem; padding: 0.1rem 0.5rem; border-radius: 999px; pointer-events: none;
+  background: rgb(0 0 0 / 0.65); color: #fff; font-family: var(--font-ui), sans-serif; font-size: 0.75rem; font-variant-numeric: tabular-nums;
+}
+@media (pointer: coarse) {
+  .ed-resize { width: 0.6rem; height: min(3.75rem, 50%); }
+}
 .ed-image-loading { display: flex; align-items: center; justify-content: center; min-height: 8rem; background: color-mix(in srgb, var(--line) 40%, transparent); border-radius: 4px; }
 .ed-alt {
   display: block; width: 100%; margin-top: 0.35rem; font-family: var(--font-ui), sans-serif; font-size: 0.82rem; padding: 0.2rem 0.5rem !important;

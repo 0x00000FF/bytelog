@@ -177,11 +177,17 @@ button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.9
 /* Narrow screens: the search box takes its own full-width row under the brand and menu. */
 @media (max-width: 640px) {
   .header-inner { row-gap: 0.55rem; column-gap: 0.75rem; padding-top: 0.85rem; padding-bottom: 0.85rem; flex-wrap: wrap; }
-  .header-start { gap: 0.9rem; }
+  /*
+   * Two rows: the brand and the menu, then the search box with the language and theme menus
+   * beside it (one row has no room for all of them on a phone).
+   */
+  .header-start { display: contents; }
   .header-start .language-menu .select-value { display: none; }
-  .nav { gap: 0.9rem; margin-left: auto; }
+  .brand { order: 1; }
+  .nav { order: 2; gap: 0.9rem; margin-left: auto; }
   .nav-label { display: none; }
-  .search-box { order: 3; flex-basis: 100%; max-width: none; margin-left: 0; }
+  .search-box { order: 3; flex: 1 1 calc(100% - 6.5rem); max-width: none; margin-left: 0; }
+  .header-prefs { order: 4; }
 }
 .search-box input[type="search"] { padding-right: 2.4rem; height: 2.25rem; border-radius: 999px; }
 .search-box button { position: absolute; right: 0.25rem; background: none; border: none; color: var(--muted); padding: 0.35rem 0.6rem; }

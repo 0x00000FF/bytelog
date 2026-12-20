@@ -65,6 +65,8 @@ export const editor = {
   },
   image: {
     alt: "대체 텍스트",
+    size: "이미지 크기",
+    natural: "원래 크기",
   },
   code: {
     filename: "파일 이름",
