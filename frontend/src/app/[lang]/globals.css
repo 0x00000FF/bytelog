@@ -196,6 +196,16 @@ button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.9
 mark { background: var(--accent-soft); color: inherit; padding: 0 0.1em; border-radius: 2px; }
 
 .page-title { font-size: 1.5rem; margin: 0 0 1.5rem; }
+/* A list's heading (when it has one) and, on the right, the write button for those who may write. */
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 1.5rem; }
+.list-head:empty { display: none; }
+.list-head > .page-title { margin: 0; min-width: 0; }
+.list-write {
+  margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.95rem;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent); color: var(--bg);
+  font-family: var(--font-ui), sans-serif; font-size: 0.92rem; font-weight: 600; white-space: nowrap;
+}
+.list-write:hover, .list-write:focus-visible { filter: brightness(0.92); text-decoration: none; }
 
 /* ---- plain text ------------------------------------------------------------------------------ */
 

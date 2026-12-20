@@ -4,6 +4,7 @@ import { getSite } from "@/lib/site";
 import { notFound } from "next/navigation";
 import { cache, Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
+import { WriteButton } from "@/components/WriteButton";
 import { Loading } from "@/components/Loading";
 import { Icon, faChevronRight, faFolder, faFolderOpen } from "@/components/icons";
 import { getI18n, getLocale } from "@/i18n/server";
@@ -53,7 +54,12 @@ async function Heading({ params }: { params: Params }) {
           </ol>
         </nav>
       )}
-      <h1 className="page-title"><Icon icon={faFolder} /> {category.name}</h1>
+      <div className="list-head">
+        <h1 className="page-title"><Icon icon={faFolder} /> {category.name}</h1>
+        <Suspense fallback={null}>
+          <WriteButton category={category.slug} />
+        </Suspense>
+      </div>
       {children.length > 0 && (
         <ul className="category-children" aria-label={m.pages.category.subcategories}>
           {children.map((c) => (

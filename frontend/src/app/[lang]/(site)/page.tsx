@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { EntryList } from "@/components/EntryList";
 import { Loading } from "@/components/Loading";
 import { Icon, faTag } from "@/components/icons";
+import { WriteButton } from "@/components/WriteButton";
 import { getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { EntrySummary, Page } from "@/lib/types";
@@ -26,9 +27,14 @@ async function Entries({ searchParams }: { searchParams: SearchParams }) {
 export default function Home({ searchParams }: PageProps<"/[lang]">) {
   return (
     <>
-      <Suspense fallback={null}>
-        <TagHeading searchParams={searchParams} />
-      </Suspense>
+      <div className="list-head">
+        <Suspense fallback={null}>
+          <TagHeading searchParams={searchParams} />
+        </Suspense>
+        <Suspense fallback={null}>
+          <WriteButton />
+        </Suspense>
+      </div>
       <Suspense fallback={<Loading />}>
         <Entries searchParams={searchParams} />
       </Suspense>
