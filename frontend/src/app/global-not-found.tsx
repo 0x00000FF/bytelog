@@ -7,6 +7,7 @@ import { batang, dotum } from "./[lang]/fonts";
 import NotFound from "./[lang]/not-found";
 import { SiteFrame } from "./[lang]/layout";
 import { getPack } from "@/i18n/server";
+import { getTheme } from "@/lib/theme-server";
 
 /**
  * Addresses no route claims, and the setup wizard's once installed (the proxy sends them to one):
@@ -22,9 +23,9 @@ export const metadata: Metadata = { title: "404", robots: { index: false } };
 
 export default async function GlobalNotFound() {
   await connection();
-  const pack = await getPack();
+  const [pack, theme] = await Promise.all([getPack(), getTheme()]);
   return (
-    <html lang={pack.code} dir={pack.dir} className={`${dotum.variable} ${batang.variable}`}>
+    <html lang={pack.code} dir={pack.dir} data-theme={theme} className={`${dotum.variable} ${batang.variable}`}>
       <body>
         <SiteFrame>
           <NotFound />

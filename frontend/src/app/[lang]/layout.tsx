@@ -8,6 +8,7 @@ import "@/styles/mobile.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
 import { LanguageMenu } from "@/components/LanguageMenu";
+import { ThemeMenu } from "@/components/ThemeMenu";
 import { SearchBox, SearchBoxFallback } from "@/components/SearchBox";
 import { VisitTracker } from "@/components/VisitTracker";
 import { Icon, faFeather } from "@/components/icons";
@@ -16,6 +17,7 @@ import { BUILTIN_LOCALES } from "@/i18n/config";
 import { getMessages, getPacks } from "@/i18n/load";
 import { getLocale, getPack } from "@/i18n/server";
 import { getSite, ogBase, siteIconUrl, siteUrl } from "@/lib/site";
+import { getTheme } from "@/lib/theme-server";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 
 /**
@@ -62,7 +64,7 @@ export async function generateMetadata(): Promise<Metadata> {
 /** What every page sits in: providers and the header. Also the global 404 page's (app/global-not-found). */
 export async function SiteFrame({ children }: { children: React.ReactNode }) {
   await connection();
-  const [locale, site, { packs }] = await Promise.all([getLocale(), getSite(), getPacks()]);
+  const [locale, site, { packs }, theme] = await Promise.all([getLocale(), getSite(), getPacks(), getTheme()]);
   return (
     <I18nProvider locale={locale} messages={await getMessages(locale)} packs={packs}>
       <ConfirmProvider>
@@ -75,7 +77,10 @@ export async function SiteFrame({ children }: { children: React.ReactNode }) {
               <Link href="/" className="brand">
                 <Icon icon={faFeather} /> {site.name}
               </Link>
-              <LanguageMenu />
+              <div className="header-prefs">
+                <LanguageMenu />
+                <ThemeMenu theme={theme} />
+              </div>
             </div>
             <Suspense fallback={<SearchBoxFallback />}>
               <SearchBox />
@@ -92,9 +97,9 @@ export async function SiteFrame({ children }: { children: React.ReactNode }) {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
-  const pack = await getPack();
+  const [pack, theme] = await Promise.all([getPack(), getTheme()]);
   return (
-    <html lang={pack.code} dir={pack.dir} className={`${dotum.variable} ${batang.variable}`}>
+    <html lang={pack.code} dir={pack.dir} data-theme={theme} className={`${dotum.variable} ${batang.variable}`}>
       <body>
         <SiteFrame>{children}</SiteFrame>
       </body>

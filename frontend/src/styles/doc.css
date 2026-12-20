@@ -1,45 +1,26 @@
 /*
  * Post documents (format "doc"): the published page, protected posts after decryption, feeds'
  * class names, and the editor's shared pieces (file cards, archive trees, previews, code colours).
- * Dark mode follows the site: prefers-color-scheme.
+ * Dark mode follows the site's color-scheme (light-dark() pairs).
  */
 
 :root {
-  --doc-code-bg: #ffffff;
-  --doc-code-fg: #000000;
-  --doc-code-bar: #f3f3f3;
-  --doc-flash: rgba(255, 196, 0, 0.38);
+  --doc-code-bg: light-dark(#ffffff, #1e1e1e);
+  --doc-code-fg: light-dark(#000000, #dcdcdc);
+  --doc-code-bar: light-dark(#f3f3f3, #2a2a2a);
+  --doc-flash: light-dark(rgba(255, 196, 0, 0.38), rgba(255, 196, 0, 0.24));
   --doc-gap: 1.5rem;
 
   /* Named shades (tables): background and text tones per theme. */
-  --shade-gray-bg: #eeede9;   --shade-gray-fg: #57534c;
-  --shade-red-bg: #fbe4e1;    --shade-red-fg: #b3261e;
-  --shade-orange-bg: #fcebd9; --shade-orange-fg: #a6520b;
-  --shade-yellow-bg: #fbf3cf; --shade-yellow-fg: #7f6400;
-  --shade-green-bg: #e2f2e6;  --shade-green-fg: #23703f;
-  --shade-teal-bg: #ddf1ef;   --shade-teal-fg: #136a63;
-  --shade-blue-bg: #e1ecfb;   --shade-blue-fg: #1f5bb5;
-  --shade-purple-bg: #ece5f8; --shade-purple-fg: #6440a8;
-  --shade-pink-bg: #f9e3ef;   --shade-pink-fg: #a3336f;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --doc-code-bg: #1e1e1e;
-    --doc-code-fg: #dcdcdc;
-    --doc-code-bar: #2a2a2a;
-    --doc-flash: rgba(255, 196, 0, 0.24);
-
-    --shade-gray-bg: #34322e;   --shade-gray-fg: #c9c4bb;
-    --shade-red-bg: #4a2522;    --shade-red-fg: #ff9a90;
-    --shade-orange-bg: #4a3120; --shade-orange-fg: #ffb877;
-    --shade-yellow-bg: #463d17; --shade-yellow-fg: #f0d66a;
-    --shade-green-bg: #213b2a;  --shade-green-fg: #8ddba5;
-    --shade-teal-bg: #1c3a37;   --shade-teal-fg: #7fd6cc;
-    --shade-blue-bg: #1f3150;   --shade-blue-fg: #9cc2ff;
-    --shade-purple-bg: #342a4a; --shade-purple-fg: #c7acff;
-    --shade-pink-bg: #47243a;   --shade-pink-fg: #ff9fd0;
-  }
+  --shade-gray-bg: light-dark(#eeede9, #34322e);   --shade-gray-fg: light-dark(#57534c, #c9c4bb);
+  --shade-red-bg: light-dark(#fbe4e1, #4a2522);    --shade-red-fg: light-dark(#b3261e, #ff9a90);
+  --shade-orange-bg: light-dark(#fcebd9, #4a3120); --shade-orange-fg: light-dark(#a6520b, #ffb877);
+  --shade-yellow-bg: light-dark(#fbf3cf, #463d17); --shade-yellow-fg: light-dark(#7f6400, #f0d66a);
+  --shade-green-bg: light-dark(#e2f2e6, #213b2a);  --shade-green-fg: light-dark(#23703f, #8ddba5);
+  --shade-teal-bg: light-dark(#ddf1ef, #1c3a37);   --shade-teal-fg: light-dark(#136a63, #7fd6cc);
+  --shade-blue-bg: light-dark(#e1ecfb, #1f3150);   --shade-blue-fg: light-dark(#1f5bb5, #9cc2ff);
+  --shade-purple-bg: light-dark(#ece5f8, #342a4a); --shade-purple-fg: light-dark(#6440a8, #c7acff);
+  --shade-pink-bg: light-dark(#f9e3ef, #47243a);   --shade-pink-fg: light-dark(#a3336f, #ff9fd0);
 }
 
 /* ---- document and layout ------------------------------------------------------------------ */
@@ -155,42 +136,40 @@ h4.doc-h { font-size: 1.06rem; }
 .doc-copy:hover { color: var(--text); border-color: var(--muted); }
 .doc-copy.done { color: var(--added); border-color: var(--added); }
 
-/* Visual Studio (light) — highlight.js "vs" */
+/*
+ * Visual Studio (light, highlight.js "vs") and Visual Studio 2015 (dark, "vs2015"): each token's
+ * colour is a light-dark() pair, so code follows the site's theme like everything else.
+ */
 .hljs { background: var(--doc-code-bg); color: var(--doc-code-fg); }
-.hljs-comment, .hljs-quote, .hljs-variable { color: #008000; }
-.hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-name, .hljs-tag { color: #00f; }
-.hljs-string, .hljs-title, .hljs-section, .hljs-attribute, .hljs-literal, .hljs-template-tag,
-.hljs-template-variable, .hljs-type, .hljs-addition { color: #a31515; }
-.hljs-deletion, .hljs-selector-attr, .hljs-selector-pseudo, .hljs-meta { color: #2b91af; }
-.hljs-doctag { color: #808080; }
-.hljs-attr { color: #f00; }
-.hljs-symbol, .hljs-bullet, .hljs-link { color: #00b0e8; }
+.hljs-comment, .hljs-quote { color: light-dark(#008000, #57a64a); font-style: italic; }
+.hljs-variable { color: light-dark(#008000, #bd63c5); }
+.hljs-template-variable { color: light-dark(#a31515, #bd63c5); }
+.hljs-keyword, .hljs-name { color: light-dark(#00f, #569cd6); }
+.hljs-built_in { color: light-dark(#00f, #4ec9b0); }
+.hljs-tag { color: light-dark(#00f, #9b9b9b); }
+.hljs-selector-tag { color: light-dark(#00f, #d7ba7d); }
+.hljs-string { color: light-dark(#a31515, #d69d85); }
+.hljs-title { color: light-dark(#a31515, #dcdcdc); }
+.hljs-section { color: light-dark(#a31515, gold); }
+.hljs-attribute { color: light-dark(#a31515, #9cdcfe); }
+.hljs-literal { color: light-dark(#a31515, #569cd6); }
+.hljs-template-tag { color: light-dark(#a31515, #9a5334); }
+.hljs-type { color: light-dark(#a31515, #4ec9b0); }
+.hljs-meta { color: light-dark(#2b91af, #9b9b9b); }
+.hljs-meta .hljs-keyword { color: light-dark(#00f, #9b9b9b); }
+.hljs-selector-attr, .hljs-selector-pseudo { color: light-dark(#2b91af, #d7ba7d); }
+.hljs-selector-id, .hljs-selector-class { color: light-dark(var(--doc-code-fg), #d7ba7d); }
+.hljs-doctag { color: light-dark(#808080, #608b4e); }
+.hljs-attr { color: light-dark(#f00, #9cdcfe); }
+.hljs-symbol { color: light-dark(#00b0e8, #569cd6); }
+.hljs-bullet { color: light-dark(#00b0e8, #d7ba7d); }
+.hljs-link { color: light-dark(#00b0e8, #569cd6); text-decoration: underline; }
+.hljs-number, .hljs-class { color: light-dark(var(--doc-code-fg), #b8d7a3); }
+.hljs-regexp { color: light-dark(var(--doc-code-fg), #9a5334); }
+.hljs-addition { color: light-dark(#a31515, var(--doc-code-fg)); background-color: light-dark(transparent, #144212); display: inline-block; width: 100%; }
+.hljs-deletion { color: light-dark(#2b91af, var(--doc-code-fg)); background-color: light-dark(transparent, #600); display: inline-block; width: 100%; }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: bold; }
-
-/* Visual Studio 2015 (dark) — highlight.js "vs2015"; the light colours are reset first. */
-@media (prefers-color-scheme: dark) {
-  .hljs [class^="hljs-"], .hljs [class*=" hljs-"] { color: inherit; font-style: normal; background-color: transparent; }
-  .hljs .hljs-keyword, .hljs .hljs-literal, .hljs .hljs-symbol, .hljs .hljs-name { color: #569cd6; }
-  .hljs .hljs-link { color: #569cd6; text-decoration: underline; }
-  .hljs .hljs-built_in, .hljs .hljs-type { color: #4ec9b0; }
-  .hljs .hljs-number, .hljs .hljs-class { color: #b8d7a3; }
-  .hljs .hljs-string, .hljs .hljs-meta .hljs-string { color: #d69d85; }
-  .hljs .hljs-regexp, .hljs .hljs-template-tag { color: #9a5334; }
-  .hljs .hljs-subst, .hljs .hljs-function, .hljs .hljs-title, .hljs .hljs-params, .hljs .hljs-formula { color: #dcdcdc; }
-  .hljs .hljs-comment, .hljs .hljs-quote { color: #57a64a; font-style: italic; }
-  .hljs .hljs-doctag { color: #608b4e; }
-  .hljs .hljs-meta, .hljs .hljs-meta .hljs-keyword, .hljs .hljs-tag { color: #9b9b9b; }
-  .hljs .hljs-variable, .hljs .hljs-template-variable { color: #bd63c5; }
-  .hljs .hljs-attr, .hljs .hljs-attribute { color: #9cdcfe; }
-  .hljs .hljs-section { color: gold; }
-  .hljs .hljs-emphasis { font-style: italic; }
-  .hljs .hljs-strong { font-weight: bold; }
-  .hljs .hljs-bullet, .hljs .hljs-selector-tag, .hljs .hljs-selector-id, .hljs .hljs-selector-class,
-  .hljs .hljs-selector-attr, .hljs .hljs-selector-pseudo { color: #d7ba7d; }
-  .hljs .hljs-addition { background-color: #144212; display: inline-block; width: 100%; }
-  .hljs .hljs-deletion { background-color: #600; display: inline-block; width: 100%; }
-}
 
 /* ---- tables --------------------------------------------------------------------------------- */
 

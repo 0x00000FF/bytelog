@@ -2,22 +2,12 @@
    light passes all gates on #fff (slot 2 contrast 2.88:1 → relief: legend + tooltip + table view);
    dark passes all gates on #1f1e1b. */
 .viz-root {
-  --viz-surface: #ffffff;
-  --viz-grid: #ecebe7;
-  --viz-text: #1f1d1a;
-  --viz-text-2: #6f6a62;
-  --series-1: #257de0;
-  --series-2: #f47230;
-}
-@media (prefers-color-scheme: dark) {
-  .viz-root {
-    --viz-surface: #1f1e1b;
-    --viz-grid: #34312c;
-    --viz-text: #ece8e1;
-    --viz-text-2: #a19b91;
-    --series-1: #338ced;
-    --series-2: #e76624;
-  }
+  --viz-surface: light-dark(#ffffff, #1f1e1b);
+  --viz-grid: light-dark(#ecebe7, #34312c);
+  --viz-text: light-dark(#1f1d1a, #ece8e1);
+  --viz-text-2: light-dark(#6f6a62, #a19b91);
+  --series-1: light-dark(#257de0, #338ced);
+  --series-2: light-dark(#f47230, #e76624);
 }
 
 .viz-card { margin: 0; background: var(--viz-surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.25rem; position: relative; }

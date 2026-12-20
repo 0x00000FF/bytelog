@@ -70,7 +70,7 @@ form.new-category.new-category > input:not([type="checkbox"]) { padding-top: 0.5
 @media (pointer: coarse) {
   /* Controls that grow: the box itself becomes 40px. */
   .brand { min-height: 2.5rem; }
-  .header-start .language-menu .select-trigger { height: 2.5rem; min-width: 2.5rem; justify-content: center; }
+  .header-start :is(.language-menu, .theme-menu) .select-trigger { height: 2.5rem; min-width: 2.5rem; justify-content: center; }
   .nav > .nav-link { min-height: 2.5rem; min-width: 2.5rem; justify-content: center; }
   .search-box input[type="search"] { height: 2.5rem; }
   .search-box button { right: 0; width: 2.5rem; height: 2.5rem; padding: 0; justify-content: center; }

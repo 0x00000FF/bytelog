@@ -48,6 +48,12 @@
    "account": "계정",
    "logout": "로그아웃",
    "language": "언어",
+   "theme": "화면 테마",
+   "themes": {
+    "system": "시스템 설정",
+    "light": "라이트",
+    "dark": "다크"
+   },
    "guestbook": "방명록"
   },
   "entry": {
@@ -2001,6 +2007,12 @@
    "account": "Account",
    "logout": "Log out",
    "language": "Language",
+   "theme": "Theme",
+   "themes": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+   },
    "guestbook": "Guestbook"
   },
   "entry": {
@@ -3973,6 +3985,12 @@
    "account": "アカウント",
    "logout": "ログアウト",
    "language": "言語",
+   "theme": "テーマ",
+   "themes": {
+    "system": "システム設定",
+    "light": "ライト",
+    "dark": "ダーク"
+   },
    "guestbook": "ゲストブック"
   },
   "entry": {

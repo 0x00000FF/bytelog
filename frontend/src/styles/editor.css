@@ -263,14 +263,11 @@ a.ed-embed-source:hover { text-decoration: underline; }
 .ed-block { transition: background-color 0.12s ease, box-shadow 0.12s ease; }
 /* A soft tint over the block's own padding and a thin bar just inside its left edge, clear of the text. */
 .ed-block.ed-active {
-  background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+  background-color: light-dark(color-mix(in srgb, var(--accent) 5%, transparent), color-mix(in srgb, var(--accent) 9%, transparent));
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 70%, transparent);
 }
 .ed-block.ed-active.ProseMirror-selectednode {
   box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 70%, transparent), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
-}
-@media (prefers-color-scheme: dark) {
-  .ed-block.ed-active { background-color: color-mix(in srgb, var(--accent) 9%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ed-block { transition: none; }
@@ -282,9 +279,6 @@ a.ed-embed-source:hover { text-decoration: underline; }
  */
 .ed-block.ed-active:is(.ed-image, .ed-video, .ed-table, .ed-code-block, .ed-file, .ed-link-card, .ed-math, .ed-upload, .ed-divider) {
   background-color: transparent;
-}
-@media (prefers-color-scheme: dark) {
-  .ed-block.ed-active:is(.ed-image, .ed-video, .ed-table, .ed-code-block, .ed-file, .ed-link-card, .ed-math, .ed-upload, .ed-divider) { background-color: transparent; }
 }
 .ed-poster-frame { display: block; width: 12rem; max-width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; flex: none; }
 

@@ -1,39 +1,30 @@
 /* bytelog — UI and titles in KoPubWorld 돋움 (--font-ui), entry text in KoPubWorld 바탕 (--font-body). */
 
 :root {
-  --bg: #fbfaf7;
-  --surface: #ffffff;
-  --text: #1f1d1a;
-  --muted: #6f6a62;
-  --line: #e6e1d8;
-  --accent: #8a4b2a;
-  --accent-soft: #f4e9e1;
-  --danger: #b3261e;
-  --warn: #8a6100;
-  --added: #2e7d4f;
+  --bg: light-dark(#fbfaf7, #171614);
+  --surface: light-dark(#ffffff, #1f1e1b);
+  --text: light-dark(#1f1d1a, #ece8e1);
+  --muted: light-dark(#6f6a62, #a19b91);
+  --line: light-dark(#e6e1d8, #34312c);
+  --accent: light-dark(#8a4b2a, #e0a07a);
+  --accent-soft: light-dark(#f4e9e1, #3a2a20);
+  --danger: light-dark(#b3261e, #ff8a80);
+  --warn: light-dark(#8a6100, #e6b84f);
+  --added: light-dark(#2e7d4f, #7ccf9c);
   --radius: 8px;
   --page-max: 1500px;
   --sidebar: 280px;
   /* The page's side margin, everywhere: the header, pages, the sticky bar, sign-in cards. */
   --gutter: clamp(1.25rem, 4.5vw, 4rem);
-  color-scheme: light;
+  /*
+   * Light or dark: the visitor's system by default, or what they picked in the header (the theme
+   * cookie, rendered as data-theme on <html>). Every colour is a light-dark() pair, so the one
+   * color-scheme switch turns them all.
+   */
+  color-scheme: light dark;
 }
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #171614;
-    --surface: #1f1e1b;
-    --text: #ece8e1;
-    --muted: #a19b91;
-    --line: #34312c;
-    --accent: #e0a07a;
-    --accent-soft: #3a2a20;
-    --danger: #ff8a80;
-    --warn: #e6b84f;
-    --added: #7ccf9c;
-    color-scheme: dark;
-  }
-}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 * { box-sizing: border-box; }
 
@@ -170,13 +161,17 @@ button.danger:not(.link-button):not(.icon-button):hover { filter: brightness(0.9
 .header-start { display: flex; align-items: center; gap: 1.75rem; min-width: 0; }
 .brand { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; font-size: 1.15rem; line-height: 1; color: var(--text); letter-spacing: -0.01em; white-space: nowrap; }
 .brand svg { flex: none; }
-.header-start .language-menu .select-trigger { display: inline-flex; align-items: center; height: 2rem; padding-left: 0.5rem; padding-right: 0.5rem; }
+.header-prefs { display: flex; align-items: center; gap: 0.25rem; }
+.header-start :is(.language-menu, .theme-menu) .select-trigger { display: inline-flex; align-items: center; height: 2rem; padding-left: 0.5rem; padding-right: 0.5rem; }
 .brand:hover { text-decoration: none; }
 .nav { display: flex; gap: 1.4rem; align-items: center; flex-wrap: nowrap; }
 .nav-link { display: inline-flex; align-items: center; gap: 0.4rem; line-height: 1; white-space: nowrap; }
 .nav-link { color: var(--muted); font-size: 0.92rem; }
 .nav-link:hover { color: var(--text); text-decoration: none; }
 .language-menu .select-trigger { font-size: 0.92rem; }
+/* The theme menu shows its icon only; the list names the choices. */
+.theme-menu .select-value { display: none; }
+.theme-menu .select-list { white-space: nowrap; }
 
 .search-box { display: flex; align-items: center; flex: 1; max-width: 24rem; margin-left: auto; position: relative; }
 /* Narrow screens: the search box takes its own full-width row under the brand and menu. */

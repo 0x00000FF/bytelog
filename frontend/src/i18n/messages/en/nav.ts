@@ -9,5 +9,7 @@ export const nav: Messages["nav"] = {
   account: "Account",
   logout: "Log out",
   language: "Language",
+  theme: "Theme",
+  themes: { system: "System", light: "Light", dark: "Dark" },
   guestbook: "Guestbook",
 };
