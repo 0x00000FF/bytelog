@@ -29,7 +29,7 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         Viewer? viewer = null)
     {
         var (rows, total) = await entries.ListRootsAsync(
-            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName, lang);
+            (page - 1) * pageSize, pageSize, ExcerptLength, tag, category, onlyAuthorId, authorName, lang, viewer?.UserId);
         var parts = await entries.GetPartsAsync(rows.Select(r => r.Id).ToList(), includeReferences: false);
         var items = rows.Select(r => new EntrySummaryDto(
             r.PublicId, r.Visibility, CategoryOf(r), r.Title ?? "",

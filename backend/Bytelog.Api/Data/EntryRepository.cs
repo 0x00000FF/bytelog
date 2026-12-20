@@ -202,19 +202,21 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
 
     /// <summary>
     /// Top-level entries, newest first, with a body excerpt and the number of listed replies.
-    /// Without <paramref name="authorId"/>: the public front page (public and protected only).
-    /// With it: that author's own entries of every visibility.
+    /// Without <paramref name="authorId"/>: the public lists (public and protected), plus the
+    /// <paramref name="viewerId"/>'s own posts of every visibility (private and unlisted ones are
+    /// theirs to find). With it: that author's own entries of every visibility.
     /// With <paramref name="lang"/>: a post with a finished translation into it shows that title and excerpt.
     /// A <paramref name="category"/> takes in the posts of its descendants too.
     /// </summary>
     public async Task<(IReadOnlyList<EntryRow> Items, long Total)> ListRootsAsync(
         int offset, int limit, int excerptLength, string? tag, string? category, long? authorId, string? authorName = null,
-        string? lang = null)
+        string? lang = null, long? viewerId = null)
     {
         await using var conn = await db.OpenConnectionAsync();
         const string filter = """
             e.parent_id IS NULL AND e.deleted_at IS NULL AND e.kind = 'post'
-            AND (CASE WHEN @authorId::bigint IS NULL THEN e.visibility IN ('public', 'protected')
+            AND (CASE WHEN @authorId::bigint IS NULL
+                      THEN e.visibility IN ('public', 'protected') OR e.author_id = @viewerId::bigint
                       ELSE e.author_id = @authorId::bigint END)
             AND (@tag::text IS NULL OR EXISTS (
                 SELECT 1 FROM entry_tags et JOIN tags t ON t.id = et.tag_id
@@ -227,7 +229,7 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
                 SELECT id FROM sub))
             AND (@authorName::text IS NULL OR e.author_id = (SELECT id FROM users WHERE lower(username) = lower(@authorName::text)))
             """;
-        var args = new { offset, limit, excerptLength, tag, category, authorId, authorName, lang };
+        var args = new { offset, limit, excerptLength, tag, category, authorId, authorName, lang, viewerId };
         var items = await conn.QueryAsync<EntryRow>($"""
             SELECT e.id, e.public_id, e.depth, e.author_id, u.username AS author_username, u.display_name AS author_display_name, u.avatar_file_id AS author_avatar_file_id,
                    u.kind AS author_kind, u.provider AS author_provider, u.external_avatar_url AS author_external_avatar_url,
