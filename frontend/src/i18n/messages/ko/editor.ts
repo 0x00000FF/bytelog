@@ -32,6 +32,7 @@ export const editor = {
     code: "인라인 코드",
     link: "링크",
     cite: "인용 표시",
+    note: "주석 달기",
     insert: "블록 추가",
     undo: "실행 취소",
     redo: "다시 실행",
@@ -77,6 +78,11 @@ export const editor = {
     refresh: "다시 불러오기",
     removeImage: "이미지 빼기",
     open: "새 창에서 열기",
+  },
+  note: {
+    text: "주석 내용",
+    apply: "적용",
+    remove: "주석 제거",
   },
   video: {
     url: "YouTube 또는 Vimeo 주소",

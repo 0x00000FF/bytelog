@@ -76,7 +76,7 @@ public static class GuestbookRules
         return null;
     }
 
-    /// <summary>Text and line breaks only: no marks, links or citations.</summary>
+    /// <summary>Text and line breaks only: no marks, notes, links or citations.</summary>
     private static string? CheckInlines(JsonArray? runs, string path)
     {
         foreach (var x in runs ?? [])
@@ -84,6 +84,7 @@ public static class GuestbookRules
             if (x is not JsonObject run) return $"guestbook.block|{path}";
             if (run.ContainsKey("ref")) return $"guestbook.citation|{path}";
             if (run.ContainsKey("href")) return $"guestbook.link|{path}";
+            if (run.ContainsKey("note")) return $"guestbook.mark|{path}";
             if (Marks.Any(run.ContainsKey)) return $"guestbook.mark|{path}";
         }
         return null;

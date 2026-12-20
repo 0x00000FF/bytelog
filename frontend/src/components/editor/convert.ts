@@ -1,6 +1,6 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import {
-  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, isBreak, isRefMark, isText, newId,
+  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, cleanNote, isBreak, isRefMark, isText, newId,
   type ArchiveListing, type Block, type Doc, type FileRef, type ImageExif, type Inline, type LinkBlock, type Ref, type Row,
   type TextRun, type VideoSource, type VideoPoster, type CodeSource, thumbnailBlock,
 } from "../../lib/doc/schema";
@@ -136,6 +136,8 @@ export function sanitizeInlines(raw: unknown, refs?: Set<string>): Inline[] {
     for (const k of ["b", "i", "u", "s", "code"] as const) if (o[k] === true) marks[k] = true;
     const href = typeof o.href === "string" ? safeHref(o.href) : null;
     if (href) marks.href = href;
+    const note = typeof o.note === "string" ? cleanNote(o.note) : null;
+    if (note) marks.note = note;
     o.t.replace(/\r\n?/g, "\n").split("\n").forEach((line, i) => {
       if (i > 0) out.push({ br: true });
       if (line) out.push({ t: line, ...marks });
@@ -149,6 +151,7 @@ export function sanitizeInlines(raw: unknown, refs?: Set<string>): Inline[] {
 function marksOf(run: TextRun): Mark[] {
   const m: Mark[] = [];
   if (run.href) m.push(schema.marks.link.create({ href: run.href }));
+  if (run.note) m.push(schema.marks.note.create({ text: run.note }));
   if (run.b) m.push(schema.marks.b.create());
   if (run.i) m.push(schema.marks.i.create());
   if (run.u) m.push(schema.marks.u.create());
@@ -275,6 +278,7 @@ export function nodeInlines(node: PMNode): Inline[] {
     const run: TextRun = { t: child.text };
     for (const m of child.marks) {
       if (m.type === schema.marks.link) run.href = m.attrs.href as string;
+      else if (m.type === schema.marks.note) { const note = cleanNote(m.attrs.text as string); if (note) run.note = note; }
       else (run as unknown as Record<string, true>)[m.type.name] = true;
     }
     const last = out[out.length - 1];
@@ -283,7 +287,7 @@ export function nodeInlines(node: PMNode): Inline[] {
   });
   return out;
 }
-const sameMarks = (a: TextRun, b: TextRun) => a.b === b.b && a.i === b.i && a.u === b.u && a.s === b.s && a.code === b.code && a.href === b.href;
+const sameMarks = (a: TextRun, b: TextRun) => a.b === b.b && a.i === b.i && a.u === b.u && a.s === b.s && a.code === b.code && a.href === b.href && a.note === b.note;
 
 const captionOf = (node: PMNode): { caption?: Inline[] } => {
   let cap: PMNode | null = null;

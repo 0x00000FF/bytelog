@@ -1,4 +1,4 @@
-import { isBreak, isRefMark, type Inline, type TextRun } from "@/lib/doc/schema";
+import { isBreak, isRefMark, isText, type Inline, type TextRun } from "@/lib/doc/schema";
 import type { DocModel } from "./model";
 
 /** What runs need: reference numbers, and (on the page, not in the lightbox) the citations' element ids. */
@@ -20,20 +20,34 @@ function Run({ run }: { run: TextRun }) {
 
 /**
  * Inline runs: text with its marks and links, line breaks, and citations as superscript numbers
- * that point at the reference list (#ref-<n>). Server-safe (no hooks).
+ * that point at the reference list (#ref-<n>). Neighbouring runs with the same side note are one
+ * dotted span that carries the note (shown on hover or tap, see DocInteractive). Server-safe (no hooks).
  */
 export function Inlines({ runs, model }: { runs: Inline[]; model: InlineModel | null }) {
-  return runs.map((x, i) => {
-    if (isBreak(x)) return <br key={i} />;
+  const out: React.ReactNode[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    const x = runs[i];
+    if (isBreak(x)) { out.push(<br key={i} />); continue; }
     if (isRefMark(x)) {
       const n = model?.refs.get(x.ref);
-      if (n === undefined) return null;
-      return (
+      if (n === undefined) continue;
+      out.push(
         <sup key={i} className="doc-cite" id={model?.citeIds?.get(x)}>
           <a href={`#ref-${n}`} data-cite={n}>{n}</a>
-        </sup>
+        </sup>,
       );
+      continue;
     }
-    return <Run key={i} run={x} />;
-  });
+    if (!x.note) { out.push(<Run key={i} run={x} />); continue; }
+    const start = i;
+    const inside: React.ReactNode[] = [];
+    for (; i < runs.length; i++) {
+      const y = runs[i];
+      if (!isText(y) || y.note !== x.note) break;
+      inside.push(<Run key={i} run={y} />);
+    }
+    i--;
+    out.push(<span key={start} className="doc-note" tabIndex={0} data-note={x.note}>{inside}</span>);
+  }
+  return out;
 }

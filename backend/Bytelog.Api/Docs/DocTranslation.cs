@@ -11,10 +11,11 @@ namespace Bytelog.Api.Docs;
 /// <code>
 /// &lt;seg id="3"&gt;Read &lt;b&gt;this&lt;/b&gt; &lt;a id="1"&gt;page&lt;/a&gt;&lt;ref id="2"/&gt;&lt;br/&gt;and &lt;code id="1"/&gt;.&lt;/seg&gt;
 /// </code>
-/// Links go by number (URLs never leave), code runs and citations are opaque placeholders, and
+/// Links go by number (URLs never leave), a side note wraps its span by number (&lt;note id="1"&gt;)
+/// and its text goes as a segment of its own, code runs and citations are opaque placeholders, and
 /// everything else (code blocks, math, files, link cards, ids, URLs) is never sent. The reply is
 /// parsed back and checked against the source: every segment exactly once, the same citations,
-/// code runs and line breaks, only the source's links. Anything else fails the translation.
+/// code runs and line breaks, only the source's links and notes. Anything else fails the translation.
 /// </summary>
 public static class DocTranslation
 {
@@ -28,6 +29,8 @@ public static class DocTranslation
         internal List<string> Links { get; } = [];
         internal List<JsonObject> CodeRuns { get; } = [];
         internal List<string> RefIds { get; } = [];
+        /// <summary>The notes on spans of text, each once; their text is translated in a segment of its own.</summary>
+        internal List<string> Notes { get; } = [];
 
         /// <summary>The body to translate: the segments, a blank line apart. Empty when there is no text.</summary>
         public string Body { get; internal set; } = "";
@@ -45,6 +48,9 @@ public static class DocTranslation
         public Dictionary<string, int> Refs = new();
         public Dictionary<int, int> Codes = new();
         public HashSet<int> LinkIds = [];
+        public HashSet<int> NoteIds = [];
+        /// <summary>The note (1-based) this plain segment is the text of.</summary>
+        public int? NoteOf;
         public int Breaks;
     }
 
@@ -109,6 +115,10 @@ public static class DocTranslation
             if (refs[k]!["note"]?.GetValue<string>() is { Length: > 0 } note) AddPlain(p, note, (d, v) => d["refs"]![k]!["note"] = v);
         }
 
+        // Each note's text, once, after everything it is on.
+        for (var i = 0; i < p.Notes.Count; i++)
+            p.Segments.Add(new Segment { Id = p.Segments.Count + 1, NoteOf = i + 1, Markup = Escape(p.Notes[i]) });
+
         p.Body = string.Join("\n\n", p.Segments.Select(s => $"<{SegmentTag} id=\"{s.Id}\">{s.Markup}</{SegmentTag}>"));
         return p;
     }
@@ -167,6 +177,14 @@ public static class DocTranslation
             }
             var open = new StringBuilder();
             var close = new StringBuilder();
+            if (x["note"]?.GetValue<string>() is { } note)
+            {
+                var k = p.Notes.IndexOf(note);
+                if (k < 0) { p.Notes.Add(note); k = p.Notes.Count - 1; }
+                open.Append($"<note id=\"{k + 1}\">");
+                close.Insert(0, "</note>");
+                seg.NoteIds.Add(k + 1);
+            }
             if (x["href"]?.GetValue<string>() is { } href)
             {
                 var l = p.Links.IndexOf(href);
@@ -196,18 +214,31 @@ public static class DocTranslation
 
         if (!TrySplit(translated, out var parts)) return false;
         if (parts.Count != p.Segments.Count) return false;
+        static string? Plain(string markup)
+        {
+            if (markup.Contains('<')) return null;
+            var text = Text.PlainText.Normalize(WebUtility.HtmlDecode(markup), singleLine: true);
+            return text.Length == 0 ? null : text;
+        }
+        // The notes' text first: the runs they are on are rebuilt with it.
+        var notes = new string[p.Notes.Count];
         foreach (var seg in p.Segments)
         {
+            if (seg.NoteOf is not { } k) continue;
+            if (!parts.TryGetValue(seg.Id, out var markup) || Plain(markup) is not { } text) return false;
+            notes[k - 1] = text;
+        }
+        foreach (var seg in p.Segments)
+        {
+            if (seg.NoteOf is not null) continue;
             if (!parts.TryGetValue(seg.Id, out var markup)) return false;
             if (seg.SetPlain is { } set)
             {
-                if (markup.Contains('<')) return false;
-                var text = Text.PlainText.Normalize(WebUtility.HtmlDecode(markup), singleLine: true);
-                if (text.Length == 0) return false;
+                if (Plain(markup) is not { } text) return false;
                 set(doc, text);
                 continue;
             }
-            if (!TryParseRuns(p, seg, markup, out var runs)) return false;
+            if (!TryParseRuns(p, seg, markup, notes, out var runs)) return false;
             var target = seg.Target!(doc);
             target.Clear();
             foreach (var r in runs) target.Add(r);
@@ -237,12 +268,14 @@ public static class DocTranslation
         }
     }
 
-    private static bool TryParseRuns(Prepared p, Segment seg, string markup, out List<JsonObject> result)
+    private static bool TryParseRuns(Prepared p, Segment seg, string markup, string[] notes, out List<JsonObject> result)
     {
         result = [];
         var runs = result;
         var marks = new List<string>();
         int? link = null;
+        int? note = null;
+        var noteIds = new HashSet<int>();
         var refs = new Dictionary<string, int>();
         var codes = new Dictionary<int, int>();
         var links = new HashSet<int>();
@@ -259,6 +292,7 @@ public static class DocTranslation
             var run = new JsonObject { ["t"] = t };
             foreach (var (mark, tag) in MarkTags) if (marks.Contains(tag)) run[mark] = true;
             if (link is { } l) run["href"] = p.Links[l - 1];
+            if (note is { } k) run["note"] = notes[k - 1];
             runs.Add(run);
         }
 
@@ -297,15 +331,24 @@ public static class DocTranslation
                 continue;
             }
             if (tag == "/a") { if (link is null) return false; link = null; continue; }
+            if (TryId(tag, "note", selfClosing: false, out var nn))
+            {
+                if (note is not null || !seg.NoteIds.Contains(nn)) return false;
+                note = nn;
+                noteIds.Add(nn);
+                continue;
+            }
+            if (tag == "/note") { if (note is null) return false; note = null; continue; }
             if (MarkTags.Any(m => m.Tag == tag)) { if (marks.Contains(tag)) return false; marks.Add(tag); continue; }
             if (tag.StartsWith('/') && MarkTags.Any(m => m.Tag == tag[1..])) { if (!marks.Remove(tag[1..])) return false; continue; }
             return false;   // anything else is not ours
         }
         Flush();
-        if (marks.Count > 0 || link is not null) return false;
+        if (marks.Count > 0 || link is not null || note is not null) return false;
 
         // The same citations, code runs, line breaks and links as the source segment.
-        if (breaks != seg.Breaks || !SameCounts(refs, seg.Refs) || !SameCounts(codes, seg.Codes) || !links.SetEquals(seg.LinkIds)) return false;
+        if (breaks != seg.Breaks || !SameCounts(refs, seg.Refs) || !SameCounts(codes, seg.Codes) || !links.SetEquals(seg.LinkIds)
+            || !noteIds.SetEquals(seg.NoteIds)) return false;
         return runs.Any(r => r["t"] is not null && r["code"] is null);
     }
 

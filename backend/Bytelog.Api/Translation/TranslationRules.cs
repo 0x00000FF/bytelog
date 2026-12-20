@@ -84,7 +84,7 @@ public static class TranslationRules
         For those, reply with the same segments, each translated on its own:
         - Keep every segment, its id and its order. Translate only the text between the tags.
         - Keep the inline tags exactly as they are, around the translated words they belong to: <b>, <i>, <u>, <s>,
-          <a id="N">…</a>; and keep <ref id="N"/>, <code id="N"/> and <br/> each exactly once where they fit the sentence.
+          <a id="N">…</a>, <note id="N">…</note>; and keep <ref id="N"/>, <code id="N"/> and <br/> each exactly once where they fit the sentence.
           Do not add, drop, rename or renumber tags. Text uses &amp;, &lt; and &gt; for those characters.
         """;
 

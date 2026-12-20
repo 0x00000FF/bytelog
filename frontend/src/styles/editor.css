@@ -68,6 +68,7 @@ h4.ed-heading { font-size: 1.06rem; line-height: 1.5; }
 /* citations */
 .ed-cite { font-family: var(--font-ui), sans-serif; font-size: 0.72em; line-height: 0; vertical-align: super; color: var(--accent); cursor: pointer; padding: 0 0.05em; border-radius: 3px; }
 .ed-cite::after { content: "[" attr(data-n) "]"; }
+.ed-note { text-decoration-line: underline; text-decoration-style: dotted; text-decoration-thickness: 1.5px; text-decoration-color: var(--accent); text-underline-offset: 0.22em; text-decoration-skip-ink: none; }
 .ed-cite.ProseMirror-selectednode { background: var(--accent-soft); outline: none; }
 
 /* captions (image, video, table, code), numbered when not empty */
@@ -188,6 +189,9 @@ figure.ed-image, figure.ed-video { margin: 0; }
 .ed-popover { display: flex; gap: 0.4rem; padding: 0.5rem; align-items: center; width: min(26rem, calc(100% - 1rem)); }
 .ed-popover input { flex: 1; min-width: 0; }
 .ed-popover button { white-space: nowrap; }
+.ed-note-popover { flex-direction: column; align-items: stretch; }
+.ed-note-popover textarea { width: 100%; resize: vertical; min-height: 4.5rem; font: inherit; }
+.ed-note-popover-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
 .ed-popover .invalid, .ed-refs .invalid { border-color: var(--danger) !important; }
 .ed-popover-actions { display: flex; justify-content: flex-end; gap: 0.4rem; }
 .ed-cite-popover { flex-direction: column; align-items: stretch; width: min(24rem, calc(100% - 1rem)); }

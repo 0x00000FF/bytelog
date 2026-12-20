@@ -32,6 +32,7 @@ export const editor: Messages["editor"] = {
     code: "インラインコード",
     link: "リンク",
     cite: "引用を付ける",
+    note: "注釈を付ける",
     insert: "ブロックを追加",
     undo: "元に戻す",
     redo: "やり直す",
@@ -77,6 +78,11 @@ export const editor: Messages["editor"] = {
     refresh: "再読み込み",
     removeImage: "画像を外す",
     open: "新しいタブで開く",
+  },
+  note: {
+    text: "注釈の内容",
+    apply: "適用",
+    remove: "注釈を削除",
   },
   video: {
     url: "YouTube または Vimeo の URL",

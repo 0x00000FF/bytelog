@@ -63,6 +63,8 @@ public static partial class DocRules
     public const int MaxAltLength = 1000;
     public const int MaxRefTitleLength = 500;
     public const int MaxRefNoteLength = 2000;
+    /// <summary>A side note on a span of text (shown on hover or tap), one line.</summary>
+    public const int MaxNoteLength = 1000;
     public const int MaxArchivePathLength = 1024;
     public const int MaxLanguageLength = 40;
     public const long MaxDimension = 100_000;
@@ -762,6 +764,8 @@ public static partial class DocRules
                 var rawHref = Str(h, p + ".href");
                 if (!TryNormalizeHref(rawHref, out href)) throw Fail("doc.link", p + ".href");
             }
+            // A note with nothing to say is no note.
+            var note = Plain(o["note"], p + ".note", MaxNoteLength, required: false) is { Length: > 0 } nt ? nt : null;
 
             // A newline inside a run is a line break.
             var parts = Clean(raw).Split('\n');
@@ -772,6 +776,7 @@ public static partial class DocRules
                 var run = new JsonObject { ["t"] = parts[k] };
                 foreach (var (key, value) in marks) run[key] = value!.DeepClone();
                 if (href is not null) run["href"] = href;
+                if (note is not null) run["note"] = note;
                 output.Add(run);
             }
         }

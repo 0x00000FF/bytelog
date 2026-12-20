@@ -29,3 +29,7 @@
 @media (prefers-reduced-motion: reduce) {
   .doc-citeprev-tip, .doc-citeprev-sheet[open] .doc-citeprev-card { animation: none; }
 }
+
+.doc-noteprev-text { white-space: pre-line; overflow-wrap: anywhere; }
+.doc-noteprev { max-width: min(22rem, calc(100vw - 20px)); }
+p.doc-noteprev-text { margin: 0; }

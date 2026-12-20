@@ -1302,6 +1302,7 @@
     "code": "인라인 코드",
     "link": "링크",
     "cite": "인용 표시",
+    "note": "주석 달기",
     "insert": "블록 추가",
     "undo": "실행 취소",
     "redo": "다시 실행"
@@ -1347,6 +1348,11 @@
     "refresh": "다시 불러오기",
     "removeImage": "이미지 빼기",
     "open": "새 창에서 열기"
+   },
+   "note": {
+    "text": "주석 내용",
+    "apply": "적용",
+    "remove": "주석 제거"
    },
    "video": {
     "url": "YouTube 또는 Vimeo 주소",
@@ -1656,6 +1662,7 @@
    "loadFailed": "미리 보기를 불러오지 못했습니다."
   },
   "doc": {
+   "note": "주석",
    "goToReference": "참고 문헌 목록에서 보기",
    "watchOnYoutube": "YouTube에서 보기",
    "watchOnVimeo": "Vimeo에서 보기",
@@ -3254,6 +3261,7 @@
     "code": "Inline code",
     "link": "Link",
     "cite": "Cite",
+    "note": "Add a note",
     "insert": "Add block",
     "undo": "Undo",
     "redo": "Redo"
@@ -3299,6 +3307,11 @@
     "refresh": "Refresh",
     "removeImage": "Remove image",
     "open": "Open in new tab"
+   },
+   "note": {
+    "text": "Note",
+    "apply": "Apply",
+    "remove": "Remove note"
    },
    "video": {
     "url": "YouTube or Vimeo address",
@@ -3611,6 +3624,7 @@
    "loadFailed": "Couldn't load the preview."
   },
   "doc": {
+   "note": "Note",
    "goToReference": "Show in the reference list",
    "watchOnYoutube": "Watch on YouTube",
    "watchOnVimeo": "Watch on Vimeo",
@@ -5211,6 +5225,7 @@
     "code": "インラインコード",
     "link": "リンク",
     "cite": "引用を付ける",
+    "note": "注釈を付ける",
     "insert": "ブロックを追加",
     "undo": "元に戻す",
     "redo": "やり直す"
@@ -5256,6 +5271,11 @@
     "refresh": "再読み込み",
     "removeImage": "画像を外す",
     "open": "新しいタブで開く"
+   },
+   "note": {
+    "text": "注釈の内容",
+    "apply": "適用",
+    "remove": "注釈を削除"
    },
    "video": {
     "url": "YouTube または Vimeo の URL",
@@ -5565,6 +5585,7 @@
    "loadFailed": "プレビューを読み込めませんでした。"
   },
   "doc": {
+   "note": "注釈",
    "goToReference": "参考文献一覧で見る",
    "watchOnYoutube": "YouTubeで見る",
    "watchOnVimeo": "Vimeoで見る",

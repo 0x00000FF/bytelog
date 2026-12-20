@@ -32,6 +32,7 @@ export const editor: Messages["editor"] = {
     code: "Inline code",
     link: "Link",
     cite: "Cite",
+    note: "Add a note",
     insert: "Add block",
     undo: "Undo",
     redo: "Redo",
@@ -77,6 +78,11 @@ export const editor: Messages["editor"] = {
     refresh: "Refresh",
     removeImage: "Remove image",
     open: "Open in new tab",
+  },
+  note: {
+    text: "Note",
+    apply: "Apply",
+    remove: "Remove note",
   },
   video: {
     url: "YouTube or Vimeo address",

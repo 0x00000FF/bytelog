@@ -1,5 +1,5 @@
 import {
-  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES,
+  DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, SHADES, cleanNote,
   type ArchiveListing, type Block, type CellBorder, type CodeSource, type Doc, type FileRef, type Inline, type Ref, type Row, type Shade,
   type TableCell,
 } from "./schema";
@@ -63,6 +63,8 @@ function inlines(v: unknown, refIds: Set<string>): Inline[] {
     const run: Inline = { t: x.t };
     for (const k of ["b", "i", "u", "s", "code"] as const) if (x[k] === true) run[k] = true;
     if (typeof x.href === "string" && safeHref(x.href)) run.href = x.href;
+    const note = typeof x.note === "string" ? cleanNote(x.note) : null;
+    if (note) run.note = note;
     return [run];
   });
 }

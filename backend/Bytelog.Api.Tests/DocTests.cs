@@ -639,3 +639,65 @@ public class DocCodeEmbedTests
         Assert.Single(d.Files);
     }
 }
+
+public class DocNoteTests
+{
+    private static string Para(string runs) => $$$"""{"id":"p","type":"paragraph","text":[{{{runs}}}]}""";
+
+    private static ValidDoc Valid(string runs)
+    {
+        Assert.True(DocRules.TryValidate(D.One(Para(runs)), out var d, out var e), e);
+        return d;
+    }
+
+    [Fact]
+    public void A_note_is_one_trimmed_line_and_an_empty_one_is_none()
+    {
+        var d = Valid("""{"t":"곁말 붙은 말","note":"  첫 줄\n둘째 줄 "},{"t":" 그냥","note":"   "}""");
+        var runs = d.Root["rows"]![0]!["blocks"]![0]!["text"]!.AsArray();
+        Assert.Equal("첫 줄 둘째 줄", runs[0]!["note"]!.GetValue<string>());
+        Assert.Null(runs[1]!["note"]);
+    }
+
+    [Fact]
+    public void A_note_is_text_of_limited_length()
+    {
+        Assert.False(DocRules.TryValidate(D.One(Para($$$"""{"t":"x","note":"{{{new string('가', DocRules.MaxNoteLength + 1)}}}"}""")), out _, out var e));
+        Assert.Equal("doc.too_long|rows[0].blocks[0].text[0].note", e);
+        Assert.False(DocRules.TryValidate(D.One(Para("""{"t":"x","note":3}""")), out _, out e));
+        Assert.StartsWith("doc.invalid|rows[0].blocks[0].text[0].note", e);
+        Assert.True(DocRules.TryValidate(D.One(Para($$$"""{"t":"x","note":"{{{new string('가', DocRules.MaxNoteLength)}}}"}""")), out _, out _));
+    }
+
+    [Fact]
+    public void A_notes_span_and_its_text_are_translated_apart()
+    {
+        var d = Valid("""{"t":"앞 "},{"t":"곁말","note":"설명"},{"t":"굵게","b":true,"note":"설명"},{"t":" 뒤 "},{"t":"또","note":"다른 설명"}""");
+        var p = DocTranslation.Prepare(d.Root);
+        Assert.Equal("""<seg id="1">앞 <note id="1">곁말</note><note id="1"><b>굵게</b></note> 뒤 <note id="2">또</note></seg>""" + "\n\n"
+            + """<seg id="2">설명</seg>""" + "\n\n" + """<seg id="3">다른 설명</seg>""", p.Body);
+
+        var reply = """<seg id="1">before <note id="1">aside <b>bold</b></note> after <note id="2">again</note></seg>""" + "\n\n"
+            + """<seg id="2">explained</seg>""" + "\n\n" + """<seg id="3">another</seg>""";
+        var (outcome, _) = DocTranslation.Finish(p, new TranslationOutcome(true, "T", reply));
+        Assert.True(outcome.Ok, outcome.Error);
+        Assert.Contains("""{"t":"aside ","note":"explained"},{"t":"bold","b":true,"note":"explained"},{"t":" after "},{"t":"again","note":"another"}""", outcome.Body);
+    }
+
+    [Theory]
+    [InlineData("""<seg id="1">before aside after <note id="2">again</note></seg>""")]                       // a note dropped
+    [InlineData("""<seg id="1">before <note id="3">aside</note> after <note id="2">again</note></seg>""")]    // a note that isn't there
+    [InlineData("""<seg id="1">before <note id="1">aside after <note id="2">again</note></seg>""")]          // unbalanced
+    [InlineData("""<seg id="1">before <note id="1">aside</note> after <note id="2">again</note></seg>""" + "\n\n<seg id=\"2\"><b>x</b></seg>")]
+    public void A_reply_that_breaks_the_notes_fails(string seg1)
+    {
+        var d = Valid("""{"t":"앞 "},{"t":"곁말","note":"설명"},{"t":" 뒤 "},{"t":"또","note":"다른 설명"}""");
+        var p = DocTranslation.Prepare(d.Root);
+        var rest = seg1.Contains("<seg id=\"2\">") ? "\n\n<seg id=\"3\">another</seg>" : "\n\n<seg id=\"2\">explained</seg>\n\n<seg id=\"3\">another</seg>";
+        Assert.False(DocTranslation.Finish(p, new TranslationOutcome(true, "T", seg1 + rest)).Outcome.Ok);
+    }
+
+    [Fact]
+    public void The_system_prompt_names_the_note_tag() =>
+        Assert.Contains("<note id=\"N\">", TranslationRules.SystemPrompt);
+}

@@ -127,6 +127,11 @@ public class GuestbookRulesTests
     }
 
     [Fact]
+    public void Notes_are_refused()
+        => Assert.Equal(["guestbook.mark|rows[0].blocks[0]"],
+            Check(Rows(Para("p", """{"t":"여기","note":"곁말"}"""))).Errors["body"]);
+
+    [Fact]
     public void Links_are_refused()
         => Assert.Equal(["guestbook.link|rows[0].blocks[0]"],
             Check(Rows(Para("p", """{"t":"여기","href":"https://example.com/"}"""))).Errors["body"]);

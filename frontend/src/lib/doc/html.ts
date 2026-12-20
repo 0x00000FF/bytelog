@@ -25,21 +25,36 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
   const equations = equationNumbers(doc);
   const label = (k: CaptionKind) => (k === "figure" ? t.figure : k === "table" ? t.table : k === "code" ? t.code : t.video);
 
-  const runs = (xs: Inline[]): string => xs.map((x) => {
-    if (isBreak(x)) return "<br>";
-    if (isRefMark(x)) {
-      const n = refs.get(x.ref);
-      return n === undefined ? "" : `<sup><a href="#ref-${n}">[${n}]</a></sup>`;
+  const runs = (xs: Inline[]): string => {
+    let out = "";
+    let note: { text: string; html: string } | null = null;
+    // Neighbouring runs with the same side note are one span, its note in the title.
+    const close = () => {
+      if (note) out += `<span title="${attr(note.text)}" style="text-decoration:underline dotted">${note.html}</span>`;
+      note = null;
+    };
+    for (const x of xs) {
+      if (isBreak(x)) { close(); out += "<br>"; continue; }
+      if (isRefMark(x)) {
+        close();
+        const n = refs.get(x.ref);
+        out += n === undefined ? "" : `<sup><a href="#ref-${n}">[${n}]</a></sup>`;
+        continue;
+      }
+      let s = esc(x.t);
+      if (x.code) s = `<code>${s}</code>`;
+      if (x.s) s = `<s>${s}</s>`;
+      if (x.u) s = `<u>${s}</u>`;
+      if (x.i) s = `<em>${s}</em>`;
+      if (x.b) s = `<strong>${s}</strong>`;
+      if (x.href) s = `<a href="${attr(x.href)}" rel="noopener noreferrer">${s}</a>`;
+      if (note && note.text !== x.note) close();
+      if (x.note) { note ??= { text: x.note, html: "" }; note.html += s; }
+      else out += s;
     }
-    let s = esc(x.t);
-    if (x.code) s = `<code>${s}</code>`;
-    if (x.s) s = `<s>${s}</s>`;
-    if (x.u) s = `<u>${s}</u>`;
-    if (x.i) s = `<em>${s}</em>`;
-    if (x.b) s = `<strong>${s}</strong>`;
-    if (x.href) s = `<a href="${attr(x.href)}" rel="noopener noreferrer">${s}</a>`;
-    return s;
-  }).join("");
+    close();
+    return out;
+  };
 
   const caption = (block: Block, tag = "figcaption") => {
     const c = captions.get(block.id);

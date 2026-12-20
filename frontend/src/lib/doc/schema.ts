@@ -55,6 +55,17 @@ export interface TextRun {
   s?: true;
   code?: true;
   href?: string;
+  /** A side note on the text (one line, shown on hover or tap); neighbouring runs with the same note are one span. */
+  note?: string;
+}
+
+/** The longest side note (characters). */
+export const MAX_NOTE_LENGTH = 1000;
+
+/** A side note as stored: one line, trimmed, at most MAX_NOTE_LENGTH; null when nothing is left. */
+export function cleanNote(raw: string): string | null {
+  const t = raw.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").replace(/\s+/g, " ").trim();
+  return t && [...t].length <= MAX_NOTE_LENGTH ? t : null;
 }
 /** A citation: rendered as a superscript number that links to the reference list. */
 export interface RefMark {

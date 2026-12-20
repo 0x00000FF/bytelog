@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
-import type { Ref } from "@/lib/doc/schema";
+import { MAX_NOTE_LENGTH, cleanNote, type Ref } from "@/lib/doc/schema";
 import { Icon, faCheck, faPlus, faXmark } from "../icons";
 import { safeHref } from "./schema";
 
@@ -138,6 +138,44 @@ export function LinkPopover({ anchor, initial, onApply, onRemove, onClose }: {
         value={url} onChange={(e) => { setUrl(e.target.value); setBad(false); }} />
       <button type="button" data-submit>{m.editor.link.apply}</button>
       {onRemove && <button type="button" className="secondary" onClick={onRemove}>{m.editor.link.remove}</button>}
+    </SubForm>
+  );
+}
+
+// ---- side note -------------------------------------------------------------------------------------------
+
+/** A side note's text (one line; Enter applies, Shift+Enter too since lines are joined anyway). */
+export function NotePopover({ anchor, initial, onApply, onRemove, onClose }: {
+  anchor: Anchor;
+  initial: string;
+  onApply: (text: string) => void;
+  onRemove?: () => void;
+  onClose: () => void;
+}) {
+  const { m } = useI18n();
+  const root = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState(initial);
+  const [bad, setBad] = useState(false);
+  useDismiss(root, onClose);
+  const apply = () => {
+    const note = cleanNote(text);
+    if (!note) { setBad(true); return; }
+    onApply(note);
+  };
+  return (
+    <SubForm divRef={root} className="ed-popover ed-note-popover ed-keep-focus" style={{ left: anchor.left, top: anchor.top }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
+        if (e.key === "Enter" && (e.target as HTMLElement).tagName === "TEXTAREA" && !e.nativeEvent.isComposing) { e.preventDefault(); apply(); }
+      }}
+      onSubmit={apply}>
+      <textarea autoFocus rows={3} maxLength={MAX_NOTE_LENGTH} className={bad ? "invalid" : undefined} aria-invalid={bad || undefined}
+        placeholder={m.editor.note.text} aria-label={m.editor.note.text}
+        value={text} onChange={(e) => { setText(e.target.value); setBad(false); }} />
+      <div className="ed-note-popover-actions">
+        <button type="button" data-submit>{m.editor.note.apply}</button>
+        {onRemove && <button type="button" className="secondary" onClick={onRemove}>{m.editor.note.remove}</button>}
+      </div>
     </SubForm>
   );
 }

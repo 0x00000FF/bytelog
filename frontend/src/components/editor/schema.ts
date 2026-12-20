@@ -1,4 +1,5 @@
 import { Schema, type DOMOutputSpec, type Node as PMNode } from "prosemirror-model";
+import { cleanNote } from "../../lib/doc/schema";
 
 /**
  * The editor's ProseMirror schema. It mirrors the post document (lib/doc/schema.ts): the document
@@ -222,6 +223,13 @@ export const schema = new Schema({
       inclusive: false,
       parseDOM: [{ tag: "a[href]", getAttrs: (el) => { const href = safeHref((el as HTMLElement).getAttribute("href") ?? ""); return href ? { href } : false; } }],
       toDOM: (mark) => ["a", { href: mark.attrs.href, rel: "noopener noreferrer nofollow" }, 0],
+    },
+    /** A side note on the text: dotted underline, shown on hover or tap where the post is read. */
+    note: {
+      attrs: { text: {} },
+      inclusive: false,
+      parseDOM: [{ tag: "span[data-note]", getAttrs: (el) => { const text = cleanNote((el as HTMLElement).dataset.note ?? ""); return text ? { text } : false; } }],
+      toDOM: (mark) => ["span", { class: "ed-note", "data-note": mark.attrs.text, title: mark.attrs.text }, 0],
     },
     b: {
       parseDOM: [{ tag: "strong" }, { tag: "b" }, { style: "font-weight", getAttrs: (v) => /^(bold(er)?|[6-9]\d{2})$/.test(v) && null }],

@@ -12,7 +12,7 @@ import { api } from "@/lib/api-client";
 import { MAX_REFS, newId, type Block, type CodeSource, type Doc, type FileRef, type ImageExif, type Ref } from "@/lib/doc/schema";
 import { openFile as openShared } from "@/lib/doc/files";
 import {
-  Icon, faBold, faBook, faCode, faGripVertical, faImage, faItalic, faLink, faMinus, faPaperclip, faPlus,
+  Icon, faBold, faBook, faCode, faCommentDots, faGripVertical, faImage, faItalic, faLink, faMinus, faPaperclip, faPlus,
   faRotateLeft, faRotateRight, faCodeBranch, faSquareRootVariable, faStrikethrough, faTable, faUnderline, faUpDown, faVideo,
 } from "../icons";
 import { Select } from "../Select";
@@ -38,7 +38,7 @@ import { codeLines } from "./convert";
 import { captureFrame } from "./poster";
 import { isLanguage, languageOfFile } from "../doc/highlight";
 import { ApiError } from "@/lib/api-client";
-import { CitePopover, LinkPopover, Menu, RefPopover, UrlPopover, type Anchor, type MenuItem } from "./popovers";
+import { CitePopover, LinkPopover, Menu, NotePopover, RefPopover, UrlPopover, type Anchor, type MenuItem } from "./popovers";
 import { RefList } from "./RefList";
 import { VideoInsert } from "./VideoInsert";
 import { LinkBar, type LinkAction } from "./LinkBar";
@@ -92,6 +92,7 @@ export interface BlockEditorProps {
 
 type Popover =
   | { kind: "link"; anchor: Anchor; view: EditorView }
+  | { kind: "note"; anchor: Anchor; view: EditorView }
   | { kind: "cite"; anchor: Anchor; view: EditorView }
   | { kind: "video" | "linkcard" | "lorem" | "tablesize"; anchor: Anchor; target?: Target }
   | { kind: "embed"; anchor: Anchor; target?: Target; initial?: string; replace?: string; error?: string | null }
@@ -673,6 +674,7 @@ export function BlockEditor({
 
   const openLink = useCallback((v: EditorView) => setPopover({ kind: "link", anchor: caretAnchor(v), view: v }), [caretAnchor]);
   const openCite = useCallback((v: EditorView) => setPopover({ kind: "cite", anchor: caretAnchor(v), view: v }), [caretAnchor]);
+  const openNote = useCallback((v: EditorView) => setPopover({ kind: "note", anchor: caretAnchor(v), view: v }), [caretAnchor]);
 
   // ---- the editor ----------------------------------------------------------------------------------------
   useEffect(() => {
@@ -1386,6 +1388,11 @@ export function BlockEditor({
             {toolButton("code", t.toolbar.code, faCode, mark(schema.marks.code), { active: !!tstate && markActive(tstate, schema.marks.code), disabled: disabledMarks })}
             {toolButton("link", t.toolbar.link, faLink, () => { const v = target(); if (v) openLink(v); }, { active: !!tstate && markActive(tstate, schema.marks.link), disabled: disabledMarks })}
             {toolButton("cite", t.toolbar.cite, faBook, () => { const v = target(); if (v) openCite(v); }, { disabled: disabledMarks })}
+            {toolButton("note", t.toolbar.note, faCommentDots, () => { const v = target(); if (v) openNote(v); }, {
+              active: !!tstate && markActive(tstate, schema.marks.note),
+              // A note goes on selected text, or is edited where the caret is in one.
+              disabled: disabledMarks || !tstate || (tstate.selection.empty && noteAt(tstate) === null),
+            })}
             <span className="ed-tool-sep" />
             {toolButton("image", t.kinds.image, faImage, () => runInsert("image"))}
             {toolButton("video", t.kinds.video, faVideo, () => runInsert("video"))}
@@ -1472,6 +1479,12 @@ export function BlockEditor({
                 onClose={() => { setPopover(null); popover.view.focus(); }}
                 onRemove={linkAt(popover.view) ? () => { applyLink(popover.view, null); setPopover(null); } : undefined}
                 onApply={(href) => { applyLink(popover.view, href); setPopover(null); }} />
+            )}
+            {popover?.kind === "note" && (
+              <NotePopover anchor={popover.anchor} initial={noteAt(popover.view.state) ?? ""}
+                onClose={() => { setPopover(null); popover.view.focus(); }}
+                onRemove={noteAt(popover.view.state) !== null ? () => { applyNote(popover.view, null); setPopover(null); } : undefined}
+                onApply={(text) => { applyNote(popover.view, text); setPopover(null); }} />
             )}
             {popover?.kind === "ref" && state && refsOf(state).some((r) => r.id === popover.refId) && (
               <RefPopover anchor={popover.anchor} value={refsOf(state).find((r) => r.id === popover.refId)!} number={info!.refs.get(popover.refId)}
@@ -1655,6 +1668,53 @@ function applyLink(v: EditorView, href: string | null) {
   }
   const tr = state.tr.removeMark(from, to, type);
   if (href) tr.addMark(from, to, type.create({ href }));
+  v.dispatch(tr);
+  v.focus();
+}
+
+/** The side note at the selection (its text): around the caret, or on any of the selected text. */
+function noteAt(state: EditorState): string | null {
+  const { $from, from, to, empty } = state.selection;
+  const type = schema.marks.note;
+  if (empty) return (type.isInSet($from.marks()) ?? type.isInSet($from.nodeAfter?.marks ?? []))?.attrs.text ?? null;
+  let text: string | null = null;
+  state.doc.nodesBetween(from, to, (node) => { const mk = type.isInSet(node.marks); if (mk && text === null) text = mk.attrs.text as string; });
+  return text;
+}
+
+/** The extent of the side note around a position (neighbouring text with the same note). */
+function noteRange(state: EditorState, pos: number): { from: number; to: number } | null {
+  const $pos = state.doc.resolve(pos);
+  const type = schema.marks.note;
+  const at = type.isInSet($pos.marks()) ?? type.isInSet($pos.nodeAfter?.marks ?? []);
+  if (!at) return null;
+  const text = at.attrs.text as string;
+  const spans: { from: number; to: number }[] = [];
+  $pos.parent.forEach((child, off) => {
+    const mk = type.isInSet(child.marks);
+    if (!mk || mk.attrs.text !== text) return;
+    const last = spans[spans.length - 1];
+    if (last && last.to === off) last.to = off + child.nodeSize;
+    else spans.push({ from: off, to: off + child.nodeSize });
+  });
+  const hit = spans.find((r) => $pos.parentOffset >= r.from && $pos.parentOffset <= r.to);
+  if (!hit) return null;
+  const base = $pos.start();
+  return { from: base + hit.from, to: base + hit.to };
+}
+
+/** Puts a side note on the selection (or the note at the caret), or takes it off (null). */
+function applyNote(v: EditorView, text: string | null) {
+  const state = v.state;
+  const type = schema.marks.note;
+  let { from, to } = state.selection;
+  if (state.selection.empty) {
+    const r = noteRange(state, from);
+    if (!r) { v.focus(); return; }
+    ({ from, to } = r);
+  }
+  const tr = state.tr.removeMark(from, to, type);
+  if (text) tr.addMark(from, to, type.create({ text }));
   v.dispatch(tr);
   v.focus();
 }

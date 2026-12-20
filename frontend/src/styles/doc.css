@@ -398,3 +398,11 @@ h4.doc-h { font-size: 1.06rem; }
 }
 .doc-video-card:hover .doc-video-card-play { transform: scale(1.06); background: rgb(0 0 0 / 0.7); }
 @media (prefers-reduced-motion: reduce) { .doc-video-card-play { transition: none; } }
+
+/* ---- a side note on a span of text: a dotted underline (its text shows on hover or tap) ---------- */
+.doc-note {
+  text-decoration-line: underline; text-decoration-style: dotted; text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--muted) 85%, transparent); text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none; cursor: help; border-radius: 2px; outline: none;
+}
+.doc-note:hover, .doc-note:focus-visible { text-decoration-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
