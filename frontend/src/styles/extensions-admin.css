@@ -1,0 +1,53 @@
+/* Admin: themes and editor plugins (app/[lang]/admin/extensions). */
+.ext-section-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.ext-section-head h2 { margin: 0; }
+.extensions-admin h2 { display: flex; align-items: center; gap: 0.5rem; }
+.ext-forced { margin-left: 0.75rem; font-size: 0.85rem; }
+.ext-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 1rem; }
+.ext-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.ext-card.active { border-color: var(--accent); }
+.ext-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+.ext-name { font-size: 1.05rem; }
+.ext-version { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.ext-desc { margin: 0; font-size: 0.92rem; }
+.ext-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 0.75rem; margin: 0; font-size: 0.85rem; }
+.ext-facts dt { color: var(--muted); }
+.ext-facts dd { margin: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem; }
+.ext-author { color: var(--text); font-weight: 600; }
+.ext-fp { font-size: 0.78rem; color: var(--muted); letter-spacing: 0.02em; }
+.ext-blocks { margin: 0; font-size: 0.85rem; }
+.ext-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin-top: auto; padding-top: 0.25rem; }
+.badge-active { color: var(--accent); border-color: currentColor; }
+.sig-badge.sig-trusted { color: var(--added); border-color: currentColor; }
+.sig-badge.sig-untrusted, .sig-badge.sig-unknown, .sig-badge.sig-none { color: var(--warn); border-color: currentColor; }
+.sig-badge.sig-invalid { color: var(--danger); border-color: currentColor; }
+.ext-keys { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.ext-keys li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border: 1px solid var(--line); border-radius: var(--radius); padding: 0.6rem 0.8rem; background: var(--surface); }
+.ext-keys li > div { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; min-width: 0; }
+.ext-added { font-size: 0.8rem; }
+.ext-armored { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
+
+.install-dialog { width: min(34rem, calc(100vw - 2rem)); }
+.install-dialog .install-kind { margin: 0 0 0.2rem; font-size: 0.8rem; }
+.install-dialog .install-title { margin: 0 0 0.6rem; font-size: 1.25rem; display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; }
+.install-dialog .ext-desc { margin: 0 0 0.75rem; }
+.install-dialog .ext-facts { margin-bottom: 0.75rem; }
+.install-dialog p.install-sig { margin: 0 0 1rem; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.install-warning { display: flex; gap: 0.75rem; padding: 0.8rem 0.9rem; border-radius: var(--radius); border: 1px solid var(--warn); color: var(--text); background: color-mix(in srgb, var(--warn) 9%, transparent); margin-bottom: 1rem; }
+.install-warning.code { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.install-warning > svg { color: var(--warn); margin-top: 0.2rem; flex: none; }
+.install-warning.code > svg { color: var(--danger); }
+.install-dialog .install-warning p { margin: 0; font-size: 0.9rem; line-height: 1.6; }
+.install-dialog .install-warning p + p { margin-top: 0.4rem; font-weight: 600; }
+.install-trust { display: flex; margin-bottom: 1rem; }
+
+.theme-colors { border-collapse: collapse; }
+.theme-colors th, .theme-colors td { padding: 0.3rem 0.75rem 0.3rem 0; text-align: left; font-weight: 500; }
+.theme-colors thead th { font-size: 0.8rem; color: var(--muted); }
+.color-field { display: inline-flex; align-items: center; gap: 0.45rem; }
+.color-swatch { width: 1.6rem; height: 1.6rem; border-radius: 6px; border: 1px solid var(--line); background: repeating-conic-gradient(var(--line) 0 25%, transparent 0 50%) 0 0 / 8px 8px; flex: none; }
+.color-input { width: 7.5rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+.length-input { width: 8rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.color-pair { display: inline-flex; gap: 1rem; flex-wrap: wrap; }
+input[aria-invalid="true"] { border-color: var(--danger); }
+.theme-settings .actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }

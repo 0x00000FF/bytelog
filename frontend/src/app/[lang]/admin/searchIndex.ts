@@ -28,6 +28,8 @@ const integrations = (label: (m: Messages) => string, section: (m: Messages) => 
   ({ segment: "integrations", label, section, keywords: ["integration", "api", "연동", "연결", ...keywords] });
 const langpacks = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "langpacks", label, section, keywords: ["language pack", "language", "i18n", "locale", "translation", "언어", "다국어", "번역", "言語", ...keywords] });
+const extensions = (label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
+  ({ segment: "extensions", label, section, keywords: ["theme", "plugin", "extension", "테마", "플러그인", "확장", "テーマ", "プラグイン", ...keywords] });
 const csp = (href: string, label: (m: Messages) => string, section: (m: Messages) => string, keywords: string[] = []): SettingEntry =>
   ({ segment: "csp", href, label, section, keywords: ["csp", "content security policy", "보안", ...keywords] });
 
@@ -75,6 +77,10 @@ export const SETTINGS: SettingEntry[] = [
   llm((m) => m.translate.settings.region, (m) => m.translate.settings.provider, ["glm", "china"]),
   llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
   llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
+  extensions((m) => m.extensions.themes, (m) => m.extensions.themes, ["design", "color", "layout", "디자인", "색", "레이아웃"]),
+  extensions((m) => m.extensions.plugins, (m) => m.extensions.plugins, ["editor", "block", "에디터", "블록"]),
+  extensions((m) => m.extensions.safeMode.title, (m) => m.extensions.safeMode.title, ["safe mode", "안전"]),
+  extensions((m) => m.extensions.keys.title, (m) => m.extensions.keys.title, ["gpg", "pgp", "signature", "key", "서명", "키"]),
   langpacks((m) => m.langpacks.title, (m) => m.langpacks.title, ["ui text", "문구"]),
   langpacks((m) => m.langpacks.create, (m) => m.langpacks.create, ["new", "add", "추가", "만들기"]),
   langpacks((m) => m.langpacks.code, (m) => m.langpacks.create, ["bcp 47", "code", "코드"]),

@@ -5,6 +5,7 @@ export const admin = {
   title: "관리",
   titleTemplate: "%s · 관리 · {site}",
   titles: {
+    extensions: "테마·플러그인",
     site: "사이트 설정",
     settings: "로그인·댓글 설정",
     storage: "저장 공간",
@@ -21,6 +22,7 @@ export const admin = {
     settings: "설정",
   },
   tabs: {
+    extensions: "테마·플러그인",
     stats: "통계",
     posts: "글",
     comments: "댓글",

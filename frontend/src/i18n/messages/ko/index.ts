@@ -26,7 +26,8 @@ import { storage } from "./storage";
 import { setup } from "./setup";
 import { integrations } from "./integrations";
 import { langpacks } from "./langpacks";
+import { extensions } from "./extensions";
 
-export const ko = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage, setup, integrations, langpacks };
+export const ko = { common, nav, entry, composer, protect, auth, profile, pages, admin, charts, errors, account, users, site, logins, translate, csp, editor, editorTable, editorMath, fileCard, doc, storage, setup, integrations, langpacks, extensions };
 
 export type Messages = typeof ko;
