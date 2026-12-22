@@ -33,9 +33,16 @@ internal static class Pkg
         ["blocks"] = new JsonArray(new JsonObject
         {
             ["name"] = "bar", ["label"] = new JsonObject { ["ko"] = "막대", ["en"] = "Bar" },
-            ["view"] = $"{id}-bar-view", ["editor"] = $"{id}-bar-editor", ["initial"] = new JsonObject { ["values"] = new JsonArray() },
+            ["view"] = $"{id}-bar-view", ["editor"] = $"{id}-bar-editor", ["schema"] = "schema.json",
+            ["initial"] = new JsonObject { ["values"] = new JsonArray() },
         }),
     };
+
+    /// <summary>The block schema of <see cref="Plugin"/>.</summary>
+    public static readonly byte[] Schema = Utf8("""{"type":"object","properties":{"values":{"type":"array"}}}""");
+
+    /// <summary>A plugin manifest's file listing without the files: its main module and its block schema.</summary>
+    public static JsonObject Listing() => new() { ["main.js"] = new string('b', 64), ["schema.json"] = new string('c', 64) };
 
     /// <summary>The manifest with every file listed (unless <paramref name="list"/> says otherwise).</summary>
     public static byte[] Manifest(JsonObject manifest, IDictionary<string, byte[]> files, Func<string, bool>? list = null)
@@ -144,8 +151,7 @@ public class ExtensionManifestTests
     public void A_plugin_manifest_is_read()
     {
         var m = Pkg.Plugin();
-        m["files"] = new JsonObject { ["main.js"] = new string('b', 64), ["schema.json"] = new string('c', 64) };
-        m["blocks"]![0]!["schema"] = "schema.json";
+        m["files"] = Pkg.Listing();
         var r = Ok(m);
         Assert.Equal("main.js", r.Main);
         Assert.Equal("chart-bar-view", r.Blocks[0].View);
@@ -191,7 +197,7 @@ public class ExtensionManifestTests
     public void Field_errors_name_the_field(JsonObject manifest, string error)
     {
         if (manifest["kind"]?.GetValue<string>() == "plugin" && manifest["main"] is not null)
-            manifest["files"] = new JsonObject { ["main.js"] = new string('b', 64) };
+            manifest["files"] = Pkg.Listing();
         Assert.Equal(error, Error(manifest));
     }
 
@@ -199,17 +205,17 @@ public class ExtensionManifestTests
     public void A_block_names_custom_elements_of_its_own_plugin()
     {
         var m = Pkg.Plugin();
-        m["files"] = new JsonObject { ["main.js"] = new string('b', 64) };
+        m["files"] = Pkg.Listing();
         m["blocks"]![0]!["view"] = "other-bar-view";
         Assert.Equal("extension.manifest_invalid|blocks[0].view", Error(m));
 
         m = Pkg.Plugin();
-        m["files"] = new JsonObject { ["main.js"] = new string('b', 64) };
+        m["files"] = Pkg.Listing();
         m["blocks"]!.AsArray().Add(m["blocks"]![0]!.DeepClone());
         Assert.Equal("extension.manifest_invalid|blocks[1].name", Error(m));
 
         m = Pkg.Plugin();
-        m["files"] = new JsonObject { ["main.js"] = new string('b', 64) };
+        m["files"] = Pkg.Listing();
         m["blocks"]![0]!["initial"] = new JsonObject { ["x"] = new string('a', 5000) };
         Assert.Equal("extension.manifest_invalid|blocks[0].initial", Error(m));
     }
@@ -293,6 +299,7 @@ public class ExtensionPackageTests
     {
         ["main.js"] = Pkg.Utf8("export default {};"),
         ["style.css"] = Pkg.Utf8(".x{color:red}"),
+        ["schema.json"] = Pkg.Schema,
     };
 
     [Fact]
@@ -302,7 +309,7 @@ public class ExtensionPackageTests
         m["style"] = "style.css";
         var p = Pkg.Ok(Pkg.Build(m, PluginFiles()));
         Assert.Equal("chart", p.Manifest.Id);
-        Assert.Equal(2, p.Files.Count);
+        Assert.Equal(3, p.Files.Count);
         var main = p.Files.Single(f => f.Path == "main.js");
         Assert.Equal("text/javascript; charset=utf-8", main.ContentType);
         Assert.StartsWith("sha384-", main.Integrity);
@@ -729,12 +736,25 @@ public class ExtensionSignatureTests
     }
 
     [Fact]
+    public void Trust_is_what_the_trusted_keys_say_now()
+    {
+        var key = MakeKey(Created);
+        var r = ExtensionSignature.Verify(Manifest, Sign(key, Manifest), null, [key.Armored], Now).Result;
+        Assert.True(r.Trusted);
+        // The key was removed from the trusted keys after the install: the stored "trusted" no longer counts.
+        Assert.False(ExtensionRules.WithTrust(r, new HashSet<string>())!.Trusted);
+        Assert.True(ExtensionRules.WithTrust(r with { Trusted = false }, new HashSet<string> { r.Fingerprint! })!.Trusted);
+        Assert.False(ExtensionRules.WithTrust(SignatureResult.Unsigned, new HashSet<string> { r.Fingerprint! })!.Trusted);
+        Assert.Null(ExtensionRules.WithTrust(null, new HashSet<string>()));
+    }
+
+    [Fact]
     public void A_signed_package_is_checked_end_to_end()
     {
         var key = MakeKey(Created);
-        var files = new Dictionary<string, byte[]> { ["main.js"] = Pkg.Utf8("export {}") };
+        var files = new Dictionary<string, byte[]> { ["main.js"] = Pkg.Utf8("export {}"), ["schema.json"] = Pkg.Schema };
         var manifest = Pkg.Manifest(Pkg.Plugin(), files);
-        var zip = Pkg.Zip([("manifest.json", manifest), ("main.js", files["main.js"]),
+        var zip = Pkg.Zip([("manifest.json", manifest), ("main.js", files["main.js"]), ("schema.json", files["schema.json"]),
             ("signature.asc", Sign(key, manifest)), ("publickey.asc", Pkg.Utf8(key.Armored))]);
         var p = Pkg.Ok(zip);
         Assert.Equal(manifest, p.ManifestBytes);

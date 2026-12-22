@@ -107,7 +107,7 @@ public sealed class ExtensionStore(NpgsqlDataSource db, TimeProvider clock, ICon
     {
         ExtensionManifest manifest;
         if (r.Builtin && r.Kind == ExtensionKinds.Theme && r.Id == ThemeDefaults.Id) manifest = ThemeDefaults.Manifest;
-        else if (!ExtensionManifestReader.TryRead(JsonNode.Parse(r.Manifest), out manifest, out _)) return null;
+        else if (!ExtensionManifestReader.TryRead(JsonNode.Parse(r.Manifest), out manifest, out _, stored: true)) return null;
         var settings = JsonNode.Parse(r.Settings) as JsonObject ?? [];
         var signature = r.Signature is null ? null : JsonSerializer.Deserialize<SignatureResult>(r.Signature, Json);
         return new InstalledExtension(r.Kind, r.Id, r.Version, r.Name, manifest, r.Builtin, r.Enabled, settings, signature,

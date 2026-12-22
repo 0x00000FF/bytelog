@@ -208,7 +208,8 @@ public static class ExtensionEndpoints
             bytes = ms.ToArray();
         }
         if (!ExtensionPackageReader.TryRead(bytes, out var package, out var error)) return (null, Refuse("file", error));
-        if (package.Manifest.Id == ThemeDefaults.Id) return (null, Refuse("file", "extension.builtin"));
+        store.Invalidate();
+        if (ExtensionRules.IdError(package.Manifest, await store.ListAsync()) is { } idError) return (null, Refuse("file", idError));
         var trusted = (await store.TrustedKeysAsync()).Select(k => k.Armored);
         var signature = ExtensionSignature.Verify(package.ManifestBytes, package.Signature, package.PublicKey, trusted, clock.GetUtcNow());
         if (signature.Error is { } signatureError) return (null, Refuse("file", signatureError));
