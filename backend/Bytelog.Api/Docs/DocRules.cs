@@ -130,6 +130,8 @@ public static partial class DocRules
         public readonly List<DocFile> Files = [];
         public readonly List<(Guid, string)> Previews = [];
         public readonly List<DocPlugin> Plugins = [];
+        /// <summary>The plugin blocks' data, serialized, in all.</summary>
+        public long PluginDataBytes;
         /// <summary>Blocks that may be the thumbnail: images, and videos with a poster.</summary>
         public readonly HashSet<string> ThumbnailIds = new(StringComparer.Ordinal);
         public int Blocks;
@@ -425,6 +427,10 @@ public static partial class DocRules
     public const int MaxPluginDataDepth = 16;
     public const int MaxPluginFallbackLength = 2000;
     public const int MaxPluginBlockVersion = 1000;
+    /// <summary>Plugin blocks in one document ("doc.too_many|plugin" past it).</summary>
+    public const int MaxPluginBlocks = 50;
+    /// <summary>All plugin blocks' data of one document, serialized (the block that goes past it is "doc.plugin|….data").</summary>
+    public const int MaxPluginDataTotalBytes = 256 * 1024;
 
     /// <summary>
     /// A block an editor plugin draws. Whether the plugin is installed and the data fits its schema is
@@ -439,8 +445,11 @@ public static partial class DocRules
         if (o["v"] is not JsonValue vv || !vv.TryGetValue<JsonElement>(out var ve) || ve.ValueKind != JsonValueKind.Number
             || !ve.TryGetInt32(out var version) || version is < 1 or > MaxPluginBlockVersion)
             throw Fail("doc.plugin", path + ".v");
-        if (o["data"] is not JsonObject dataIn || Extensions.ExtensionManifestReader.Depth(dataIn) > MaxPluginDataDepth
-            || Encoding.UTF8.GetByteCount(dataIn.ToJsonString(Compact)) > MaxPluginDataBytes)
+        if (s.Plugins.Count >= MaxPluginBlocks) throw Fail("doc.too_many", "plugin");
+        if (o["data"] is not JsonObject dataIn || Extensions.ExtensionManifestReader.Depth(dataIn) > MaxPluginDataDepth)
+            throw Fail("doc.plugin", path + ".data");
+        var dataBytes = Encoding.UTF8.GetByteCount(dataIn.ToJsonString(Compact));
+        if (dataBytes > MaxPluginDataBytes || (s.PluginDataBytes += dataBytes) > MaxPluginDataTotalBytes)
             throw Fail("doc.plugin", path + ".data");
         var fallback = "";
         if (o["fallback"] is { } fb)
