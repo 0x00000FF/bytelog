@@ -116,7 +116,15 @@ function BlockView({ block, model }: { block: Block; model: DocModel }) {
       return <div id={`b-${block.id}`}><MathView tex={block.tex} number={model.equations.get(block.id)} /></div>;
     case "plugin":
       // The plugin's view takes over once its module runs (lib/plugin-runtime); until then, and where
-      // it can't, the block's text.
+      // it can't, the block's text. Data the server found stale, and any in a protected post (which
+      // the server can't check), never reach the plugin's code.
+      if (block.stale) {
+        return (
+          <div className="doc-plugin doc-plugin-fallback" id={`b-${block.id}`}>
+            {block.fallback.split(/\n{2,}/).filter((t) => t.trim()).map((t, i) => <p key={i} className="doc-p">{t}</p>)}
+          </div>
+        );
+      }
       return (
         <bytelog-plugin className="doc-plugin" id={`b-${block.id}`} data-plugin={block.plugin} data-block={block.block}
           data-json={JSON.stringify(block.data)}>

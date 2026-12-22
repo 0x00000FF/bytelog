@@ -35,6 +35,9 @@ export const extensions: Messages["extensions"] = {
     warningPlugin: "ByteLogが提供していないコードです。インストールしてオンにすると、このコードが訪問者と管理者のブラウザで、このサイトの権限で実行されます。作成者を信頼できる場合にのみインストールしてください。",
     warningTheme: "ByteLogが提供していないスタイルです。適用するとサイトのすべての画面の見た目が変わり、表示内容を隠したり変えたりできます。作成者を信頼できる場合にのみインストールしてください。",
     unverified: "作成者が署名で確認されていません。",
+    previousSigner: "以前の署名",
+    downgrade: "インストール済みより低いバージョンです。",
+    disables: "署名者または実行されるコードが変わるため、インストールするとオフになります。確認してから再度オンにしてください。",
   },
   signature: {
     title: "署名",
@@ -46,6 +49,7 @@ export const extensions: Messages["extensions"] = {
     fingerprint: "フィンガープリント",
     signer: "署名者",
     trustKey: "この署名鍵を信頼する",
+    claimed: "鍵に書かれた名前（未確認）：",
   },
   keys: {
     title: "信頼する署名鍵",

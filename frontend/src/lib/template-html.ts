@@ -10,8 +10,8 @@ import type { ChildNode, Element } from "domhandler";
  * Kept: structural and text elements, the theme's own widget tags (<themeid-…>), and slot markers
  * the core fills (ThemeSlot). Dropped with their contents: script, style, iframes, forms, SVG and
  * anything that embeds or executes. Other unknown elements give up their tag but keep their text.
- * Attributes: a short list; data- attributes and ids only in the theme's namespace (data-t-…,
- * data-<id>-…; t-…, <id>-…), never the core's hooks; every URL checked (links: this site, #, http(s), mailto; pictures: this
+ * Attributes: a short list; data- attributes and ids only in one fixed namespace (data-t-…, t-…),
+ * never the core's hooks; every URL checked (links: this site, #, http(s), mailto; pictures: this
  * site only), no event handlers, no inline style. Links within the site become client navigations.
  */
 
@@ -56,6 +56,8 @@ export interface ConvertOptions {
   slotKey: string;
   /** Slots this region has. */
   slots: readonly string[];
+  /** The theme ships widgets (a script): only then may its own <id-…> tags appear. */
+  widgets?: boolean;
   /** Draws a slot (components/ThemeSlots' ThemeSlot). */
   Slot: ComponentType<{ name: string }>;
   /** A link within the site (next/link). */
@@ -78,10 +80,14 @@ export function safeHref(raw: string): { href: string; internal: boolean } | nul
   return null;
 }
 
-/** A picture's address: this site only (the CSP would block others anyway). */
+/**
+ * A picture's address: this site's pictures only (files, post thumbnails, link previews, the site
+ * icon, the theme's own files), never any other same-site address a GET could act on.
+ */
+const PICTURE_PATHS = /^\/api\/(files\/|entries\/[A-Za-z0-9]{1,40}\/thumbnail(\?|$)|link-previews\/|site\/icon\/|extensions\/theme\/)/;
 export const safeSrc = (raw: string) => {
   const v = raw.trim();
-  return v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") && v.length <= MAX_ATTR && !/[\u0000-\u0020\u007f\\]/.test(v) ? v : null;
+  return PICTURE_PATHS.test(v) && !v.includes("..") && v.length <= MAX_ATTR && !/[\u0000-\u0020\u007f\\]/.test(v) ? v : null;
 };
 
 function attrsOf(el: Element, tag: string, widget: boolean, own: RegExp, ownId: RegExp): Record<string, string | boolean> | null {
@@ -121,9 +127,10 @@ function attrsOf(el: Element, tag: string, widget: boolean, own: RegExp, ownId: 
 /** The template's output as React nodes; which slots it placed (each once, the first time). */
 export function htmlToReact(html: string, opts: ConvertOptions): Converted {
   const doc = parseDocument(html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true, recognizeSelfClosing: false });
-  const widget = new RegExp(`^${opts.themeId}-[a-z0-9-]{1,40}$`);
-  const own = new RegExp(`^data-(t|${opts.themeId})-[a-z0-9-]{1,40}$`);
-  const ownId = new RegExp(`^(t|${opts.themeId})-[A-Za-z0-9_-]{1,60}$`);
+  const widget = opts.widgets ? new RegExp(`^${opts.themeId}-[a-z0-9-]{1,40}$`) : /(?!)/;
+  // One fixed namespace, whatever the theme is called: no id can make data-external-…, ref-…, etc.
+  const own = /^data-t-[a-z0-9-]{1,40}$/;
+  const ownId = /^t-[A-Za-z0-9_-]{1,60}$/;
   const slotsUsed = new Set<string>();
   let count = 0;
 

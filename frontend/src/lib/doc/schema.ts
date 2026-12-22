@@ -307,6 +307,11 @@ export interface PluginBlock extends BlockBase {
   v: number;
   data: Record<string, unknown>;
   fallback: string;
+  /**
+   * Set by the server when the data doesn't fit the plugin's current schema (or block): the data is
+   * kept for the author but never handed to the plugin's code; its text shows instead.
+   */
+  stale?: boolean;
 }
 
 export type Block =

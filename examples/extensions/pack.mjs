@@ -2,13 +2,16 @@
 // manifest.json is hashed into manifest.files (sha256), and with --sign the manifest gets a
 // detached OpenPGP signature (signature.asc) and the signer's public key (publickey.asc).
 //
-//   node pack.mjs <folder>... [--sign] [--key private.asc] [--out dir]
+//   node pack.mjs <folder>... [--sign] [--key private.asc] [--out dir] [--force]
+//
+// Only regular files inside the folder go in (no links, no hidden files such as .env or keys); a
+// file a package may not hold stops it. An existing zip is replaced only with --force.
 //
 // Without --key a new key is made for the run (ByteLog Examples) and its private half is thrown
 // away: the admin sees "verified, untrusted key" and may choose to trust it.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -32,12 +35,30 @@ export function zip(files) {
   return Buffer.concat([...locals, cd, end]);
 }
 
-const SKIP = new Set(["manifest.json", "signature.asc", "publickey.asc", ".DS_Store"]);
-function walk(dir, root = dir, out = []) {
+const SKIP = new Set(["manifest.json", "signature.asc", "publickey.asc"]);
+/** What a package may hold, as the server checks it (lower-case paths, known extensions). */
+const PATH_RE = /^[a-z0-9][a-z0-9._/-]{0,99}$/;
+const EXT_RE = /\.(js|css|json|liquid|png|jpe?g|webp|gif|svg|woff2|txt|md)$/;
+
+/**
+ * The folder's files to pack: regular files only (no links, devices or other specials), never
+ * outside the folder, never hidden ones (.env, .git, keys), and only names a package may have.
+ * Anything else stops the packing, so nothing is left out or taken in by surprise.
+ */
+function walk(dir, root = realpathSync(dir), out = []) {
   for (const name of readdirSync(dir).sort()) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, root, out);
-    else if (!SKIP.has(name)) out.push(relative(root, p).split("\\").join("/"));
+    const st = lstatSync(p);
+    if (name.startsWith(".")) continue;
+    if (st.isSymbolicLink()) throw new Error(`refusing a symbolic link: ${p}`);
+    const real = realpathSync(p);
+    if (real !== root && !real.startsWith(root + sep)) throw new Error(`refusing a file outside the folder: ${p}`);
+    if (st.isDirectory()) { walk(p, root, out); continue; }
+    if (!st.isFile()) throw new Error(`refusing a special file: ${p}`);
+    const rel = relative(root, real).split(sep).join("/");
+    if (SKIP.has(rel)) continue;
+    if (!PATH_RE.test(rel) || rel.includes("..") || !EXT_RE.test(rel)) throw new Error(`not a file a package may hold: ${rel}`);
+    out.push(rel);
   }
   return out;
 }
@@ -60,7 +81,7 @@ export async function signingKey(armoredPrivate) {
  * `manifest` the folder's manifest.json (without "files"); `tamper` changes a file after hashing.
  */
 export async function pack({ dir, manifest, files, sign, key }) {
-  const entries = files ?? new Map(walk(dir).map((f) => [f, readFileSync(join(dir, f))]));
+  const entries = files ?? new Map(walk(dir).map((f) => [f, readFileSync(join(realpathSync(dir), f))]));
   const m = { ...(manifest ?? JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"))) };
   m.files = Object.fromEntries([...entries].map(([f, data]) => [f, createHash("sha256").update(data).digest("hex")]));
   const manifestBytes = Buffer.from(JSON.stringify(m, null, 2) + "\n");
@@ -78,14 +99,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   const sign = args.includes("--sign");
   const keyAt = args.includes("--key") ? args[args.indexOf("--key") + 1] : null;
-  const outAt = args.includes("--out") ? args[args.indexOf("--out") + 1] : "dist";
+  const outAt = resolve(args.includes("--out") ? args[args.indexOf("--out") + 1] : "dist");
+  const force = args.includes("--force");
   const dirs = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--key" && args[i - 1] !== "--out");
   const key = sign ? await signingKey(keyAt ? readFileSync(keyAt, "utf8") : undefined) : undefined;
   mkdirSync(outAt, { recursive: true });
   for (const d of dirs) {
     const dir = resolve(d);
     const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+    // The zip's name comes from the manifest: the same rules as the server's, and inside --out.
+    if (!/^[a-z][a-z0-9-]{1,39}$/.test(m.id) || !/^\d{1,4}\.\d{1,4}\.\d{1,4}(-[0-9A-Za-z.-]{1,20})?$/.test(m.version)) {
+      throw new Error(`${d}: manifest id or version is not valid`);
+    }
     const target = join(outAt, `${m.id}-${m.version}.zip`);
+    if (dirname(target) !== outAt || basename(target) !== `${m.id}-${m.version}.zip`) throw new Error(`${d}: bad output name`);
+    if (existsSync(target) && !force) throw new Error(`${target} exists (--force to replace it)`);
     writeFileSync(target, zip(await pack({ dir, sign, key })));
     console.log(`${target}${sign ? " (signed)" : ""}`);
   }

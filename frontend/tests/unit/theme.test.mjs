@@ -77,7 +77,7 @@ test("plugins: only this site's files, with their hash, and tags under the plugi
 
 function ThemeSlot() { return null; }
 function Link() { return null; }
-const opts = { themeId: "paper", slotKey: "k3y", slots: ["body", "nav"], Slot: ThemeSlot, Link };
+const opts = { themeId: "paper", slotKey: "k3y", slots: ["body", "nav"], Slot: ThemeSlot, Link, widgets: true };
 const flat = (nodes) => {
   const out = [];
   const walk = (n) => {
@@ -119,22 +119,34 @@ test("template output: slots only with the engine's key, each once, only the reg
 });
 
 test("template output: links within the site navigate in place, others open apart", () => {
-  const nodes = flat(htmlToReact(`<a href="/e/1">in</a><a href="https://x.example/">out</a><paper-clock data-paper-tz="Asia/Seoul" onclick="x"></paper-clock><other-widget></other-widget>`, opts).nodes);
+  const nodes = flat(htmlToReact(`<a href="/e/1">in</a><a href="https://x.example/">out</a><paper-clock data-t-tz="Asia/Seoul" onclick="x"></paper-clock><other-widget></other-widget>`, opts).nodes);
   const out = nodes.find(([, p]) => p?.href === "https://x.example/");
   assert.equal(out[1].target, "_blank");
   assert.match(out[1].rel, /noopener/);
-  assert.ok(nodes.some(([t, p]) => t === "paper-clock" && p["data-paper-tz"] === "Asia/Seoul" && !("onclick" in p)));
+  assert.ok(nodes.some(([t, p]) => t === "paper-clock" && p["data-t-tz"] === "Asia/Seoul" && !("onclick" in p)));
   assert.ok(!nodes.some(([t]) => t === "other-widget"), "only the theme's own widgets");
+  const noScript = flat(htmlToReact(`<paper-clock></paper-clock>`, { ...opts, widgets: false }).nodes);
+  assert.ok(!noScript.some(([t]) => t === "paper-clock"), "no widget tags from a theme without a script");
 });
 
-test("template output: no core hooks or ids, only the theme's own", () => {
-  const nodes = flat(htmlToReact(`<a href="https://x.example/" data-external-go data-anchor="" data-cite="1" data-block="b1" data-t-kind="x" data-paper-n="2"
-    id="ref-1">x</a><div id="site-theme-vars"></div><div id="paper-box"></div><div id="t-note"></div><h2 id="h-abc"></h2>`, opts).nodes);
-  const a = nodes.find(([t]) => t === "a")[1];
-  for (const k of ["data-external-go", "data-anchor", "data-cite", "data-block", "id"]) assert.ok(!(k in a), k);
-  assert.equal(a["data-t-kind"], "x");
-  assert.equal(a["data-paper-n"], "2");
-  assert.deepEqual(nodes.filter(([, p]) => p?.id).map(([, p]) => p.id), ["paper-box", "t-note"]);
+test("template output: no core hooks or ids, one fixed namespace whatever the theme's id", () => {
+  for (const themeId of ["paper", "external", "ref", "site"]) {
+    const nodes = flat(htmlToReact(`<a href="https://x.example/" data-external-go data-anchor="" data-cite="1" data-block="b1" data-t-kind="x"
+      data-${themeId}-n="2" id="ref-1">x</a><div id="site-theme-vars"></div><div id="${themeId}-box"></div><div id="t-note"></div><h2 id="h-abc"></h2>`,
+      { ...opts, themeId }).nodes);
+    const a = nodes.find(([t]) => t === "a")[1];
+    for (const k of ["data-external-go", "data-anchor", "data-cite", "data-block", `data-${themeId}-n`, "id"]) assert.ok(!(k in a), `${themeId}: ${k}`);
+    assert.equal(a["data-t-kind"], "x");
+    assert.deepEqual(nodes.filter(([, p]) => p?.id).map(([, p]) => p.id), ["t-note"], themeId);
+  }
+});
+
+test("template output: pictures only from this site's picture routes", () => {
+  const srcs = flat(htmlToReact(["/api/files/abc", "/api/entries/AbC123/thumbnail?v=1", "/api/link-previews/x/image", "/api/site/icon/icon-32.png",
+    "/api/extensions/theme/paper/1.0.0/a.png", "/api/auth/logout", "/api/admin/users", "/e/1", "/api/files/../auth/logout"]
+    .map((src) => `<img src="${src}">`).join(""), opts).nodes).filter(([t]) => t === "img").map(([, p]) => p.src);
+  assert.deepEqual(srcs, ["/api/files/abc", "/api/entries/AbC123/thumbnail?v=1", "/api/link-previews/x/image", "/api/site/icon/icon-32.png",
+    "/api/extensions/theme/paper/1.0.0/a.png"]);
 });
 
 test("template output: size and depth are capped", () => {
@@ -156,7 +168,8 @@ test("urls", () => {
 });
 
 test("liquid: escaped output, own properties only, no file system, limits", () => {
-  const liquid = makeLiquid({ "partials/x": "<i>{{ n }}</i>" }, "k");
+  let key = "k1";
+  const liquid = makeLiquid({ "partials/x": "<i>{{ n }}</i>" }, () => key);
   const run = (src, ctx = {}) => { try { return liquid.parseAndRenderSync(src, ctx); } catch (e) { return `ERR:${e.message.split("\n")[0]}`; } };
   const ctx = { entry: { title: "<script>x</script>" } };
   assert.equal(run("{{ entry.title }}", ctx), "&lt;script&gt;x&lt;/script&gt;");
@@ -167,6 +180,10 @@ test("liquid: escaped output, own properties only, no file system, limits", () =
   assert.match(run("{% for i in (1..100000000) %}{{ i }}{% endfor %}"), /^ERR/);
   assert.match(run('{% assign a = "xxxxxxxxxx" %}{% for i in (1..40) %}{% assign a = a | append: a %}{% endfor %}{{ a.size }}'), /^ERR/);
   assert.match(run("{{ x | nosuchfilter }}"), /^ERR/);
-  assert.equal(run('{% slot "body" %}'), '<bytelog-slot data-k="k" data-name="body"></bytelog-slot>');
+  assert.equal(run("{{ entry.title | raw }}", ctx), "&lt;script&gt;x&lt;/script&gt;", "raw escapes too");
+  assert.equal(run('{% slot "body" %}'), '<bytelog-slot data-k="k1" data-name="body"></bytelog-slot>');
+  key = "k2";
+  assert.equal(run('{% capture c %}{% slot "body" %}{% endcapture %}{{ c }}'), "&lt;bytelog-slot data-k=&#34;k2&#34; data-name=&#34;body&#34;&gt;&lt;/bytelog-slot&gt;",
+    "a captured marker comes out escaped (and its key is this render's only)");
   assert.match(run('{% slot body" onload="x %}'), /^ERR/);
 });

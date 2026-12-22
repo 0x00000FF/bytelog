@@ -231,7 +231,7 @@ function block(v: unknown, refIds: Set<string>): Block[] {
         || !/^[a-z][a-z0-9-]{0,31}$/.test(x.block) || !data) return [];
       return [{
         id, type: "plugin", plugin: x.plugin, block: x.block, v: Number.isInteger(x.v) && (x.v as number) >= 1 ? (x.v as number) : 1,
-        data, fallback: typeof x.fallback === "string" ? x.fallback.slice(0, 2000) : "",
+        data, fallback: typeof x.fallback === "string" ? x.fallback.slice(0, 2000) : "", ...(x.stale === true ? { stale: true } : {}),
       }];
     }
     default:

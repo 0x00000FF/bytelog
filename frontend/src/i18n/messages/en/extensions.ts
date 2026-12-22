@@ -35,6 +35,9 @@ export const extensions: Messages["extensions"] = {
     warningPlugin: "This code does not come from ByteLog. Once installed and switched on, it runs in visitors' and admins' browsers with this site's permissions. Install it only if you trust its author.",
     warningTheme: "This style does not come from ByteLog. Once applied, it changes how every page looks and can hide or alter what is shown. Install it only if you trust its author.",
     unverified: "No signature confirms who made it.",
+    previousSigner: "Signed before by",
+    downgrade: "This is a lower version than the one installed.",
+    disables: "Its signer or its code changes, so installing it switches it off. Check it, then turn it on again.",
   },
   signature: {
     title: "Signature",
@@ -46,6 +49,7 @@ export const extensions: Messages["extensions"] = {
     fingerprint: "Fingerprint",
     signer: "Signed by",
     trustKey: "Trust this signing key",
+    claimed: "Name in the key (not verified):",
   },
   keys: {
     title: "Trusted signing keys",

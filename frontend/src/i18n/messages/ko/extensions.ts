@@ -35,6 +35,9 @@ export const extensions = {
     warningPlugin: "ByteLog가 제공하지 않은 코드입니다. 설치하고 켜면 이 코드가 방문자와 관리자의 브라우저에서 이 사이트의 권한으로 실행됩니다. 만든 사람을 믿을 수 있을 때만 설치하세요.",
     warningTheme: "ByteLog가 제공하지 않은 스타일입니다. 적용하면 사이트의 모든 화면 모양이 바뀌고, 화면에 보이는 내용을 가리거나 바꿀 수 있습니다. 만든 사람을 믿을 수 있을 때만 설치하세요.",
     unverified: "만든 사람이 누구인지 서명으로 확인되지 않았습니다.",
+    previousSigner: "이전 버전의 서명",
+    downgrade: "지금 설치된 것보다 낮은 버전입니다.",
+    disables: "서명한 사람이나 실행되는 코드가 바뀌어, 설치하면 꺼집니다. 확인한 뒤 다시 켜세요.",
   },
   signature: {
     title: "서명",
@@ -46,6 +49,7 @@ export const extensions = {
     fingerprint: "지문",
     signer: "서명한 사람",
     trustKey: "이 서명 키를 신뢰",
+    claimed: "키에 적힌 이름(확인 안 됨):",
   },
   keys: {
     title: "신뢰하는 서명 키",

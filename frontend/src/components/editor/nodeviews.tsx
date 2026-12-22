@@ -60,6 +60,8 @@ export interface BlockHost {
   allowEmbed: (provider: "youtube" | "vimeo") => Promise<void>;
   /** Bumped when citation/equation numbers change. */
   infoVersion: number;
+  /** A protected post's editor: its plugin blocks' data never goes to plugin code. */
+  sealed: boolean;
 }
 export const BlockHostContext = createContext<BlockHost | null>(null);
 const useHost = () => useContext(BlockHostContext)!;
@@ -556,20 +558,23 @@ function PluginControls({ node }: { node: PMNode }) {
   const host = useHost();
   const { m, locale } = useI18n();
   const id = blockId(node);
-  const a = node.attrs as { plugin: string; block: string; data: Record<string, unknown>; fallback: string };
+  const a = node.attrs as { plugin: string; block: string; data: Record<string, unknown>; fallback: string; stale: boolean };
+  // Data the server found stale, or any in a protected post (never checked by the server), stays away from plugin code.
+  const runs = !a.stale && !host.sealed;
   const info = usePlugins().find((p) => p.id === a.plugin)?.blocks.find((b) => b.name === a.block);
   const label = info ? labelIn(info.label, locale, a.block) : `${a.plugin} · ${a.block}`;
   const frame = useRef<HTMLDivElement>(null);
   const el = useRef<PluginElement | null>(null);
   // The data last sent by the plugin: echoing it back would re-render the plugin as it is typed in.
   const sent = useRef<string | null>(null);
-  const [off, setOff] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const off = failed || !runs;
   const latest = useRef({ data: a.data, fallback: a.fallback });
   useEffect(() => { latest.current = { data: a.data, fallback: a.fallback }; }, [a.data, a.fallback]);
 
   useEffect(() => {
     const box = frame.current;
-    if (!box) return;
+    if (!box || !runs) return;
     const root = box.shadowRoot ?? box.attachShadow({ mode: "open" });
     let live = true;
     const onChange = (e: Event) => {
@@ -582,7 +587,7 @@ function PluginControls({ node }: { node: PMNode }) {
     };
     void mountPluginElement(root, a.plugin, a.block, "editor", latest.current.data).then((x) => {
       if (!live) return;
-      if (!x) { setOff(true); return; }
+      if (!x) { setFailed(true); return; }
       el.current = x;
       x.addEventListener("bytelog-change", onChange);
     });
@@ -592,7 +597,7 @@ function PluginControls({ node }: { node: PMNode }) {
       el.current = null;
       root.replaceChildren();
     };
-  }, [host, id, a.plugin, a.block]);
+  }, [host, id, a.plugin, a.block, runs]);
 
   // Undo, redo, another change from outside: the plugin gets the data again.
   useEffect(() => {

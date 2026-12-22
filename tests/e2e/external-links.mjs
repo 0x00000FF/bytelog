@@ -74,7 +74,7 @@ try {
   await dialog.locator("button.secondary").click();
 
   await out.click();
-  const [popup] = await Promise.all([ctx.waitForEvent("page"), dialog.locator("a[data-external-go]").click()]);
+  const [popup] = await Promise.all([ctx.waitForEvent("page"), dialog.locator(".actions a").click()]);
   await popup.waitForLoadState();
   check("going on opens a new tab at the address", popup.url() === "https://example.com/out?a=1", popup.url());
   check("the post's tab stays where it was", page.url() === `${WEB}/e/${id}`);

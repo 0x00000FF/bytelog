@@ -289,6 +289,7 @@
    "title": "관리",
    "titleTemplate": "%s · 관리 · {site}",
    "titles": {
+    "editor": "에디터 기능",
     "extensions": "테마·플러그인",
     "site": "사이트 설정",
     "settings": "로그인·댓글 설정",
@@ -306,6 +307,7 @@
     "settings": "설정"
    },
    "tabs": {
+    "editor": "에디터",
     "extensions": "테마·플러그인",
     "stats": "통계",
     "posts": "글",
@@ -669,6 +671,15 @@
    "doc.plugin": "플러그인 블록이 올바르지 않습니다. ({0})",
    "doc.plugin_block": "플러그인에 없는 블록입니다. ({0})",
    "doc.plugin_data": "플러그인 블록의 데이터가 올바르지 않습니다. ({0})",
+   "extension.same_version": "같은 버전이 이미 다른 내용으로 설치되어 있습니다. 버전을 올려 주세요.",
+   "extension.reserved_id": "쓸 수 없는 id입니다.",
+   "extension.id_conflict": "같은 id의 테마나 플러그인이 이미 있습니다.",
+   "extension.tag_conflict": "다른 플러그인과 요소 이름이 겹칩니다.",
+   "editor.not_allowed": "여기서는 쓸 수 없는 기능입니다: {0} ({1})",
+   "editor.feature_invalid": "알 수 없는 기능입니다. ({0})",
+   "editor.context_invalid": "알 수 없는 위치입니다. ({0})",
+   "editor.plugin_invalid": "설치되지 않은 플러그인입니다. ({0})",
+   "doc.too_many": "너무 많습니다. ({0})",
    "doc.invalid": "문서 형식이 올바르지 않습니다. ({0})",
    "doc.version": "지원하지 않는 문서 버전입니다.",
    "doc.format": "본문 형식은 text 또는 doc이어야 합니다.",
@@ -1479,7 +1490,8 @@
    },
    "upload": {
     "failed": "‘{name}’을(를) 올리지 못했습니다.",
-    "imagesOnly": "사진만 올릴 수 있습니다."
+    "imagesOnly": "사진만 올릴 수 있습니다.",
+    "notHere": "여기서는 이 파일을 올릴 수 없습니다."
    },
    "publish": {
     "empty": "본문이 비어 있습니다.",
@@ -2063,7 +2075,10 @@
     },
     "warningPlugin": "ByteLog가 제공하지 않은 코드입니다. 설치하고 켜면 이 코드가 방문자와 관리자의 브라우저에서 이 사이트의 권한으로 실행됩니다. 만든 사람을 믿을 수 있을 때만 설치하세요.",
     "warningTheme": "ByteLog가 제공하지 않은 스타일입니다. 적용하면 사이트의 모든 화면 모양이 바뀌고, 화면에 보이는 내용을 가리거나 바꿀 수 있습니다. 만든 사람을 믿을 수 있을 때만 설치하세요.",
-    "unverified": "만든 사람이 누구인지 서명으로 확인되지 않았습니다."
+    "unverified": "만든 사람이 누구인지 서명으로 확인되지 않았습니다.",
+    "previousSigner": "이전 버전의 서명",
+    "downgrade": "지금 설치된 것보다 낮은 버전입니다.",
+    "disables": "서명한 사람이나 실행되는 코드가 바뀌어, 설치하면 꺼집니다. 확인한 뒤 다시 켜세요."
    },
    "signature": {
     "title": "서명",
@@ -2074,7 +2089,8 @@
     "invalid": "서명이 올바르지 않음",
     "fingerprint": "지문",
     "signer": "서명한 사람",
-    "trustKey": "이 서명 키를 신뢰"
+    "trustKey": "이 서명 키를 신뢰",
+    "claimed": "키에 적힌 이름(확인 안 됨):"
    },
    "keys": {
     "title": "신뢰하는 서명 키",
@@ -2122,6 +2138,46 @@
      "cards": "카드",
      "compact": "간결"
     }
+   }
+  },
+  "editorFeatures": {
+   "contexts": {
+    "post": "글",
+    "comment": "댓글",
+    "guestbook": "방명록"
+   },
+   "paragraph": "문단·줄바꿈",
+   "groups": {
+    "blocks": "블록",
+    "text": "글자",
+    "layout": "배치",
+    "plugins": "에디터 플러그인"
+   },
+   "pluginOff": "꺼짐",
+   "saved": "저장했습니다.",
+   "features": {
+    "heading": "제목",
+    "list": "목록",
+    "quote": "인용",
+    "divider": "구분선",
+    "code": "코드",
+    "embed": "저장소 코드 임베드",
+    "table": "표",
+    "math": "수식",
+    "image": "이미지",
+    "video": "영상",
+    "file": "파일",
+    "linkCard": "링크 카드",
+    "bold": "굵게",
+    "italic": "기울임",
+    "underline": "밑줄",
+    "strike": "취소선",
+    "inlineCode": "인라인 코드",
+    "link": "링크",
+    "cite": "인용 표시(참고문헌)",
+    "note": "곁주",
+    "columns": "나란히 놓기",
+    "caption": "캡션"
    }
   }
  },
@@ -2417,6 +2473,7 @@
    "title": "Admin",
    "titleTemplate": "%s · Admin · {site}",
    "titles": {
+    "editor": "Editor features",
     "extensions": "Themes & plugins",
     "site": "Site settings",
     "settings": "Sign-in & comment settings",
@@ -2434,6 +2491,7 @@
     "settings": "Settings"
    },
    "tabs": {
+    "editor": "Editor",
     "extensions": "Themes & plugins",
     "stats": "Statistics",
     "posts": "Posts",
@@ -2803,6 +2861,15 @@
    "doc.plugin": "A plugin block is invalid. ({0})",
    "doc.plugin_block": "The plugin has no such block. ({0})",
    "doc.plugin_data": "A plugin block's data is invalid. ({0})",
+   "extension.same_version": "This version is already installed with other contents. Raise the version.",
+   "extension.reserved_id": "This id can't be used.",
+   "extension.id_conflict": "A theme or plugin with this id is already installed.",
+   "extension.tag_conflict": "Its element names clash with another plugin's.",
+   "editor.not_allowed": "This feature can't be used here: {0} ({1})",
+   "editor.feature_invalid": "Unknown feature. ({0})",
+   "editor.context_invalid": "Unknown place. ({0})",
+   "editor.plugin_invalid": "That plugin isn't installed. ({0})",
+   "doc.too_many": "Too many. ({0})",
    "doc.invalid": "The document is invalid ({0}).",
    "doc.version": "This document version isn't supported.",
    "doc.format": "The body format must be text or doc.",
@@ -3611,7 +3678,8 @@
    },
    "upload": {
     "failed": "Could not upload “{name}”.",
-    "imagesOnly": "Only pictures can be added."
+    "imagesOnly": "Only pictures can be added.",
+    "notHere": "This kind of file can't be added here."
    },
    "publish": {
     "empty": "The body is empty.",
@@ -4209,7 +4277,10 @@
     },
     "warningPlugin": "This code does not come from ByteLog. Once installed and switched on, it runs in visitors' and admins' browsers with this site's permissions. Install it only if you trust its author.",
     "warningTheme": "This style does not come from ByteLog. Once applied, it changes how every page looks and can hide or alter what is shown. Install it only if you trust its author.",
-    "unverified": "No signature confirms who made it."
+    "unverified": "No signature confirms who made it.",
+    "previousSigner": "Signed before by",
+    "downgrade": "This is a lower version than the one installed.",
+    "disables": "Its signer or its code changes, so installing it switches it off. Check it, then turn it on again."
    },
    "signature": {
     "title": "Signature",
@@ -4220,7 +4291,8 @@
     "invalid": "Invalid signature",
     "fingerprint": "Fingerprint",
     "signer": "Signed by",
-    "trustKey": "Trust this signing key"
+    "trustKey": "Trust this signing key",
+    "claimed": "Name in the key (not verified):"
    },
    "keys": {
     "title": "Trusted signing keys",
@@ -4268,6 +4340,46 @@
      "cards": "Cards",
      "compact": "Compact"
     }
+   }
+  },
+  "editorFeatures": {
+   "contexts": {
+    "post": "Posts",
+    "comment": "Comments",
+    "guestbook": "Guestbook"
+   },
+   "paragraph": "Paragraphs and line breaks",
+   "groups": {
+    "blocks": "Blocks",
+    "text": "Text",
+    "layout": "Layout",
+    "plugins": "Editor plugins"
+   },
+   "pluginOff": "off",
+   "saved": "Saved.",
+   "features": {
+    "heading": "Headings",
+    "list": "Lists",
+    "quote": "Quotes",
+    "divider": "Dividers",
+    "code": "Code",
+    "embed": "Code from a repository",
+    "table": "Tables",
+    "math": "Equations",
+    "image": "Images",
+    "video": "Videos",
+    "file": "Files",
+    "linkCard": "Link cards",
+    "bold": "Bold",
+    "italic": "Italic",
+    "underline": "Underline",
+    "strike": "Strikethrough",
+    "inlineCode": "Inline code",
+    "link": "Links",
+    "cite": "Citations (references)",
+    "note": "Side notes",
+    "columns": "Side by side",
+    "caption": "Captions"
    }
   }
  },
@@ -4561,6 +4673,7 @@
    "title": "管理",
    "titleTemplate": "%s · 管理 · {site}",
    "titles": {
+    "editor": "エディター機能",
     "extensions": "テーマ・プラグイン",
     "site": "サイト設定",
     "settings": "ログイン・コメント設定",
@@ -4578,6 +4691,7 @@
     "settings": "設定"
    },
    "tabs": {
+    "editor": "エディター",
     "extensions": "テーマ・プラグイン",
     "stats": "統計",
     "posts": "記事",
@@ -4941,6 +5055,15 @@
    "doc.plugin": "プラグインブロックが正しくありません。({0})",
    "doc.plugin_block": "プラグインにないブロックです。({0})",
    "doc.plugin_data": "プラグインブロックのデータが正しくありません。({0})",
+   "extension.same_version": "同じバージョンが別の内容ですでにインストールされています。バージョンを上げてください。",
+   "extension.reserved_id": "使えないidです。",
+   "extension.id_conflict": "同じidのテーマかプラグインがすでにあります。",
+   "extension.tag_conflict": "ほかのプラグインと要素名が重なります。",
+   "editor.not_allowed": "ここでは使えない機能です：{0}（{1}）",
+   "editor.feature_invalid": "不明な機能です。({0})",
+   "editor.context_invalid": "不明な場所です。({0})",
+   "editor.plugin_invalid": "インストールされていないプラグインです。({0})",
+   "doc.too_many": "多すぎます。({0})",
    "doc.invalid": "文書の形式が正しくありません（{0}）。",
    "doc.version": "対応していない文書バージョンです。",
    "doc.format": "本文の形式は text か doc にしてください。",
@@ -5749,7 +5872,8 @@
    },
    "upload": {
     "failed": "「{name}」をアップロードできませんでした。",
-    "imagesOnly": "写真のみ追加できます。"
+    "imagesOnly": "写真のみ追加できます。",
+    "notHere": "ここではこのファイルを追加できません。"
    },
    "publish": {
     "empty": "本文が空です。",
@@ -6333,7 +6457,10 @@
     },
     "warningPlugin": "ByteLogが提供していないコードです。インストールしてオンにすると、このコードが訪問者と管理者のブラウザで、このサイトの権限で実行されます。作成者を信頼できる場合にのみインストールしてください。",
     "warningTheme": "ByteLogが提供していないスタイルです。適用するとサイトのすべての画面の見た目が変わり、表示内容を隠したり変えたりできます。作成者を信頼できる場合にのみインストールしてください。",
-    "unverified": "作成者が署名で確認されていません。"
+    "unverified": "作成者が署名で確認されていません。",
+    "previousSigner": "以前の署名",
+    "downgrade": "インストール済みより低いバージョンです。",
+    "disables": "署名者または実行されるコードが変わるため、インストールするとオフになります。確認してから再度オンにしてください。"
    },
    "signature": {
     "title": "署名",
@@ -6344,7 +6471,8 @@
     "invalid": "署名が正しくありません",
     "fingerprint": "フィンガープリント",
     "signer": "署名者",
-    "trustKey": "この署名鍵を信頼する"
+    "trustKey": "この署名鍵を信頼する",
+    "claimed": "鍵に書かれた名前（未確認）："
    },
    "keys": {
     "title": "信頼する署名鍵",
@@ -6392,6 +6520,46 @@
      "cards": "カード",
      "compact": "コンパクト"
     }
+   }
+  },
+  "editorFeatures": {
+   "contexts": {
+    "post": "記事",
+    "comment": "コメント",
+    "guestbook": "ゲストブック"
+   },
+   "paragraph": "段落・改行",
+   "groups": {
+    "blocks": "ブロック",
+    "text": "文字",
+    "layout": "配置",
+    "plugins": "エディタープラグイン"
+   },
+   "pluginOff": "オフ",
+   "saved": "保存しました。",
+   "features": {
+    "heading": "見出し",
+    "list": "リスト",
+    "quote": "引用",
+    "divider": "区切り線",
+    "code": "コード",
+    "embed": "リポジトリのコード埋め込み",
+    "table": "表",
+    "math": "数式",
+    "image": "画像",
+    "video": "動画",
+    "file": "ファイル",
+    "linkCard": "リンクカード",
+    "bold": "太字",
+    "italic": "斜体",
+    "underline": "下線",
+    "strike": "取り消し線",
+    "inlineCode": "インラインコード",
+    "link": "リンク",
+    "cite": "引用表示（参考文献）",
+    "note": "傍注",
+    "columns": "横並び",
+    "caption": "キャプション"
    }
   }
  }

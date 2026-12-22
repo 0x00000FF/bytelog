@@ -44,10 +44,13 @@ export function Maker({ info, sig }: { info: ExtensionInfo; sig: Signature | nul
       {sig && sig.status !== "unsigned" && (sig.userIds.length > 0 || sig.fingerprint) && (
         <>
           <dt>{t.signature.signer}</dt>
-          <dd>
-            {sig.userIds.length > 0 && <span className="ext-author">{sig.userIds.join(", ")}</span>}
-            {sig.fingerprint && <code className="ext-fp" title={t.signature.fingerprint}>{groupFingerprint(sig.fingerprint)}</code>}
-            {!sig.fingerprint && sig.keyId && <code className="ext-fp">{sig.keyId}</code>}
+          <dd className="ext-signer">
+            {/* The key's fingerprint is what was checked; a name in an untrusted key is only its claim. */}
+            {sig.fingerprint && <code className="ext-fp ext-fp-main" title={t.signature.fingerprint}>{groupFingerprint(sig.fingerprint)}</code>}
+            {!sig.fingerprint && sig.keyId && <code className="ext-fp ext-fp-main">{sig.keyId}</code>}
+            {sig.userIds.length > 0 && (sig.trusted
+              ? <span className="ext-author">{sig.userIds.join(", ")}</span>
+              : <span className="ext-claimed">{t.signature.claimed} {sig.userIds.join(", ")}</span>)}
           </dd>
         </>
       )}
@@ -135,7 +138,8 @@ export function ExtensionsAdmin() {
                 onChange={(e) => {
                   const enabled = e.target.checked;
                   setState((x) => x && { ...x, safeMode: enabled });
-                  void run("safe", () => api("/api/admin/extensions/safe-mode", { method: "PUT", json: { enabled } }));
+                  // The whole page loads again: nothing of a theme or plugin stays in it.
+                  void run("safe", () => api("/api/admin/extensions/safe-mode", { method: "PUT", json: { enabled } })).then(() => location.reload());
                 }} />
               {" "}{t.safeMode.label}
             </label>
@@ -270,6 +274,14 @@ function InstallDialog({ file, inspection, onClose, onInstalled }: {
         {info.description && <p className="ext-desc">{info.description}</p>}
         <Maker info={info} sig={sig} />
         <p className="install-sig"><SignatureBadge sig={sig} /> <span className="muted">{plur(t.review.files, inspection.files.length)}</span></p>
+        {existing && (existing.signature?.fingerprint ?? null) !== (sig.fingerprint ?? null) && (
+          <p className="install-change">
+            <span className="muted">{t.review.previousSigner}</span>{" "}
+            {existing.signature?.fingerprint ? <code className="ext-fp">{groupFingerprint(existing.signature.fingerprint)}</code> : t.signature.unsigned}
+          </p>
+        )}
+        {existing?.downgrade && <p className="install-change warn"><Icon icon={faTriangleExclamation} /> {t.review.downgrade}</p>}
+        {existing?.disables && <p className="install-change warn"><Icon icon={faTriangleExclamation} /> {t.review.disables}</p>}
 
         <div className={`install-warning${runsCode ? " code" : ""}`} role="note">
           <Icon icon={faTriangleExclamation} />

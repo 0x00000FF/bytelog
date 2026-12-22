@@ -45,7 +45,13 @@ export interface Inspection {
   info: ExtensionInfo;
   files: { path: string; size: number }[];
   signature: Signature;
-  existing: { version: string; enabled: boolean } | null;
+  existing: {
+    version: string; enabled: boolean; signature?: Signature | null; features?: ExtensionInfo["features"];
+    /** The new version is lower than the installed one. */
+    downgrade?: boolean;
+    /** Installing switches it off (a new signer, or code where there was none): it is turned on again by hand. */
+    disables?: boolean;
+  } | null;
 }
 
 /** A fingerprint in groups of four, as gpg shows it. */

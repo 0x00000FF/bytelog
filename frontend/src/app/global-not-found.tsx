@@ -11,7 +11,6 @@ import { getPack } from "@/i18n/server";
 import { getTheme } from "@/lib/theme-server";
 import { getSiteTheme } from "@/lib/extensions-server";
 import { themeAttributes } from "@/lib/theme-engine";
-import { ThemeHead } from "@/components/ThemeHead";
 
 /**
  * Addresses no route claims, and the setup wizard's once installed (the proxy sends them to one):
@@ -30,7 +29,6 @@ export default async function GlobalNotFound() {
   const [pack, theme, site] = await Promise.all([getPack(), getTheme(), getSiteTheme()]);
   return (
     <html lang={pack.code} dir={pack.dir} data-theme={theme} className={`${dotum.variable} ${batang.variable}`} {...themeAttributes(site)}>
-      <head><ThemeHead theme={site} /></head>
       <body>
         <SiteFrame>
           <NotFound />

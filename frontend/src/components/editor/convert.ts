@@ -224,7 +224,7 @@ function blockNode(raw: unknown, refs: Set<string>, ids: Set<string>): PMNode | 
       if (typeof o.plugin !== "string" || !PLUGIN_ID_RE.test(o.plugin) || typeof o.block !== "string" || !BLOCK_NAME_RE.test(o.block) || !data) return null;
       return n.plugin.create({
         id, plugin: o.plugin, block: o.block, v: Number.isInteger(o.v) && (o.v as number) >= 1 ? o.v : 1, data,
-        fallback: str(o.fallback, 2000) ?? "",
+        fallback: str(o.fallback, 2000) ?? "", stale: o.stale === true,
       });
     }
     default: return null;

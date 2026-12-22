@@ -33,6 +33,7 @@ let id = null;
 try {
   // ---- the editor ------------------------------------------------------------------------------
   await page.goto(`${WEB}/login`);
+  await page.waitForLoadState("networkidle"); // hydrated: typing before that is lost
   await page.fill('input[name="username"]', USER);
   await page.fill('input[type="password"]', PASSWORD);
   await page.click('.auth-form button[type="submit"]');
@@ -120,9 +121,15 @@ try {
   await phone.close();
 
   // ---- the feed ----------------------------------------------------------------------------------
-  const rss = await (await page.request.get(`${WEB}/rss.xml`)).text();
+  // The feed is cached for a minute and refreshed behind the first request after that: wait for this post.
+  let rss = "";
+  for (let i = 0; i < 40 && !rss.includes(`/e/${id}<`); i++) {
+    rss = await (await page.request.get(`${WEB}/rss.xml`)).text();
+    if (!rss.includes(`/e/${id}<`)) await sleep(2000);
+  }
   check("feed: the span keeps its note as a title", rss.includes(`<span title="${NOTE}" style="text-decoration:underline dotted">곁말</span>`)
-    || rss.includes(`&lt;span title="${NOTE}" style="text-decoration:underline dotted"&gt;곁말&lt;/span&gt;`));
+    || rss.includes(`&lt;span title="${NOTE}" style="text-decoration:underline dotted"&gt;곁말&lt;/span&gt;`),
+    (rss.match(/.{0,160}곁말.{0,160}/s) ?? [rss.slice(0, 300)])[0]);
 } finally {
   if (id) await page.request.delete(`${WEB}/api/entries/${id}`, { headers: { "X-Bytelog-Request": "1" } });
   check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | "));

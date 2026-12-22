@@ -65,7 +65,9 @@ const toggleSafe = async (on) => {
   await page.goto(`${WEB}/admin/extensions`);
   await page.waitForSelector(".extensions-admin");
   if ((await safeBox().isChecked()) === on) return;
-  await settled(() => (on ? safeBox().check() : safeBox().uncheck()));
+  // The page loads itself again once safe mode changes (nothing of a theme or plugin stays in it).
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30000 }), on ? safeBox().check() : safeBox().uncheck()]);
+  await page.waitForSelector(".extensions-admin");
 };
 /** Changes made through the API directly reach pages within half a minute; the admin page's own expire the cache at once. */
 async function expire() {
@@ -218,7 +220,7 @@ try {
 
   // ---- tampered package ----------------------------------------------------------------------------
   const parts = await pack({ dir: `${EX}paper-theme`, sign: true, key });
-  const tampered = parts.map(([n, b]) => [n, n === "manifest.json" ? Buffer.from(b.toString().replace("A quiet", "A loud")) : b]);
+  const tampered = parts.map(([n, b]) => [n, n === "manifest.json" ? Buffer.from(b.toString().replace("A quiet", "A loud").replace('"version": "1.0.0"', '"version": "1.0.9"')) : b]);
   await upload(buf(tampered), "tampered.zip");
   await page.locator(".extensions-admin .error").waitFor();
   check("a changed manifest breaks the signature: refused", (await page.locator(".extensions-admin .error").innerText()).includes("서명이 올바르지 않아"));

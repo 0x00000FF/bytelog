@@ -123,7 +123,7 @@ export const schema = new Schema({
       group: "block",
       atom: true,
       selectable: true,
-      attrs: { id, plugin: { default: "" }, block: { default: "" }, v: { default: 1 }, data: { default: {} }, fallback: { default: "" } },
+      attrs: { id, plugin: { default: "" }, block: { default: "" }, v: { default: 1 }, data: { default: {} }, fallback: { default: "" }, stale: { default: false } },
       parseDOM: [kindRule("plugin")],
       toDOM: (node) => ["div", withAttrs("plugin", node)],
     },

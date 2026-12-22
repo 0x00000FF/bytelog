@@ -81,6 +81,19 @@ export function loadPlugin(id: string): Promise<boolean> {
   return p;
 }
 
+/** The server's limits on a block's data (64 KiB, 16 levels), checked again before plugin code sees it. */
+function withinLimits(data: unknown): boolean {
+  let json: string;
+  try { json = JSON.stringify(data); } catch { return false; }
+  if (json.length > 64 * 1024) return false;
+  const depth = (v: unknown, d: number): boolean => {
+    if (d > 16) return false;
+    if (v && typeof v === "object") return Object.values(v).every((x) => depth(x, d + 1));
+    return true;
+  };
+  return depth(data, 1);
+}
+
 function host(plugin: string, block: string): PluginHost {
   return {
     apiVersion: 1, plugin, block, locale: state.locale,
@@ -100,8 +113,11 @@ function host(plugin: string, block: string): PluginHost {
 export async function mountPluginElement(root: ShadowRoot, plugin: string, block: string, kind: "view" | "editor",
   data: Record<string, unknown>): Promise<PluginElement | null> {
   await whenReady();
+  if (!withinLimits(data)) return null;
   const found = pluginBlock(plugin, block);
   if (!found || !(await loadPlugin(plugin))) return null;
+  // Switched off (or safe mode) while it loaded: nothing more of it runs here.
+  if (!pluginBlock(plugin, block)) return null;
   const tag = kind === "view" ? found.block.view : found.block.editor;
   // A module that never defines its tag leaves the fallback in place.
   const defined = await Promise.race([customElements.whenDefined(tag).then(() => true), new Promise<false>((r) => setTimeout(() => r(false), 10_000))]);
