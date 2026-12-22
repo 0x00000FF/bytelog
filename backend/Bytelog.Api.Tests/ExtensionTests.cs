@@ -467,7 +467,10 @@ public class ExtensionSignatureTests
 
     private sealed record Key(PgpPublicKeyRing Public, PgpPrivateKey Signer, long SignerId, string Armored);
 
-    private static Key MakeKey(DateTime created, long? validSeconds = null, bool signWithSubkey = false)
+    /// <param name="backSign">The signing subkey signs its binding back (a primary key binding signature).</param>
+    /// <param name="subkeyFlags">The key flags the subkey is bound with.</param>
+    private static Key MakeKey(DateTime created, long? validSeconds = null, bool signWithSubkey = false, bool backSign = true,
+        int subkeyFlags = PgpKeyFlags.CanSign, string userId = "Theme Author <author@example.com>")
     {
         var random = new SecureRandom();
         PgpKeyPair Pair(DateTime at)
@@ -480,15 +483,16 @@ public class ExtensionSignatureTests
         var hashed = new PgpSignatureSubpacketGenerator();
         hashed.SetKeyFlags(false, PgpKeyFlags.CanSign | PgpKeyFlags.CanCertify);
         if (validSeconds is { } v) hashed.SetKeyExpirationTime(false, v);
-        var rings = new PgpKeyRingGenerator(PgpSignature.PositiveCertification, master, "Theme Author <author@example.com>",
+        var rings = new PgpKeyRingGenerator(PgpSignature.PositiveCertification, master, userId,
             SymmetricKeyAlgorithmTag.Aes256, "pw".ToCharArray(), true, hashed.Generate(), null, random);
         PgpKeyPair? sub = null;
         if (signWithSubkey)
         {
             sub = Pair(created);
             var subHashed = new PgpSignatureSubpacketGenerator();
-            subHashed.SetKeyFlags(false, PgpKeyFlags.CanSign);
-            rings.AddSubKey(sub, subHashed.Generate(), null);
+            subHashed.SetKeyFlags(false, subkeyFlags);
+            if (backSign) rings.AddSubKey(sub, subHashed.Generate(), null, HashAlgorithmTag.Sha256, HashAlgorithmTag.Sha256);
+            else rings.AddSubKey(sub, subHashed.Generate(), null);
         }
         var pub = rings.GeneratePublicKeyRing();
         var signer = sub ?? master;
@@ -502,9 +506,9 @@ public class ExtensionSignatureTests
         return Encoding.ASCII.GetString(ms.ToArray());
     }
 
-    private static byte[] Sign(Key key, byte[] data, DateTime? at = null)
+    private static byte[] Sign(Key key, byte[] data, DateTime? at = null, HashAlgorithmTag hash = HashAlgorithmTag.Sha256)
     {
-        var gen = new PgpSignatureGenerator(PublicKeyAlgorithmTag.RsaGeneral, HashAlgorithmTag.Sha256);
+        var gen = new PgpSignatureGenerator(PublicKeyAlgorithmTag.RsaGeneral, hash);
         gen.InitSign(PgpSignature.BinaryDocument, key.Signer);
         var sub = new PgpSignatureSubpacketGenerator();
         sub.SetSignatureCreationTime(false, at ?? Now.UtcDateTime.AddMinutes(-5));
@@ -619,6 +623,109 @@ public class ExtensionSignatureTests
         Assert.Equal("extension.key_invalid", r.Error);
         Assert.Equal("extension.key_invalid", ExtensionSignature.Verify(Manifest, null, Pkg.Utf8("hello"), [], Now).Error);
         Assert.Null(ExtensionSignature.ParseKey("not a key"));
+    }
+
+    [Theory]
+    [InlineData(HashAlgorithmTag.Sha1)]
+    [InlineData(HashAlgorithmTag.MD5)]
+    [InlineData(HashAlgorithmTag.RipeMD160)]
+    [InlineData(HashAlgorithmTag.Sha224)]
+    public void A_signature_with_a_weak_hash_is_invalid(HashAlgorithmTag hash)
+    {
+        var key = MakeKey(Created);
+        var r = ExtensionSignature.Verify(Manifest, Sign(key, Manifest, hash: hash), null, [key.Armored], Now);
+        Assert.Equal("extension.signature_invalid", r.Error);
+        Assert.Equal(SignatureStatus.Invalid, r.Result.Status);
+    }
+
+    [Theory]
+    [InlineData(HashAlgorithmTag.Sha384)]
+    [InlineData(HashAlgorithmTag.Sha512)]
+    public void A_signature_with_a_strong_hash_is_valid(HashAlgorithmTag hash)
+    {
+        var key = MakeKey(Created);
+        Assert.Equal(SignatureStatus.Valid,
+            ExtensionSignature.Verify(Manifest, Sign(key, Manifest, hash: hash), null, [key.Armored], Now).Result.Status);
+    }
+
+    [Fact]
+    public void A_signature_dated_more_than_a_day_ahead_is_invalid()
+    {
+        var key = MakeKey(Created);
+        var ahead = ExtensionSignature.Verify(Manifest, Sign(key, Manifest, Now.UtcDateTime.AddDays(1).AddMinutes(5)), null, [key.Armored], Now);
+        Assert.Equal("extension.signature_invalid", ahead.Error);
+        Assert.Equal(SignatureStatus.Invalid, ahead.Result.Status);
+        // A clock a little ahead is fine.
+        var near = ExtensionSignature.Verify(Manifest, Sign(key, Manifest, Now.UtcDateTime.AddHours(3)), null, [key.Armored], Now);
+        Assert.Null(near.Error);
+    }
+
+    [Fact]
+    public void A_subkey_that_never_signed_its_binding_back_is_invalid()
+    {
+        var key = MakeKey(Created, signWithSubkey: true, backSign: false);
+        var r = ExtensionSignature.Verify(Manifest, Sign(key, Manifest), null, [key.Armored], Now);
+        Assert.Equal("extension.signature_invalid", r.Error);
+        Assert.Equal(SignatureStatus.Invalid, r.Result.Status);
+    }
+
+    [Fact]
+    public void A_subkey_not_flagged_for_signing_is_invalid()
+    {
+        var key = MakeKey(Created, signWithSubkey: true, subkeyFlags: PgpKeyFlags.CanEncryptCommunications | PgpKeyFlags.CanEncryptStorage);
+        var r = ExtensionSignature.Verify(Manifest, Sign(key, Manifest), null, [key.Armored], Now);
+        Assert.Equal("extension.signature_invalid", r.Error);
+    }
+
+    /// <summary>The key's ring with one more user id on its primary key, certified by <paramref name="certifier"/>.</summary>
+    private static string WithUserId(Key key, string userId, PgpPrivateKey certifier, PgpPublicKey certifierPublic)
+    {
+        var master = key.Public.GetPublicKey();
+        var gen = new PgpSignatureGenerator(certifierPublic.Algorithm, HashAlgorithmTag.Sha256);
+        gen.InitSign(PgpSignature.PositiveCertification, certifier);
+        var sub = new PgpSignatureSubpacketGenerator();
+        sub.SetSignatureCreationTime(false, Created.AddMinutes(1));
+        sub.SetIssuerKeyID(false, certifierPublic.KeyId);
+        gen.SetHashedSubpackets(sub.Generate());
+        var cert = gen.GenerateCertification(userId, master);
+        var ring = PgpPublicKeyRing.InsertPublicKey(key.Public, PgpPublicKey.AddCertification(master, userId, cert));
+        return Armor(ring.Encode);
+    }
+
+    [Fact]
+    public void A_user_id_its_key_did_not_certify_is_not_shown()
+    {
+        var key = MakeKey(Created);
+        var stranger = MakeKey(Created);
+        var armored = WithUserId(key, "ByteLog Official <security@bytelog.example>", stranger.Signer, stranger.Public.GetPublicKey());
+        var r = ExtensionSignature.Verify(Manifest, Sign(key, Manifest), Pkg.Utf8(armored), [], Now);
+        Assert.Equal(SignatureStatus.Valid, r.Result.Status);
+        Assert.Equal(["Theme Author <author@example.com>"], r.Result.UserIds);
+        Assert.Equal(["Theme Author <author@example.com>"], ExtensionSignature.ParseKey(armored)!.UserIds);
+
+        // Certified by the key itself: shown.
+        var own = WithUserId(key, "Second Name <second@example.com>", key.Signer, key.Public.GetPublicKey());
+        Assert.Equal(["Theme Author <author@example.com>", "Second Name <second@example.com>"], ExtensionSignature.ParseKey(own)!.UserIds);
+    }
+
+    [Fact]
+    public void User_ids_are_cut_cleaned_and_few()
+    {
+        var key = MakeKey(Created, userId: "Long " + new string('x', 300) + "\u0007\u200B <l@example.com>");
+        var armored = key.Armored;
+        var ring = key.Public;
+        for (var i = 0; i < 12; i++)
+        {
+            armored = WithUserId(key with { Public = ring }, $"Name {i} <n{i}@example.com>", key.Signer, key.Public.GetPublicKey());
+            ring = new PgpPublicKeyRing(PgpUtilities.GetDecoderStream(new MemoryStream(Pkg.Utf8(armored))));
+        }
+        var ids = ExtensionSignature.ParseKey(armored)!.UserIds;
+        Assert.Equal(ExtensionSignature.MaxUserIds, ids.Count);
+        // Non-ASCII ids are checked byte for byte, and kept (format characters aside).
+        Assert.Equal(["김 작가 <kim@example.com>"], ExtensionSignature.ParseKey(MakeKey(Created, userId: "김\u200B 작가 <kim@example.com>").Armored)!.UserIds);
+        Assert.All(ids, id => Assert.True(id.Length <= ExtensionSignature.MaxUserIdLength));
+        Assert.Equal(ExtensionSignature.MaxUserIdLength, ids[0].Length);
+        Assert.Equal("Bad name <b@example.com>", ExtensionSignature.Clean("Bad\u0000 name\u202E <b@example.com>\r\n"));
     }
 
     [Fact]

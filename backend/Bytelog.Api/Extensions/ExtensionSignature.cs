@@ -32,11 +32,24 @@ public sealed record SignatureCheck(SignatureResult Result, string? Error, Parse
 
 /// <summary>
 /// OpenPGP detached signatures over manifest.json (BouncyCastle). The key is looked for among the
-/// trusted keys first, then in the package's publickey.asc. A key that has expired or been revoked,
-/// or a subkey its primary key never bound, does not verify.
+/// trusted keys first, then in the package's publickey.asc. A signature does not verify when it is
+/// made with a hash weaker than SHA-256, dated more than <see cref="MaxClockSkew"/> ahead, or by a key
+/// that has expired or been revoked; a subkey must be bound to its primary key, flagged for signing,
+/// and must have signed the binding back (a primary key binding signature).
+/// User ids are those the primary key certified itself (at most <see cref="MaxUserIds"/>, each cut
+/// to <see cref="MaxUserIdLength"/> characters): a name a key only claims is not shown.
 /// </summary>
 public static class ExtensionSignature
 {
+    public const int MaxUserIds = 10;
+    public const int MaxUserIdLength = 200;
+    public static readonly TimeSpan MaxClockSkew = TimeSpan.FromDays(1);
+
+    /// <summary>Hashes a package signature may use: SHA-256 or stronger.</summary>
+    private static readonly HashSet<HashAlgorithmTag> StrongHashes =
+        [HashAlgorithmTag.Sha256, HashAlgorithmTag.Sha384, HashAlgorithmTag.Sha512, HashAlgorithmTag.Sha3_256,
+         HashAlgorithmTag.Sha3_512];
+
     private const string KeyArmorHeader = "-----BEGIN PGP PUBLIC KEY BLOCK-----";
     private const string SignatureArmorHeader = "-----BEGIN PGP SIGNATURE-----";
 
@@ -100,15 +113,10 @@ public static class ExtensionSignature
         if (!key.IsMasterKey)
         {
             if (IsRevoked(key, master, PgpSignature.SubkeyRevocation) || Expired(key, now)) return false;
-            var bound = false;
-            foreach (var b in key.GetSignaturesOfType(PgpSignature.SubkeyBinding))
-            {
-                if (b.KeyId != master.KeyId) continue;
-                b.InitVerify(master);
-                if (b.VerifyCertification(master, key)) { bound = true; break; }
-            }
-            if (!bound) return false;
+            if (!IsBoundSigningSubkey(master, key)) return false;
         }
+        if (!StrongHashes.Contains(sig.HashAlgorithm)) return false;
+        if (sig.CreationTime > now.UtcDateTime + MaxClockSkew) return false;
         if (sig.CreationTime < key.CreationTime) return false;
         var expires = sig.GetHashedSubPackets()?.GetSignatureExpirationTime() ?? 0;
         if (expires > 0 && sig.CreationTime.AddSeconds(expires) < now.UtcDateTime) return false;
@@ -120,6 +128,60 @@ public static class ExtensionSignature
         sig.InitVerify(key);
         sig.Update(data);
         return sig.Verify();
+    }
+
+    /// <summary>
+    /// A subkey binding by the primary key that flags the subkey for signing and carries the subkey's
+    /// own primary key binding signature (0x19) over the two keys.
+    /// </summary>
+    private static bool IsBoundSigningSubkey(PgpPublicKey master, PgpPublicKey key)
+    {
+        foreach (var b in key.GetSignaturesOfType(PgpSignature.SubkeyBinding))
+        {
+            if (b.KeyId != master.KeyId) continue;
+            try
+            {
+                b.InitVerify(master);
+                if (!b.VerifyCertification(master, key)) continue;
+                var hashed = b.GetHashedSubPackets();
+                if (hashed is null || (hashed.GetKeyFlags() & PgpKeyFlags.CanSign) == 0) continue;
+                if (HasBackSignature(master, key, hashed) || (b.GetUnhashedSubPackets() is { } unhashed && HasBackSignature(master, key, unhashed)))
+                    return true;
+            }
+            catch (Exception e) when (e is PgpException or IOException or InvalidOperationException or ArgumentException)
+            {
+                // A binding that cannot be read binds nothing.
+            }
+        }
+        return false;
+    }
+
+    private static bool HasBackSignature(PgpPublicKey master, PgpPublicKey key, PgpSignatureSubpacketVector packets)
+    {
+        PgpSignatureList embedded;
+        try
+        {
+            embedded = packets.GetEmbeddedSignatures();
+        }
+        catch (Exception e) when (e is PgpException or IOException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+        for (var i = 0; i < embedded.Count; i++)
+        {
+            var back = embedded[i];
+            if (back.SignatureType != PgpSignature.PrimaryKeyBinding || back.KeyId != key.KeyId) continue;
+            try
+            {
+                back.InitVerify(key);
+                if (back.VerifyCertification(master, key)) return true;
+            }
+            catch (Exception e) when (e is PgpException or IOException or InvalidOperationException or ArgumentException)
+            {
+                // Not a back signature that verifies.
+            }
+        }
+        return false;
     }
 
     private static bool Expired(PgpPublicKey key, DateTimeOffset now)
@@ -155,8 +217,94 @@ public static class ExtensionSignature
 
     private static string KeyIdOf(long id) => ((ulong)id).ToString("X16");
 
-    private static IReadOnlyList<string> UserIdsOf(PgpPublicKey master) =>
-        master.GetUserIds().Select(u => Text.PlainText.Normalize(u, singleLine: true)).Where(u => u.Length > 0).Take(20).ToList();
+    /// <summary>
+    /// The user ids the primary key certified itself (a self-signature that verifies, not revoked by a
+    /// later one), printable, each at most <see cref="MaxUserIdLength"/> characters, at most <see cref="MaxUserIds"/>.
+    /// </summary>
+    private static IReadOnlyList<string> UserIdsOf(PgpPublicKey master)
+    {
+        var ids = new List<string>();
+        foreach (var raw in master.GetRawUserIds())
+        {
+            if (ids.Count >= MaxUserIds) break;
+            if (!IsSelfCertified(master, raw)) continue;
+            var clean = Clean(Encoding.UTF8.GetString(raw));
+            if (clean.Length > 0 && !ids.Contains(clean)) ids.Add(clean);
+        }
+        return ids;
+    }
+
+    /// <summary>A user id as shown: control and format characters dropped, one line, cut to its limit.</summary>
+    public static string Clean(string userId)
+    {
+        var text = Text.PlainText.Normalize(userId, singleLine: true);
+        var sb = new StringBuilder(text.Length);
+        foreach (var ch in text)
+        {
+            var cat = char.GetUnicodeCategory(ch);
+            if (char.IsControl(ch) || cat is System.Globalization.UnicodeCategory.Format) continue;
+            sb.Append(ch);
+        }
+        var s = sb.ToString().Trim();
+        if (s.Length > MaxUserIdLength)
+        {
+            var cut = MaxUserIdLength;
+            if (char.IsHighSurrogate(s[cut - 1])) cut--;
+            s = s[..cut].TrimEnd();
+        }
+        return s;
+    }
+
+    private static readonly int[] CertificationTypes =
+        [PgpSignature.DefaultCertification, PgpSignature.NoCertification, PgpSignature.CasualCertification, PgpSignature.PositiveCertification];
+
+    private static bool IsSelfCertified(PgpPublicKey master, byte[] userId)
+    {
+        DateTime? certified = null, revoked = null;
+        List<PgpSignature> signatures;
+        byte[] keyBody;
+        try
+        {
+            signatures = master.GetSignaturesForId(userId)?.ToList() ?? [];
+            keyBody = master.PublicKeyPacket.GetEncodedContents();
+        }
+        catch (Exception e) when (e is PgpException or IOException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+        foreach (var s in signatures)
+        {
+            if (s.KeyId != master.KeyId) continue;
+            var isCert = CertificationTypes.Contains(s.SignatureType);
+            if (!isCert && s.SignatureType != PgpSignature.CertificationRevocation) continue;
+            if (!VerifiesUserId(s, master, keyBody, userId)) continue;
+            if (isCert) certified = certified is { } c && c > s.CreationTime ? c : s.CreationTime;
+            else revoked = revoked is { } r && r > s.CreationTime ? r : s.CreationTime;
+        }
+        return certified is { } at && (revoked is null || revoked < at);
+    }
+
+    /// <summary>
+    /// A certification over a user id as its packet holds it (RFC 4880 §5.2.4: the key, then 0xB4, the
+    /// id's length and bytes), so that ids in any encoding are checked byte for byte.
+    /// </summary>
+    private static bool VerifiesUserId(PgpSignature s, PgpPublicKey master, byte[] keyBody, byte[] userId)
+    {
+        try
+        {
+            if (s.Version < 4) return false;
+            s.InitVerify(master);
+            s.Update(0x99, (byte)(keyBody.Length >> 8), (byte)keyBody.Length);
+            s.Update(keyBody);
+            s.Update(0xb4, (byte)(userId.Length >> 24), (byte)(userId.Length >> 16), (byte)(userId.Length >> 8), (byte)userId.Length);
+            s.Update(userId);
+            return s.Verify();
+        }
+        catch (Exception e) when (e is PgpException or IOException or InvalidOperationException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static SignatureResult Invalid(string? keyId) => new(SignatureStatus.Invalid, keyId, null, [], false, null);
 
