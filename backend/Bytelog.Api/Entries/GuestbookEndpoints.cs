@@ -77,7 +77,7 @@ public static class GuestbookEndpoints
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         GuestbookEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx,
         Settings.SiteSettingsService settings, OAuthCredentialStore credentials, Mail.EmailVerification verification, FileRepository files,
-        Extensions.ExtensionStore extensions)
+        Extensions.ExtensionStore extensions, Editor.EditorFeatureStore editorFeatures)
     {
         if (!await IsOpenAsync(settings)) return Closed();
         if (!await verification.MayWriteAsync(user.Id()!.Value, user.IsAdmin()))
@@ -87,7 +87,8 @@ public static class GuestbookEndpoints
         if (Strays(req, guest: false) is { Count: > 0 } strays) return TypedResults.ValidationProblem(strays);
 
         if (!EntryRules.TryValidate(true, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
-                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, EntryKinds.Guestbook, MayAttach(user)))
+                req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, EntryKinds.Guestbook, MayAttach(user),
+                editor: await editorFeatures.GetAsync()))
             return TypedResults.ValidationProblem(errors);
         if (FileError(await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft), draft) is { } fileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [fileError] });
@@ -100,9 +101,10 @@ public static class GuestbookEndpoints
             : EntryEndpoints.WriteProblem(status);
     }
 
-    /// <summary>A guest's entry: name and email (never shown), public, text only.</summary>
+    /// <summary>A guest's entry: name and email (never shown), public, and no pictures or other files.</summary>
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> CreateAsGuest(
-        GuestbookEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx)
+        GuestbookEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx,
+        FileRepository files, Editor.EditorFeatureStore editorFeatures)
     {
         if (!await IsOpenAsync(settings)) return Closed();
         if (!(await settings.GetCommentsAsync()).AllowGuests)
@@ -112,8 +114,10 @@ public static class GuestbookEndpoints
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         if (!EntryRules.TryValidate(true, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
-                req.Protection, out var draft, out var ruleErrors, req.Lang, req.TranslateTo, req.Format, EntryKinds.Guestbook, allowImages: false))
+                req.Protection, out var draft, out var ruleErrors, req.Lang, req.TranslateTo, req.Format, EntryKinds.Guestbook, allowImages: false,
+                editor: await editorFeatures.GetAsync()))
             return TypedResults.ValidationProblem(ruleErrors);
+        if (await EntryEndpoints.GuestDocProblemAsync(files, draft) is { } docProblem) return docProblem;
 
         var guestId = await users.CreateGuestAsync(name, email);
         var (status, publicId) = await repo.CreateAsync(guestId, null, draft, Http.RequestMeta.From(ctx));

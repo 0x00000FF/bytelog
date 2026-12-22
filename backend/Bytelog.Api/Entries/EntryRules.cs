@@ -23,8 +23,8 @@ public sealed record EntryReferenceInput(
 public sealed record ProtectionInput(int? Iterations, string? Salt, string? Iv, string? Ciphertext, string? AccessToken = null);
 
 /// <summary>Body of POST /api/entries. Without parentId it is a post; with one, a reply. Same shape either way.</summary>
-/// <see cref="Format"/> is "text" (the default: plain text) or "doc" (posts only: a block document,
-/// see <see cref="Docs.DocRules"/>), whose <see cref="Body"/> may be sent as the document's JSON text or as the object itself.
+/// <see cref="Format"/> is "text" (the default: plain text) or "doc" (a block document, see <see cref="Docs.DocRules"/>),
+/// whose <see cref="Body"/> may be sent as the document's JSON text or as the object itself.
 public sealed record CreateEntryRequest(
     string? ParentId, string? Visibility, string? Category, string? Title,
     [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
@@ -156,19 +156,21 @@ public static partial class EntryRules
     /// private, and is encrypted when it carries protection parameters; whether it must be is the
     /// thread's call (its post's protection), checked when it is stored.
     /// Only posts have a language and translation targets; protected ones cannot be translated.
-    /// Only posts may be documents (format "doc"). A plain document is validated and normalized here,
+    /// Posts and comments alike may be documents (format "doc"). A plain document is validated and normalized here,
+    /// then held to the features its context has (<see cref="Editor.EditorDocCheck"/> with <paramref name="editor"/>,
+    /// or the defaults when none is given): pictures only when <paramref name="allowImages"/>,
     /// and its files are the files it shows (<paramref name="fileIds"/> is ignored); whether they are
     /// the author's uploads is checked against the database when it is stored. A protected document
     /// is ciphertext: it names its (encrypted) files in <paramref name="fileIds"/>, up to <see cref="Docs.DocRules.MaxFiles"/>.
     /// Entries of a guestbook thread (<paramref name="kind"/>) are checked by <see cref="GuestbookRules"/> first:
-    /// any field it refuses fails them at once; they need no title, and their replies are documents too
-    /// (with pictures only when <paramref name="allowImages"/>).
+    /// any field it refuses fails them at once; they need no title, and their replies are documents too.
     /// </summary>
     public static bool TryValidate(
         bool isRoot, string? visibility, string? category, string? title, string? body, string[]? tags, Guid[]? fileIds,
         EntryReferenceInput[]? references, ProtectionInput? protection,
         out EntryDraft draft, out Dictionary<string, string[]> errors, string? lang = null, string[]? translateTo = null,
-        string? format = null, string kind = EntryKinds.Post, bool allowImages = true, IReadOnlyCollection<string>? langs = null)
+        string? format = null, string kind = EntryKinds.Post, bool allowImages = true, IReadOnlyCollection<string>? langs = null,
+        Editor.EditorPolicy? editor = null)
     {
         errors = [];
         draft = null!;
@@ -204,7 +206,6 @@ public static partial class EntryRules
             errors["title"] = ["protection.invalid"];
 
         if (!Docs.BodyFormats.TryParse(format, out var fmt)) errors["format"] = ["doc.format"];
-        else if (!isRoot && fmt == Docs.BodyFormats.Doc && !guestbook) errors["format"] = ["doc.root_only"];
         var isDoc = fmt == Docs.BodyFormats.Doc;
 
         string b;
@@ -213,8 +214,9 @@ public static partial class EntryRules
         {
             if (Docs.DocRules.TryValidate(body, out var valid, out var docError)) { doc = valid; b = valid.Json; }
             else { errors["body"] = [docError]; b = ""; }
-            if (guestbook && doc is not null && GuestbookRules.CheckDoc(doc.Root, allowImages) is { } guestbookError)
-                errors["body"] = [guestbookError];
+            if (doc is not null && Editor.EditorDocCheck.Check(doc.Root, Editor.EditorContexts.Of(isRoot, kind),
+                    editor ?? Editor.EditorPolicy.Default, allowImages) is { } featureError)
+                errors["body"] = [featureError];
         }
         else
         {

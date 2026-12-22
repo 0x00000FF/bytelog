@@ -273,6 +273,16 @@ public sealed class EntryRepository(NpgsqlDataSource db, Translation.Translation
         return await conn.ExecuteScalarAsync<string?>("SELECT kind FROM entries WHERE public_id = @publicId", new { publicId });
     }
 
+    /// <summary>The body formats of entries, by public id (those that exist).</summary>
+    public async Task<Dictionary<string, string>> GetFormatsAsync(IReadOnlyCollection<string> publicIds)
+    {
+        if (publicIds.Count == 0) return [];
+        await using var conn = await db.OpenConnectionAsync();
+        var rows = await conn.QueryAsync<(string PublicId, string Format)>(
+            "SELECT public_id, format FROM entries WHERE public_id = ANY(@ids)", new { ids = publicIds.Distinct().ToArray() });
+        return rows.ToDictionary(r => r.PublicId, r => r.Format, StringComparer.Ordinal);
+    }
+
     /// <summary>Ancestors of an entry, root first.</summary>
     public async Task<IReadOnlyList<EntryRow>> GetAncestorsAsync(long id)
     {

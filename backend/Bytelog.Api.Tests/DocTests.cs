@@ -311,10 +311,11 @@ public class DocEntryRulesTests
     }
 
     [Fact]
-    public void Comments_are_always_text()
+    public void Comments_are_documents_with_the_comments_features()
     {
         Assert.False(EntryRules.TryValidate(false, "public", null, null, D.Full(), null, null, null, null, out _, out var e, format: "doc"));
-        Assert.Equal(["doc.root_only"], e["format"]);
+        Assert.Equal(["editor.not_allowed|heading|rows[0].blocks[0]"], e["body"]);
+        Assert.False(e.ContainsKey("format"));
         Assert.False(EntryRules.TryValidate(true, "public", null, "t", "x", null, null, null, null, out _, out e, format: "html"));
         Assert.Equal(["doc.format"], e["format"]);
     }

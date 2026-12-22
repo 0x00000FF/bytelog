@@ -88,7 +88,8 @@ public sealed class DraftRepository(NpgsqlDataSource db)
 /// <summary>
 /// Drafts are private to their owner; the server stores the composer state without reading it, except
 /// for the guestbook's (target "guestbook", or a reply in or an edit of a guestbook thread): those are
-/// held to <see cref="Entries.GuestbookRules.CheckDraft"/> like the entries they become.
+/// held to <see cref="Entries.GuestbookRules.CheckDraft"/> like the entries they become, the guestbook's
+/// editor features included.
 /// </summary>
 public static partial class DraftEndpoints
 {
@@ -118,12 +119,12 @@ public static partial class DraftEndpoints
     }
 
     private static async Task<Results<Created<DraftSummaryDto>, ValidationProblem, ProblemHttpResult>> Create(
-        DraftInput input, DraftRepository repo, ClaimsPrincipal user, Data.EntryRepository entries)
+        DraftInput input, DraftRepository repo, ClaimsPrincipal user, Data.EntryRepository entries, Editor.EditorFeatureStore editorFeatures)
     {
         if (!TargetPattern().IsMatch(input.Target ?? ""))
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["target"] = ["draft.target_invalid"] });
         if (!TryData(input, out var data, out var problem)) return problem!;
-        if (await GuestbookProblemAsync(input.Target!, input, user, entries) is { } refused) return refused;
+        if (await GuestbookProblemAsync(input.Target!, input, user, entries, editorFeatures) is { } refused) return refused;
         var userId = user.Id()!.Value;
         // Every draft counts, whatever it is for: a reply or edit draft replaces the one for its target,
         // but targets are only names here, and a new name is a new draft.
@@ -136,13 +137,13 @@ public static partial class DraftEndpoints
     }
 
     private static async Task<Results<Ok<DraftSummaryDto>, NotFound, ValidationProblem, ProblemHttpResult>> Update(
-        Guid id, DraftInput input, DraftRepository repo, ClaimsPrincipal user, Data.EntryRepository entries)
+        Guid id, DraftInput input, DraftRepository repo, ClaimsPrincipal user, Data.EntryRepository entries, Editor.EditorFeatureStore editorFeatures)
     {
         if (!TryData(input, out var data, out var problem)) return problem!;
         // The stored draft's target is the one that counts (an update keeps it).
         var stored = await repo.GetAsync(user.Id()!.Value, id);
         if (stored is null) return TypedResults.NotFound();
-        if (await GuestbookProblemAsync(stored.Target, input, user, entries) is { } refused) return refused;
+        if (await GuestbookProblemAsync(stored.Target, input, user, entries, editorFeatures) is { } refused) return refused;
         var title = Title(input.Title);
         var at = await repo.UpdateAsync(user.Id()!.Value, id, title, input.Sealed, data);
         return at is null ? TypedResults.NotFound() : TypedResults.Ok(new DraftSummaryDto(id, input.Target ?? "", title, input.Sealed, at.Value));
@@ -160,10 +161,11 @@ public static partial class DraftEndpoints
     }
 
     private static async Task<ValidationProblem?> GuestbookProblemAsync(
-        string target, DraftInput input, ClaimsPrincipal user, Data.EntryRepository entries)
+        string target, DraftInput input, ClaimsPrincipal user, Data.EntryRepository entries, Editor.EditorFeatureStore editorFeatures)
     {
         if (!await IsGuestbookTargetAsync(target, entries)) return null;
-        var error = Entries.GuestbookRules.CheckDraft(input.Data, input.Sealed, Entries.GuestbookEndpoints.MayAttach(user))
+        var error = Entries.GuestbookRules.CheckDraft(input.Data, input.Sealed, Entries.GuestbookEndpoints.MayAttach(user),
+                await editorFeatures.GetAsync())
             ?? (PlainText.Normalize(input.Title, singleLine: true).Length > 0 ? "guestbook.title" : null);
         return error is null ? null : TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["data"] = [error] });
     }

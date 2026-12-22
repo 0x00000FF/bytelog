@@ -7,7 +7,7 @@ using Bytelog.Api.Entries;
 
 namespace Bytelog.Api.Docs;
 
-/// <summary>Body formats of an entry. Only posts may be documents; comments are always text.</summary>
+/// <summary>Body formats of an entry: plain text, or a block document (posts, comments and the guestbook alike).</summary>
 public static class BodyFormats
 {
     public const string Text = "text";

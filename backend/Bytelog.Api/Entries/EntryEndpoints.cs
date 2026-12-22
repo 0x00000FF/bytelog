@@ -122,7 +122,8 @@ public static class EntryEndpoints
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         CreateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, IOptions<BlogOptions> blog, HttpContext ctx,
         Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials, Mail.EmailVerification verification,
-        EntryService svc, AccessProofLimiter limiter, FileRepository files, Docs.EntryThumbnails thumbs, Extensions.ExtensionStore extensions)
+        EntryService svc, AccessProofLimiter limiter, FileRepository files, Docs.EntryThumbnails thumbs, Extensions.ExtensionStore extensions,
+        Editor.EditorFeatureStore editorFeatures)
     {
         var isRoot = string.IsNullOrWhiteSpace(req.ParentId);
         if (!await verification.MayWriteAsync(user.Id()!.Value, user.IsAdmin()))
@@ -139,7 +140,7 @@ public static class EntryEndpoints
 
         if (!EntryRules.TryValidate(isRoot, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds, req.References,
                 req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format, kind, GuestbookEndpoints.MayAttach(user),
-                langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx)))
+                langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx), editor: await editorFeatures.GetAsync()))
             return TypedResults.ValidationProblem(errors);
         if (!EntryRules.TryValidatePublishAt(req.PublishAt, isRoot, draft, DateTime.UtcNow, out var publishAt, out errors))
             return TypedResults.ValidationProblem(errors);
@@ -160,7 +161,8 @@ public static class EntryEndpoints
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Update(
         string id, UpdateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx, FileRepository files,
-        Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings, Extensions.ExtensionStore extensions)
+        Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings, Extensions.ExtensionStore extensions,
+        Editor.EditorFeatureStore editorFeatures)
     {
         var existing = PublicId.IsValid(id) ? await repo.GetAsync(id) : null;
         if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
@@ -171,9 +173,10 @@ public static class EntryEndpoints
         if (existing.IsGuestbook && req.Replies is { Length: > 0 })
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["replies"] = ["guestbook.replies"] });
 
+        var editor = await editorFeatures.GetAsync();
         if (!EntryRules.TryValidate(existing.ParentId is null, req.Visibility, req.Category, req.Title, req.Body, req.Tags, req.FileIds,
                 req.References, req.Protection, out var draft, out var errors, req.Lang, req.TranslateTo, req.Format,
-                existing.Kind, GuestbookEndpoints.MayAttach(user), langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx)))
+                existing.Kind, GuestbookEndpoints.MayAttach(user), langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx), editor: editor))
             return TypedResults.ValidationProblem(errors);
         if (!EntryRules.TryValidatePublishAt(req.PublishAt, existing.ParentId is null, draft, DateTime.UtcNow, out var publishAt, out errors))
             return TypedResults.ValidationProblem(errors);
@@ -187,13 +190,17 @@ public static class EntryEndpoints
         var replies = req.Replies ?? [];
         if (replies.Length > MaxReplyRewrites)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["replies"] = ["thread.too_many_replies"] });
+        // A reply keeps its format when its post re-encodes it: a comment's document stays a document,
+        // held to the comments' features once it is plain.
+        var replyFormats = replies.Length == 0 ? new Dictionary<string, string>()
+            : await repo.GetFormatsAsync(replies.Select(r => r.Id).OfType<string>().Where(PublicId.IsValid).ToArray());
         for (var i = 0; i < replies.Length; i++)
         {
             var r = replies[i];
             if (!PublicId.IsValid(r.Id) || r.Revision is not > 0)
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]> { [$"replies[{i}]"] = ["thread.reply_invalid"] });
             if (!EntryRules.TryValidate(false, r.Visibility, null, r.Title, r.Body, r.Tags, r.FileIds, r.References, r.Protection,
-                    out var replyDraft, out var replyErrors))
+                    out var replyDraft, out var replyErrors, format: replyFormats.GetValueOrDefault(r.Id!), editor: editor))
                 return TypedResults.ValidationProblem(replyErrors.ToDictionary(kv => $"replies[{i}].{kv.Key}", kv => kv.Value));
             rewrites.Add(new ReplyRewrite(r.Id!, r.Revision.Value, replyDraft));
         }
@@ -239,7 +246,7 @@ public static class EntryEndpoints
         };
     }
 
-    /// <param name="Format">"text" (the default), or "doc" in a guestbook thread.</param>
+    /// <param name="Format">"text" (the default), or "doc" (always, in a guestbook thread).</param>
     public sealed record GuestEntryRequest(
         string? ParentId, string? Name, string? Email, string? Visibility, string? Title,
         [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
@@ -247,11 +254,12 @@ public static class EntryEndpoints
 
     /// <summary>
     /// A comment from someone without an account: a name and an email (never shown publicly).
-    /// Guests cannot attach files or tags, and cannot edit or delete afterwards.
+    /// Guests cannot attach files or tags, and cannot edit or delete afterwards. A guest's document
+    /// shows no files (no pictures either), whatever the comments' features.
     /// </summary>
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> CreateAsGuest(
         GuestEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx,
-        EntryService svc, AccessProofLimiter limiter)
+        EntryService svc, AccessProofLimiter limiter, FileRepository files, Editor.EditorFeatureStore editorFeatures)
     {
         if (!(await settings.GetCommentsAsync()).AllowGuests)
             return TypedResults.Problem("guest.disabled", statusCode: StatusCodes.Status403Forbidden);
@@ -263,10 +271,11 @@ public static class EntryEndpoints
         var kind = await repo.GetKindAsync(req.ParentId!.Trim()) ?? EntryKinds.Post;
         if (kind == EntryKinds.Guestbook && !await GuestbookEndpoints.IsOpenAsync(settings)) return GuestbookEndpoints.Closed();
 
-        // Guests attach nothing: in a guestbook thread, no pictures either.
+        // Guests attach nothing: no pictures in a document either.
         if (!EntryRules.TryValidate(false, req.Visibility, null, req.Title, req.Body, null, null, req.References, req.Protection,
-                out var draft, out var ruleErrors, format: req.Format, kind: kind, allowImages: false))
+                out var draft, out var ruleErrors, format: req.Format, kind: kind, allowImages: false, editor: await editorFeatures.GetAsync()))
             return TypedResults.ValidationProblem(ruleErrors);
+        if (await GuestDocProblemAsync(files, draft) is { } docProblem) return docProblem;
         if (await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, ctx.User, ctx, limiter) is { } denied)
             return denied;
 
@@ -275,6 +284,19 @@ public static class EntryEndpoints
         return status == EntryWriteStatus.Ok
             ? TypedResults.Created($"/api/entries/{publicId}", new CreatedDto(publicId!))
             : WriteProblem(status);
+    }
+
+    /// <summary>
+    /// A guest's document: no file is theirs (they upload none), and the link previews it shows must exist.
+    /// Null when it may be stored.
+    /// </summary>
+    internal static async Task<ValidationProblem?> GuestDocProblemAsync(FileRepository files, EntryDraft draft)
+    {
+        if (!draft.IsDoc || draft.Encrypted) return null;
+        if (draft.DocFiles is { Count: > 0 } shown) return Body($"doc.file|{shown[0].Path}");
+        return await Docs.DocFileCheck.CheckAsync(files, authorId: 0, entryId: null, draft) is { } error ? Body(error) : null;
+
+        static ValidationProblem Body(string code) => TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [code] });
     }
 
     /// <summary>A guest's name and email, and their visibility (public only), with what is wrong with them.</summary>

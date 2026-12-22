@@ -288,13 +288,17 @@ public static class ExtensionEndpoints
         return TypedResults.Ok(InfoOf((await store.GetAsync(kind, id))!));
     }
 
-    private static async Task<Results<NoContent, NotFound, ValidationProblem>> Delete(string kind, string id, ExtensionStore store)
+    private static async Task<Results<NoContent, NotFound, ValidationProblem>> Delete(
+        string kind, string id, ExtensionStore store, Editor.EditorFeatureStore editor)
     {
         store.Invalidate();
         if (!ExtensionKinds.IsKind(kind) || await store.GetAsync(kind, id) is not { } ext) return TypedResults.NotFound();
         if (ext.Builtin) return Refuse("id", "extension.builtin");
         if (ext.Kind == ExtensionKinds.Theme && ext.Enabled) return Refuse("id", "extension.theme_active");
-        return await store.DeleteAsync(kind, id) ? TypedResults.NoContent() : TypedResults.NotFound();
+        if (!await store.DeleteAsync(kind, id)) return TypedResults.NotFound();
+        // A plugin's place in the editor goes with it.
+        if (ext.Kind == ExtensionKinds.Plugin) await editor.ForgetPluginAsync(id);
+        return TypedResults.NoContent();
     }
 
     private static async Task<Ok<SafeModeDto>> PutSafeMode(SafeModeInput input, ExtensionStore store)

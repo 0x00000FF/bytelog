@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Bytelog.Api.Text;
 
 namespace Bytelog.Api.Entries;
@@ -12,12 +11,11 @@ public static class EntryKinds
 }
 
 /// <summary>
-/// What a guestbook entry (and every reply in its thread) may hold: public or private, and a body
-/// that is a document of plain paragraphs (line breaks included) and pictures, one block per row.
-/// Pictures only from members and SNS accounts. Everything else is refused, never dropped: a
-/// title, category, tags, attachments, references, protection, translation, other blocks, text
-/// formatting, links, citations, captions, side-by-side or tall blocks, a chosen thumbnail.
-/// Error codes are "guestbook.…", with the document path of the offending block where there is one.
+/// What a guestbook entry (and every reply in its thread) may hold: public or private, and a body that
+/// is a document with the features the admin gives the guestbook (<see cref="Editor.EditorDocCheck"/>;
+/// by default paragraphs and pictures). Pictures only from members and SNS accounts. Everything else is
+/// refused, never dropped: a title, category, tags, attachments, references, protection, translation.
+/// Error codes are "guestbook.…" (the document's are "editor.not_allowed|…" and "doc.…").
 /// </summary>
 public static class GuestbookRules
 {
@@ -40,62 +38,12 @@ public static class GuestbookRules
         return errors;
     }
 
-    private static readonly string[] Marks = ["b", "i", "u", "s", "code"];
-
-    /// <summary>
-    /// A validated document (<see cref="Docs.DocRules"/>'s canonical form) checked block by block.
-    /// Null when it is a guestbook document.
-    /// </summary>
-    public static string? CheckDoc(JsonObject doc, bool allowImages)
-    {
-        if (doc["rows"] is not JsonArray rows) return "guestbook.block";
-        for (var r = 0; r < rows.Count; r++)
-        {
-            var row = rows[r] as JsonObject;
-            var blocks = row?["blocks"] as JsonArray;
-            if (row is null || blocks is null) return $"guestbook.block|rows[{r}]";
-            if (row.ContainsKey("widths") || row.ContainsKey("spans") || blocks.Count != 1)
-                return $"guestbook.layout|rows[{r}].blocks[{Math.Min(1, blocks.Count - 1)}]";
-            var path = $"rows[{r}].blocks[0]";
-            var block = blocks[0] as JsonObject;
-            switch (block?["type"]?.GetValue<string>())
-            {
-                case "paragraph":
-                    if (CheckInlines(block["text"] as JsonArray, path) is { } inlineError) return inlineError;
-                    break;
-                case "image":
-                    if (!allowImages) return $"guestbook.image|{path}";
-                    if (block["caption"] is JsonArray { Count: > 0 }) return $"guestbook.caption|{path}";
-                    break;
-                default:
-                    return $"guestbook.block|{path}";
-            }
-        }
-        if (doc["refs"] is JsonArray { Count: > 0 }) return "guestbook.references";
-        if (doc.ContainsKey("thumbnail")) return "guestbook.thumbnail";
-        return null;
-    }
-
-    /// <summary>Text and line breaks only: no marks, notes, links or citations.</summary>
-    private static string? CheckInlines(JsonArray? runs, string path)
-    {
-        foreach (var x in runs ?? [])
-        {
-            if (x is not JsonObject run) return $"guestbook.block|{path}";
-            if (run.ContainsKey("ref")) return $"guestbook.citation|{path}";
-            if (run.ContainsKey("href")) return $"guestbook.link|{path}";
-            if (run.ContainsKey("note")) return $"guestbook.mark|{path}";
-            if (Marks.Any(run.ContainsKey)) return $"guestbook.mark|{path}";
-        }
-        return null;
-    }
-
     /// <summary>
     /// A draft for a guestbook entry or reply (what the guestbook composer saves): a visibility and a
     /// document, never sealed, nothing else. The document must already be one the entry could be saved
-    /// with. Null when it may be stored.
+    /// with under <paramref name="editor"/> (the defaults when none is given). Null when it may be stored.
     /// </summary>
-    public static string? CheckDraft(JsonElement data, bool @sealed, bool allowImages)
+    public static string? CheckDraft(JsonElement data, bool @sealed, bool allowImages, Editor.EditorPolicy? editor = null)
     {
         if (@sealed) return "guestbook.protection";
         if (data.ValueKind != JsonValueKind.Object) return "guestbook.draft";
@@ -112,7 +60,8 @@ public static class GuestbookRules
                     break;
                 case "doc":
                     if (!Docs.DocRules.TryValidate(p.Value.GetRawText(), out var doc, out var docError)) return docError;
-                    if (CheckDoc(doc.Root, allowImages) is { } e) return e;
+                    if (Editor.EditorDocCheck.Check(doc.Root, Editor.EditorContexts.Guestbook, editor ?? Editor.EditorPolicy.Default,
+                            allowImages) is { } e) return e;
                     break;
                 default:
                     return DraftFieldError(p.Name);

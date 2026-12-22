@@ -5,9 +5,9 @@ using Bytelog.Api.Revisions;
 namespace Bytelog.Api.Tests;
 
 /// <summary>
-/// What the guestbook takes: public or private, a document of plain paragraphs and pictures. Every
-/// other block, mark and field is refused, on every path content is stored by: a new entry, an edit,
-/// a reply (member or guest), a restored revision and a draft.
+/// What the guestbook takes: public or private, a document with the guestbook's editor features (by
+/// default plain paragraphs and pictures). Every other block, mark and field is refused, on every path
+/// content is stored by: a new entry, an edit, a reply (member or guest), a restored revision and a draft.
 /// </summary>
 public class GuestbookRulesTests
 {
@@ -87,6 +87,7 @@ public class GuestbookRulesTests
 
     // ---- blocks -----------------------------------------------------------------------------------------
 
+    /// <summary>Blocks the guestbook has not by default, by their feature key.</summary>
     public static TheoryData<string, string> OtherBlocks => new()
     {
         { "heading", """{"id":"x","type":"heading","level":2,"text":[{"t":"제목"}]}""" },
@@ -98,53 +99,53 @@ public class GuestbookRulesTests
         { "video", """{"id":"x","type":"video","source":{"embed":{"provider":"youtube","id":"dQw4w9WgXcQ"}}}""" },
         { "code", """{"id":"x","type":"code","language":"plaintext","code":"x"}""" },
         { "file", $$$"""{"id":"x","type":"file","file":{{{D.File()}}}}""" },
-        { "link", """{"id":"x","type":"link","url":"https://example.com/"}""" },
+        { "linkCard", """{"id":"x","type":"link","url":"https://example.com/"}""" },
         // Plugins' code never gets data guests wrote.
-        { "plugin", """{"id":"x","type":"plugin","plugin":"callout","block":"box","v":1,"data":{"tone":"info","text":"x"},"fallback":"x"}""" },
+        { "plugin:callout", """{"id":"x","type":"plugin","plugin":"callout","block":"box","v":1,"data":{"tone":"info","text":"x"},"fallback":"x"}""" },
     };
 
     [Theory]
     [MemberData(nameof(OtherBlocks))]
-    public void Every_other_block_is_refused_where_it_is(string type, string block)
+    public void Every_other_block_is_refused_where_it_is(string key, string block)
     {
         var r = Check(Rows(Para("p", """{"t":"앞"}"""), block));
-        Assert.False(r.Ok, type);
-        Assert.Equal(["guestbook.block|rows[1].blocks[0]"], r.Errors["body"]);
+        Assert.False(r.Ok, key);
+        Assert.Equal([$"editor.not_allowed|{key}|rows[1].blocks[0]"], r.Errors["body"]);
         // In a reply, and when it is the whole body, all the same.
-        Assert.Equal(["guestbook.block|rows[0].blocks[0]"], Check(Rows(block), isRoot: false).Errors["body"]);
+        Assert.Equal([$"editor.not_allowed|{key}|rows[0].blocks[0]"], Check(Rows(block), isRoot: false).Errors["body"]);
     }
 
     // ---- inline ------------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData("b")]
-    [InlineData("i")]
-    [InlineData("u")]
-    [InlineData("s")]
-    [InlineData("code")]
-    public void Every_mark_is_refused(string mark)
+    [InlineData("b", "bold")]
+    [InlineData("i", "italic")]
+    [InlineData("u", "underline")]
+    [InlineData("s", "strike")]
+    [InlineData("code", "inlineCode")]
+    public void Every_mark_is_refused(string mark, string key)
     {
         var r = Check(Rows(Para("p", $$$"""{"t":"보통 "},{"t":"꾸밈","{{{mark}}}":true}""")));
-        Assert.Equal(["guestbook.mark|rows[0].blocks[0]"], r.Errors["body"]);
+        Assert.Equal([$"editor.not_allowed|{key}|rows[0].blocks[0].text[1]"], r.Errors["body"]);
     }
 
     [Fact]
     public void Notes_are_refused()
-        => Assert.Equal(["guestbook.mark|rows[0].blocks[0]"],
+        => Assert.Equal(["editor.not_allowed|note|rows[0].blocks[0].text[0]"],
             Check(Rows(Para("p", """{"t":"여기","note":"곁말"}"""))).Errors["body"]);
 
     [Fact]
     public void Links_are_refused()
-        => Assert.Equal(["guestbook.link|rows[0].blocks[0]"],
+        => Assert.Equal(["editor.not_allowed|link|rows[0].blocks[0].text[0]"],
             Check(Rows(Para("p", """{"t":"여기","href":"https://example.com/"}"""))).Errors["body"]);
 
     [Fact]
     public void Citations_and_references_are_refused()
     {
         var cited = D.Doc(D.Row("r0", Para("p", """{"t":"인용"},{"ref":"x1"}""")), """{"id":"x1","title":"출처"}""");
-        Assert.Equal(["guestbook.citation|rows[0].blocks[0]"], Check(cited).Errors["body"]);
+        Assert.Equal(["editor.not_allowed|cite|rows[0].blocks[0].text[1]"], Check(cited).Errors["body"]);
         var listed = D.Doc(D.Row("r0", Para("p", """{"t":"글"}""")), """{"id":"x1","title":"출처"}""");
-        Assert.Equal(["guestbook.references"], Check(listed).Errors["body"]);
+        Assert.Equal(["editor.not_allowed|cite|refs"], Check(listed).Errors["body"]);
     }
 
     // ---- pictures, captions, layout, thumbnail ----------------------------------------------------------
@@ -159,16 +160,16 @@ public class GuestbookRulesTests
 
     [Fact]
     public void Captions_are_refused()
-        => Assert.Equal(["guestbook.caption|rows[0].blocks[0]"],
+        => Assert.Equal(["editor.not_allowed|caption|rows[0].blocks[0].caption"],
             Check(Rows(Image(extra: ""","caption":[{"t":"우리 고양이"}]"""))).Errors["body"]);
 
     [Fact]
     public void Blocks_side_by_side_are_refused()
     {
         var beside = D.Doc(D.Row("r0", Para("a", """{"t":"왼쪽"}"""), Para("b", """{"t":"오른쪽"}""")));
-        Assert.Equal(["guestbook.layout|rows[0].blocks[1]"], Check(beside).Errors["body"]);
+        Assert.Equal(["editor.not_allowed|columns|rows[0]"], Check(beside).Errors["body"]);
         var widths = D.Doc("""{"id":"r0","blocks":[""" + Para("a", """{"t":"하나"}""") + """],"widths":[1]}""");
-        Assert.Equal(["guestbook.layout|rows[0].blocks[0]"], Check(widths).Errors["body"]);
+        Assert.Equal(["editor.not_allowed|columns|rows[0]"], Check(widths).Errors["body"]);
     }
 
     [Fact]
@@ -176,16 +177,16 @@ public class GuestbookRulesTests
     {
         var tall = D.Doc("""{"id":"r0","blocks":[""" + Image() + "," + Para("a", """{"t":"옆"}""") + """],"spans":[2,1]},"""
             + D.Row("r1", Para("b", """{"t":"아래"}""")));
-        Assert.StartsWith("guestbook.layout|rows[0]", Check(tall).Errors["body"][0]);
+        Assert.Equal(["editor.not_allowed|columns|rows[0]"], Check(tall).Errors["body"]);
         var spanned = D.Doc("""{"id":"r0","blocks":[""" + Para("a", """{"t":"하나"}""") + """],"spans":[1]}""");
-        Assert.Equal(["guestbook.layout|rows[0].blocks[0]"], Check(spanned).Errors["body"]);
+        Assert.Equal(["editor.not_allowed|columns|rows[0]"], Check(spanned).Errors["body"]);
     }
 
     [Fact]
     public void A_chosen_thumbnail_is_refused()
     {
         var doc = """{"v":1,"rows":[""" + D.Row("r0", Image()) + """],"refs":[],"thumbnail":"img"}""";
-        Assert.Equal(["guestbook.thumbnail"], Check(doc).Errors["body"]);
+        Assert.Equal(["editor.not_allowed|thumbnail|thumbnail"], Check(doc).Errors["body"]);
     }
 
     // ---- fields -----------------------------------------------------------------------------------------
@@ -253,7 +254,7 @@ public class GuestbookRulesTests
         var heading = """{"v":1,"rows":[{"id":"r0","blocks":[{"id":"h","type":"heading","level":2,"text":[{"t":"제목"}]}]}],"refs":[]}""";
         Assert.False(EntryRules.TryValidate(true, "public", null, null, heading, [], null, [], null, out _, out var refused,
             null, [], "doc", EntryKinds.Guestbook, true));
-        Assert.Equal(["guestbook.block|rows[0].blocks[0]"], refused["body"]);
+        Assert.Equal(["editor.not_allowed|heading|rows[0].blocks[0]"], refused["body"]);
     }
 
     [Fact]
@@ -262,9 +263,11 @@ public class GuestbookRulesTests
         var heading = Rows("""{"id":"h","type":"heading","level":2,"text":[{"t":"제목","b":true}]}""");
         Assert.True(EntryRules.TryValidate(true, null, null, "글", heading, null, null, null, null, out var post, out _, format: "doc"));
         Assert.Equal(EntryKinds.Post, post.Kind);
-        // A post's comments are still plain text.
-        Assert.False(EntryRules.TryValidate(false, null, null, null, Hello, null, null, null, null, out _, out var e, format: "doc"));
-        Assert.Equal(["doc.root_only"], e["format"]);
+        // A post's comments may be documents, held to the comments' features.
+        Assert.True(EntryRules.TryValidate(false, null, null, null, Hello, null, null, null, null, out var comment, out _, format: "doc"));
+        Assert.Equal(EntryKinds.Post, comment.Kind);
+        Assert.False(EntryRules.TryValidate(false, null, null, null, heading, null, null, null, null, out _, out var e, format: "doc"));
+        Assert.Equal(["editor.not_allowed|heading|rows[0].blocks[0]"], e["body"]);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             EntryRules.TryValidate(true, null, null, "글", "본문", null, null, null, null, out _, out _, kind: "page"));
     }
@@ -320,16 +323,16 @@ public class GuestbookRulesTests
 
     [Theory]
     [MemberData(nameof(OtherBlocks))]
-    public void A_draft_with_another_block_is_refused(string type, string block)
+    public void A_draft_with_another_block_is_refused(string key, string block)
     {
         var error = Draft($$$"""{"v":1,"doc":{{{Rows(block)}}}}""");
-        Assert.True(error == "guestbook.block|rows[0].blocks[0]", $"{type}: {error}");
+        Assert.True(error == $"editor.not_allowed|{key}|rows[0].blocks[0]", $"{key}: {error}");
     }
 
     [Fact]
     public void A_draft_is_held_to_the_document_rules()
     {
-        Assert.Equal("guestbook.mark|rows[0].blocks[0]", Draft($$$"""{"doc":{{{Rows(Para("p", """{"t":"굵게","b":true}"""))}}}}"""));
+        Assert.Equal("editor.not_allowed|bold|rows[0].blocks[0].text[0]", Draft($$$"""{"doc":{{{Rows(Para("p", """{"t":"굵게","b":true}"""))}}}}"""));
         Assert.Equal("guestbook.image|rows[0].blocks[0]", Draft($$$"""{"doc":{{{Rows(Image())}}}}""", images: false));
         Assert.Equal("doc.version", Draft("""{"doc":{"v":2,"rows":[]}}"""));
         Assert.Equal("guestbook.protection", Draft("""{"v":1}""", @sealed: true));

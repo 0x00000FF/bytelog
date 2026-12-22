@@ -89,7 +89,8 @@ public static class RevisionEndpoints
     /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Restore(
         string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user, HttpContext ctx,
-        FileRepository files, Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings, Extensions.ExtensionStore extensions)
+        FileRepository files, Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings, Extensions.ExtensionStore extensions,
+        Editor.EditorFeatureStore editorFeatures)
     {
         var e = await OwnEntryAsync(id, entries, user);
         if (e is null) return TypedResults.NotFound();
@@ -109,7 +110,7 @@ public static class RevisionEndpoints
         if (!EntryRules.TryValidate(e.ParentId is null, c.Visibility, c.Category, c.Title, c.Body, c.Tags.ToArray(),
                 e.IsGuestbook && c.Format == Docs.BodyFormats.Doc ? null : c.FileIds.ToArray(), refs, protection, out var draft, out var errors,
                 e.Lang, translateTo, c.Format, e.Kind, GuestbookEndpoints.MayAttach(user),
-                langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx, e.Lang)))
+                langs: await Langpacks.LangpackStore.PostLanguagesAsync(ctx, e.Lang), editor: await editorFeatures.GetAsync()))
             return TypedResults.ValidationProblem(errors);
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });

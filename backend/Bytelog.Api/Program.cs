@@ -208,6 +208,7 @@ Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.AddCodeEmbeds(builder.Services, config
 Bytelog.Api.YouTube.YouTubeEndpoints.AddYouTube(builder.Services, config); // the editor's YouTube video search
 Bytelog.Api.Langpacks.LangpackEndpoints.AddLangpacks(builder.Services); // language packs: the admin's own UI languages
 Bytelog.Api.Extensions.ExtensionEndpoints.AddExtensions(builder.Services); // themes and editor plugins: the admin's packages
+Bytelog.Api.Editor.EditorFeatureEndpoints.AddEditorFeatures(builder.Services); // the editor's features per post, comment and guestbook
 
 var app = builder.Build();
 app.Logger.LogInformation("Regex match timeout: {Timeout}", new System.Text.RegularExpressions.Regex("x").MatchTimeout);
@@ -256,6 +257,7 @@ Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.MapCodeEmbedEndpoints(app);
 Bytelog.Api.YouTube.YouTubeEndpoints.MapYouTubeEndpoints(app, adminApi);
 Bytelog.Api.Langpacks.LangpackEndpoints.MapLangpackEndpoints(app, adminApi);
 Bytelog.Api.Extensions.ExtensionEndpoints.MapExtensionEndpoints(app, adminApi);
+Bytelog.Api.Editor.EditorFeatureEndpoints.MapEditorFeatureEndpoints(app, adminApi);
 
 await app.RunAsync();
 // The install was removed: back to the setup wizard, in the same process, with nothing of the old site kept.
