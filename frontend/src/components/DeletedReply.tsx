@@ -115,7 +115,7 @@ function Original({ id }: { id: string }) {
           <ProtectedContent protection={e.protection}>
             {(p) => (
               <>
-                {(p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} /> : <PlainText text={p.body} />}
+                {(p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} sealed /> : <PlainText text={p.body} />}
                 <EncryptedFiles files={p.files} />
                 <References refs={p.references} />
               </>

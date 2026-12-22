@@ -415,7 +415,7 @@ try {
   const post = posts.items.find((p) => p.visibility === "public");
   await pb.goto(`${WEB}/e/${post.id}`);
   const box = pb.locator(".replies > .composer");
-  await box.locator(".body-input").fill("인증 전 댓글");
+  await box.locator(".ProseMirror").fill("인증 전 댓글");
   await box.locator('button:has-text("댓글 달기")').click();
   await pb.waitForSelector(".replies > .composer .error", { timeout: 15000 });
   check("unverified member can't comment (translated)", (await pb.locator(".replies > .composer .error").innerText()).includes("이메일 주소를 인증해야"));

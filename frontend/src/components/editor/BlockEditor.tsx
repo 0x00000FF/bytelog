@@ -51,7 +51,8 @@ import { PRESETS, withPreset } from "@/app/[lang]/admin/csp/presets";
 import { newTable } from "./table/model";
 import { TableSizePicker } from "./table/TableSizePicker";
 import { schema, safeHref, TEXT_BLOCKS } from "./schema";
-import { guestbookGuard } from "./guestbook";
+import { featureGuard } from "./features-guard";
+import { DEFAULT_FEATURES, anyInline, type Features } from "@/lib/editor-features";
 import "prosemirror-view/style/prosemirror.css";
 import "@/styles/doc.css";
 import "@/styles/editor.css";
@@ -82,13 +83,15 @@ export interface BlockEditorProps {
   lang?: string;
   /** Problems the server found, by block id. */
   flagged?: Map<string, string>;
+  /** Where it writes: a post (which alone may pick a thumbnail), a comment or the guestbook. */
+  variant?: "post" | "comment" | "guestbook";
   /**
-   * "guestbook": plain paragraphs and pictures only (see guestbook.ts) — no formatting, links,
-   * citations, other blocks, side-by-side or tall blocks, captions or thumbnails, and nothing in the
-   * toolbar, menus, keys or paste that makes them. Read once, like `initial`.
+   * What it may make here (lib/editor-features; the admin's choice for this place): its toolbar,
+   * menus, keys and paste offer nothing else, and features-guard.ts removes what slips in. Read
+   * once, like `initial`. Every feature when left out.
    */
-  variant?: "post" | "guestbook";
-  /** Guestbook: pictures may be put in (members and SNS accounts; guests write text only). */
+  features?: Features;
+  /** Pictures may be put in (guests write text only). */
   allowImages?: boolean;
 }
 
@@ -111,6 +114,14 @@ type PluginKey = `plugin:${string}`;
 type SlashKey = AnyKind | PluginKey;
 const isPluginKey = (k: string): k is PluginKey => k.startsWith("plugin:");
 const TURN_KINDS: TurnKind[] = ["paragraph", "heading2", "heading3", "heading4", "bullet", "ordered", "quote", "code"];
+/** The feature each kind of block needs (lib/editor-features); paragraphs need none. */
+const KIND_FEATURE: Record<AnyKind, string | null> = {
+  paragraph: null, heading2: "heading", heading3: "heading", heading4: "heading", bullet: "list", ordered: "list", quote: "quote",
+  divider: "divider", code: "code", embed: "embed", table: "table", math: "math", image: "image", video: "video", file: "file",
+  link: "linkCard", lorem: "heading",
+};
+/** Kinds with their own toolbar button (the + menu holds the rest). */
+const TOOLBAR_KINDS: AnyKind[] = ["image", "video", "file", "table", "code", "math"];
 
 /** Extra words the slash menu matches, in every language. */
 const SLASH_WORDS: Record<AnyKind, string> = {
@@ -149,7 +160,7 @@ function slashQuery(state: EditorState): { query: string; loc: BlockLoc } | null
 }
 
 /** Markdown-ish shortcuts at the start of an empty paragraph: "## ", "- ", "1. ", "> ", "```", "$$", "---". */
-function shortcuts() {
+function shortcuts(f: Features) {
   const at = (re: RegExp, make: (m: RegExpMatchArray) => PMNode) => new InputRule(re, (state, match, start, end) => {
     const $s = state.doc.resolve(start);
     if ($s.depth !== 2 || $s.parent.type !== n.paragraph || $s.parentOffset !== 0 || $s.parent.content.size !== end - start - (match[0].length - (end - start)) && $s.parent.textContent.length + 1 !== match[0].length) return null;
@@ -163,17 +174,16 @@ function shortcuts() {
     const tr = state.tr.replaceWith(loc.blockPos, loc.blockPos + loc.block.nodeSize, next);
     return selectBlockById(tr, id, "start");
   });
-  return inputRules({
-    rules: [
-      at(/^(#{2,4})\s$/, (m) => newBlock(`heading${m[1].length}` as InsertKind)),
-      at(/^[-*]\s$/, () => newBlock("bullet")),
-      at(/^1[.)]\s$/, () => newBlock("ordered")),
-      at(/^>\s$/, () => newBlock("quote")),
-      at(/^```$/, () => newBlock("code")),
-      at(/^\$\$$/, () => newBlock("math")),
-      at(/^---$/, () => newBlock("divider")),
-    ],
-  });
+  const rules: [string, InputRule][] = [
+    ["heading", at(/^(#{2,4})\s$/, (m) => newBlock(`heading${m[1].length}` as InsertKind))],
+    ["list", at(/^[-*]\s$/, () => newBlock("bullet"))],
+    ["list", at(/^1[.)]\s$/, () => newBlock("ordered"))],
+    ["quote", at(/^>\s$/, () => newBlock("quote"))],
+    ["code", at(/^```$/, () => newBlock("code"))],
+    ["math", at(/^\$\$$/, () => newBlock("math"))],
+    ["divider", at(/^---$/, () => newBlock("divider"))],
+  ];
+  return inputRules({ rules: rules.filter(([k]) => f.has(k)).map(([, r]) => r) });
 }
 
 const markActive = (state: EditorState, type: MarkType) => {
@@ -182,16 +192,22 @@ const markActive = (state: EditorState, type: MarkType) => {
 };
 
 export function BlockEditor({
-  initial, onChange, upload, onBusy, lang, flagged, encrypted = false, variant = "post", allowImages = true,
+  initial, onChange, upload, onBusy, lang, flagged, encrypted = false, variant = "post", allowImages = true, features,
 }: BlockEditorProps) {
-  const plain = variant === "guestbook";
+  const f = useMemo(() => features ?? DEFAULT_FEATURES.post, [features]);
+  const columns = f.has("columns");
+  /** A kind of block this place may hold. */
+  const kindAllowed = (k: AnyKind) => { const need = KIND_FEATURE[k]; return need === null || (f.has(need) && (k !== "image" || allowImages)); };
+  /** Pasted HTML is worth reading only where it can keep some of its formatting. */
+  const plainPaste = !anyInline(f) && !["heading", "list", "quote", "code", "table", "math"].some((k) => f.has(k));
   const { m, fmt, errorText, locale } = useI18n();
   const plugins = usePlugins();
   /** The plugins' blocks, for the insert menus. */
-  const pluginKinds = useMemo(() => new Map(plugins.flatMap((p) => p.blocks.map((b) => [
+  // A protected post's plugin blocks never run (the server can't check their data): none are offered there.
+  const pluginKinds = useMemo(() => new Map(plugins.filter((p) => !encrypted && (features ?? DEFAULT_FEATURES.post).has(`plugin:${p.id}`)).flatMap((p) => p.blocks.map((b) => [
     `plugin:${p.id}:${b.name}` as PluginKey,
     { plugin: p.id, block: b.name, initial: b.initial, label: labelIn(b.label, locale, b.name), words: [p.id, p.name.toLowerCase(), b.name] },
-  ] as const))), [plugins, locale]);
+  ] as const))), [plugins, locale, features, encrypted]);
   const t = m.editor;
   const confirm = useConfirm();
   const frame = useRef<HTMLDivElement>(null);
@@ -224,8 +240,8 @@ export function BlockEditor({
   const pickers = {
     image: useRef<HTMLInputElement>(null), video: useRef<HTMLInputElement>(null), file: useRef<HTMLInputElement>(null), code: useRef<HTMLInputElement>(null),
   };
-  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText, encrypted, plain, allowImages });
-  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText, encrypted, plain, allowImages }; });
+  const latest = useRef({ onChange, upload, onBusy, m, flagged, errorText, encrypted, f, allowImages, variant });
+  useEffect(() => { latest.current = { onChange, upload, onBusy, m, flagged, errorText, encrypted, f, allowImages, variant }; });
 
   const labels = useRef<Labels>(null!);
   labels.current = {
@@ -345,15 +361,20 @@ export function BlockEditor({
   /** Uploads files into blocks: a placeholder at once, the block when the upload is done. */
   const uploadFiles = useCallback(async (given: File[], kind: UploadKind | "auto", target?: Target) => {
     const v = viewRef.current;
-    // The guestbook takes pictures only (and from guests nothing).
-    const { plain: onlyPictures, allowImages: pictures } = latest.current;
-    const files = onlyPictures ? given.filter((f) => pictures && isImageFile(f)) : given;
-    if (onlyPictures && files.length < given.length) setErrors((e) => [...e, latest.current.m.editor.upload.imagesOnly]);
+    // Only the kinds of file this place takes (and pictures never from guests).
+    const { f: has, allowImages: pictures } = latest.current;
+    const images = has.has("image") && pictures;
+    const fits = (file: File) => (isImageFile(file) ? images || has.has("file") : isVideoFile(file) ? has.has("video") || has.has("file") : has.has("file"));
+    const files = given.filter(fits);
+    if (files.length < given.length) {
+      setErrors((e) => [...e, images && !has.has("file") && !has.has("video") ? latest.current.m.editor.upload.imagesOnly : latest.current.m.editor.upload.notHere]);
+    }
+    const kindFor = (file: File): UploadKind => (isImageFile(file) && images ? "image" : isVideoFile(file) && has.has("video") ? "video" : "file");
     if (!v || !files.length) return;
     const jobs: { id: string; file: File; kind: UploadKind }[] = [];
     let t = target;
     for (const file of files) {
-      const k: UploadKind = kind === "auto" ? (isImageFile(file) ? "image" : isVideoFile(file) ? "video" : "file")
+      const k: UploadKind = kind === "auto" ? kindFor(file)
         : kind === "image" && !isImageFile(file) ? "file" : kind === "video" && !isVideoFile(file) ? "file" : kind;
       const id = newId();
       const placeholder = n.upload.create({ id, name: file.name });
@@ -695,9 +716,9 @@ export function BlockEditor({
       doc: docToNode(initial),
       plugins: [
         infoPlugin(), fixPlugin(), refPrunePlugin(), embedGuard(),
-        ...(latest.current.plain ? [guestbookGuard(latest.current.allowImages)] : []),
-        history(), ...(latest.current.plain ? [] : [shortcuts()]),
-        ...editorKeymap(keyHost, { plain: latest.current.plain }), decorationsPlugin(() => labels.current), activePlugin(),
+        featureGuard(latest.current.f, { allowImages: latest.current.allowImages, thumbnail: latest.current.variant === "post" }),
+        history(), shortcuts(latest.current.f),
+        ...editorKeymap(keyHost, { columns: latest.current.f.has("columns"), features: latest.current.f }), decorationsPlugin(() => labels.current), activePlugin(),
       ],
     });
     let lastNumbers = "";
@@ -797,18 +818,18 @@ export function BlockEditor({
     const { $from } = v.state.selection;
     if ($from.parent.type === n.code_text) return false;
     const text = data?.getData("text/plain") ?? "";
-    // The guestbook takes pasted text as text: no formatting, and a URL stays a URL.
-    const html = plain ? "" : data?.getData("text/html") ?? "";
+    // Where no formatting is allowed, pasted text stays text.
+    const html = plainPaste ? "" : data?.getData("text/html") ?? "";
     const loc = currentBlock(v.state);
     const inEmptyParagraph = !!loc && loc.block.type === n.paragraph && loc.block.content.size === 0;
     // A lone URL in an empty paragraph: the URL first (one undo step back), then a video or a link card.
-    const url = plain ? null : singleUrl(text);
-    if (url && inEmptyParagraph && isGitFileUrl(url)) {
+    const url = singleUrl(text);
+    if (url && inEmptyParagraph && isGitFileUrl(url) && f.has("embed")) {
       v.dispatch(v.state.tr.insertText(url).addMark(loc!.blockPos + 1, loc!.blockPos + 1 + url.length, schema.marks.link.create({ href: url })));
       setPopover({ kind: "embed", anchor: caretAnchor(v), initial: url, replace: loc!.block.attrs.id as string });
       return true;
     }
-    if (url && inEmptyParagraph && !html.includes("data-kind")) {
+    if (url && inEmptyParagraph && !html.includes("data-kind") && (parseVideoUrl(url) ? f.has("video") : f.has("linkCard"))) {
       const id = loc!.block.attrs.id as string;
       v.dispatch(v.state.tr.insertText(url).addMark(loc!.blockPos + 1, loc!.blockPos + 1 + url.length, schema.marks.link.create({ href: url })));
       const embed = parseVideoUrl(url);
@@ -823,7 +844,7 @@ export function BlockEditor({
     const inline = $from.parent.inlineContent;
     const topText = !!loc && TEXT_BLOCKS.has(loc.block.type.name) && $from.depth === 2;
     if (!html) {
-      if (!text) return plain;
+      if (!text) return plainPaste;
       const paras = text.replace(/\r\n?/g, "\n").split(/\n{2,}/).map((p) => p.replace(/^\n+|\n+$/g, "")).filter(Boolean);
       const runs = paras.map((p) => inlineNodes(sanitizeInlines([{ t: p }])));
       if (paras.length <= 1 || !topText) {
@@ -906,16 +927,17 @@ export function BlockEditor({
 
   // ---- slash menu ------------------------------------------------------------------------------------------
   const slash = state ? slashQuery(state) : null;
-  const slashOpen = !plain && !!slash && !(slashClosed?.id === slash.loc.block.attrs.id && slashClosed?.query === slash.query);
+  const slashOpen = !!slash && !(slashClosed?.id === slash.loc.block.attrs.id && slashClosed?.query === slash.query);
   const kindLabel = (k: SlashKey) => (isPluginKey(k) ? pluginKinds.get(k)?.label ?? k : t.kinds[k]);
   const slashItems = useMemo<SlashKey[]>(() => {
     if (!slash) return [];
     const q = slash.query;
-    const core = INSERT_KINDS.filter((k) => !q || t.kinds[k].toLowerCase().includes(q) || SLASH_WORDS[k].split(" ").some((w) => w.startsWith(q)));
+    const core = INSERT_KINDS.filter((k) => k !== "paragraph" && kindAllowed(k)
+      && (!q || t.kinds[k].toLowerCase().includes(q) || SLASH_WORDS[k].split(" ").some((w) => w.startsWith(q))));
     const extra = [...pluginKinds.entries()].filter(([, p]) => !q || p.label.toLowerCase().includes(q) || p.words.some((w) => w.startsWith(q))).map(([k]) => k);
     return [...core, ...extra];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slash?.query, t, pluginKinds]);
+  }, [slash?.query, t, pluginKinds, f, allowImages]);
   const slashIndex = slash && slashPick.query === slash.query ? slashPick.index : 0;
   const setSlashIndex = (f: number | ((i: number) => number)) =>
     setSlashPick({ query: slash?.query ?? "", index: typeof f === "number" ? f : f(slashIndex) });
@@ -1030,8 +1052,8 @@ export function BlockEditor({
       const edge = Math.min(16, (bottom - top) / 4);
       if (y < top + edge) { const tt: Target = { kind: "row", index: g.start }; return ok(tt) ? { target: tt, hint: rowHint(g.start) } : null; }
       if (y > bottom - edge) { const tt: Target = { kind: "row", index: g.end }; return ok(tt) ? { target: tt, hint: rowHint(g.end) } : null; }
-      if (plain) {
-        // The guestbook has one block per row: blocks only go between rows.
+      if (!columns) {
+        // One block per row: blocks only go between rows.
       } else if (g.end - g.start === 1) {
         // Beside: before the first block whose middle is right of the pointer.
         const idx = bs.filter((b) => (b.rect.left + b.rect.right) / 2 < x).length;
@@ -1163,17 +1185,9 @@ export function BlockEditor({
     };
     const kind = kindOf(loc.block);
     const items: (MenuItem | "separator")[] = [];
-    if (plain) {
-      const select = (s: EditorState, l: BlockLoc) => s.apply(s.tr.setSelection(NodeSelection.create(s.doc, l.blockPos)));
-      return [
-        { key: "up", label: t.menu.moveUp, onSelect: run((s, d, l) => moveVertical(select(s, l), d, -1)) },
-        { key: "down", label: t.menu.moveDown, onSelect: run((s, d, l) => moveVertical(select(s, l), d, 1)) },
-        "separator",
-        { key: "delete", label: t.menu.delete, danger: true, onSelect: run((s, d, l) => deleteBlock(s, d, l)) },
-      ];
-    }
-    if (kind) {
-      for (const k of TURN_KINDS) items.push({ key: `turn-${k}`, label: t.kinds[k], checked: k === kind, onSelect: run((s, d, l) => turnInto(s, d, l, k)) });
+    const turns = TURN_KINDS.filter((k) => kindAllowed(k));
+    if (kind && turns.length > 1) {
+      for (const k of turns) items.push({ key: `turn-${k}`, label: t.kinds[k], checked: k === kind, onSelect: run((s, d, l) => turnInto(s, d, l, k)) });
       items.push("separator");
     }
     const prev = besidePrevious(v.state, loc);
@@ -1183,11 +1197,13 @@ export function BlockEditor({
     items.push(
       { key: "up", label: t.menu.moveUp, icon: undefined, onSelect: run((s, d, l) => moveVertical(select(s, l), d, -1)) },
       { key: "down", label: t.menu.moveDown, onSelect: run((s, d, l) => moveVertical(select(s, l), d, 1)) },
-      { key: "beside", label: t.menu.besidePrevious, disabled: !prev, onSelect: run((s, d, l) => prev && moveBlock(s, d, l, prev)) },
-      { key: "own", label: t.menu.ownRow, disabled: !own, onSelect: run((s, d, l) => own && moveBlock(s, d, l, own)) },
-      { key: "taller", label: t.menu.extendDown, disabled: !taller, onSelect: () => { const r = spanChange(v.state, blockById(v.state.doc, id)!, spanOf(blockById(v.state.doc, id)!) + 1); if (r) v.dispatch(setRows(v.state.tr, r)); } },
-      { key: "one", label: t.menu.oneRow, disabled: spanOf(loc) === 1, onSelect: () => { const r = spanChange(v.state, blockById(v.state.doc, id)!, 1); if (r) v.dispatch(setRows(v.state.tr, r)); } },
-      ...thumbItems(loc),
+      ...(columns ? [
+        { key: "beside", label: t.menu.besidePrevious, disabled: !prev, onSelect: run((s, d, l) => prev && moveBlock(s, d, l, prev)) },
+        { key: "own", label: t.menu.ownRow, disabled: !own, onSelect: run((s, d, l) => own && moveBlock(s, d, l, own)) },
+        { key: "taller", label: t.menu.extendDown, disabled: !taller, onSelect: () => { const r = spanChange(v.state, blockById(v.state.doc, id)!, spanOf(blockById(v.state.doc, id)!) + 1); if (r) v.dispatch(setRows(v.state.tr, r)); } },
+        { key: "one", label: t.menu.oneRow, disabled: spanOf(loc) === 1, onSelect: () => { const r = spanChange(v.state, blockById(v.state.doc, id)!, 1); if (r) v.dispatch(setRows(v.state.tr, r)); } },
+      ] : []),
+      ...(variant === "post" ? thumbItems(loc) : []),
       "separator",
       { key: "dup", label: t.menu.duplicate, onSelect: run((s, d, l) => duplicateBlock(s, d, l)) },
       { key: "delete", label: t.menu.delete, danger: true, onSelect: run((s, d, l) => deleteBlock(s, d, l)) },
@@ -1208,9 +1224,8 @@ export function BlockEditor({
   }
 
   function insertMenuItems(target?: Target): MenuItem[] {
-    const kinds: readonly AnyKind[] = plain ? (allowImages ? ["paragraph", "image"] : ["paragraph"]) : INSERT_KINDS;
+    const kinds = INSERT_KINDS.filter(kindAllowed);
     const core: MenuItem[] = kinds.map((k) => ({ key: k, label: t.kinds[k], icon: ICONS[k], onSelect: () => runInsert(k, target) }));
-    if (plain) return core;
     return [...core, ...[...pluginKinds.entries()].map(([k, p]) => ({ key: k, label: p.label, icon: faPuzzlePiece, onSelect: () => runInsert(k, target) }))];
   }
 
@@ -1218,7 +1233,7 @@ export function BlockEditor({
   const host = useMemo<BlockHost>(() => {
     const info = () => (viewRef.current ? docInfo(viewRef.current.state) : null);
     return {
-      view, focusers, openFile, fileUrl, setAttrs,
+      view, focusers, openFile, fileUrl, setAttrs, sealed: encrypted,
       refNumber: (id) => info()?.refs.get(id),
       equationNumber: (id) => info()?.equations.get(id),
       undo: () => { const v = viewRef.current; if (v) undo(v.state, v.dispatch); },
@@ -1353,6 +1368,7 @@ export function BlockEditor({
       setLinkBusy(null);
     }
   }
+  const turnKinds = TURN_KINDS.filter(kindAllowed);
   const curKind = cur ? kindOf(cur.block) : null;
   const info = state ? docInfo(state) : null;
   const siteCounts = useMemo(() => {
@@ -1364,7 +1380,7 @@ export function BlockEditor({
   const disabledMarks = !tstate || tstate.selection.$from.parent.type === n.code_text || (tstate.selection instanceof NodeSelection);
 
   const toolButton = (key: string, label: string, icon: Parameters<typeof Icon>[0]["icon"], onClick: () => void, opts: { active?: boolean; disabled?: boolean } = {}) => (
-    <button key={key} type="button" className={`ed-tool${opts.active ? " active" : ""}`} aria-label={label} title={label}
+    <button key={key} type="button" data-tool={key} className={`ed-tool${opts.active ? " active" : ""}`} aria-label={label} title={label}
       aria-pressed={opts.active === undefined ? undefined : opts.active} disabled={opts.disabled}
       onMouseDown={(e) => e.preventDefault()} onClick={onClick}>
       <Icon icon={icon} fixedWidth />
@@ -1384,7 +1400,7 @@ export function BlockEditor({
     <InlineHostContext.Provider value={inlineHost}>
       <BlockHostContext.Provider value={host}>
         {/* Enter in the editor's own fields never submits the composer around it. */}
-        <div className={`ed${dragging ? " ed-dragging" : ""}${plain ? " ed-guestbook" : ""}`}
+        <div className={`ed${dragging ? " ed-dragging" : ""}${variant === "guestbook" ? " ed-guestbook" : variant === "comment" ? " ed-comment" : ""}`}
           onFocus={() => setFocused(true)}
           onBlur={(e) => {
             // Its toolbar, popovers and dialogs keep it "in the editor".
@@ -1394,39 +1410,39 @@ export function BlockEditor({
           }}
           onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault(); }}>
           <div className="ed-toolbar ed-keep-focus" role="toolbar" aria-label={t.toolbar.label}>
-            {plain ? (
-              allowImages && toolButton("image", t.kinds.image, faImage, () => runInsert("image"))
-            ) : (<>
+            {turnKinds.length > 1 && <>
             <Select<string> className="ed-kind" variant="plain" label={t.toolbar.blockType}
               value={curKind ?? "other"}
-              options={[...TURN_KINDS.map((k) => ({ value: k, label: t.kinds[k] })), ...(curKind ? [] : [{ value: "other", label: cur ? t.kinds[kindName(cur.block)] : t.kinds.paragraph, disabled: true }])]}
+              options={[...turnKinds.map((k) => ({ value: k, label: t.kinds[k] })), ...(curKind ? [] : [{ value: "other", label: cur ? t.kinds[kindName(cur.block)] : t.kinds.paragraph, disabled: true }])]}
               onChange={(k) => { const v = viewRef.current; const l = v && currentBlock(v.state); if (v && l) { turnInto(v.state, (tr) => v.dispatch(tr), l, k as TurnKind); v.focus(); } }} />
             <span className="ed-tool-sep" />
-            {toolButton("b", t.toolbar.bold, faBold, mark(schema.marks.b), { active: !!tstate && markActive(tstate, schema.marks.b), disabled: disabledMarks })}
-            {toolButton("i", t.toolbar.italic, faItalic, mark(schema.marks.i), { active: !!tstate && markActive(tstate, schema.marks.i), disabled: disabledMarks })}
-            {toolButton("u", t.toolbar.underline, faUnderline, mark(schema.marks.u), { active: !!tstate && markActive(tstate, schema.marks.u), disabled: disabledMarks })}
-            {toolButton("s", t.toolbar.strike, faStrikethrough, mark(schema.marks.s), { active: !!tstate && markActive(tstate, schema.marks.s), disabled: disabledMarks })}
-            {toolButton("code", t.toolbar.code, faCode, mark(schema.marks.code), { active: !!tstate && markActive(tstate, schema.marks.code), disabled: disabledMarks })}
-            {toolButton("link", t.toolbar.link, faLink, () => { const v = target(); if (v) openLink(v); }, { active: !!tstate && markActive(tstate, schema.marks.link), disabled: disabledMarks })}
-            {toolButton("cite", t.toolbar.cite, faBook, () => { const v = target(); if (v) openCite(v); }, { disabled: disabledMarks })}
-            {toolButton("note", t.toolbar.note, faCommentDots, () => { const v = target(); if (v) openNote(v); }, {
+            </>}
+            {f.has("bold") && toolButton("b", t.toolbar.bold, faBold, mark(schema.marks.b), { active: !!tstate && markActive(tstate, schema.marks.b), disabled: disabledMarks })}
+            {f.has("italic") && toolButton("i", t.toolbar.italic, faItalic, mark(schema.marks.i), { active: !!tstate && markActive(tstate, schema.marks.i), disabled: disabledMarks })}
+            {f.has("underline") && toolButton("u", t.toolbar.underline, faUnderline, mark(schema.marks.u), { active: !!tstate && markActive(tstate, schema.marks.u), disabled: disabledMarks })}
+            {f.has("strike") && toolButton("s", t.toolbar.strike, faStrikethrough, mark(schema.marks.s), { active: !!tstate && markActive(tstate, schema.marks.s), disabled: disabledMarks })}
+            {f.has("inlineCode") && toolButton("code", t.toolbar.code, faCode, mark(schema.marks.code), { active: !!tstate && markActive(tstate, schema.marks.code), disabled: disabledMarks })}
+            {f.has("link") && toolButton("link", t.toolbar.link, faLink, () => { const v = target(); if (v) openLink(v); }, { active: !!tstate && markActive(tstate, schema.marks.link), disabled: disabledMarks })}
+            {f.has("cite") && toolButton("cite", t.toolbar.cite, faBook, () => { const v = target(); if (v) openCite(v); }, { disabled: disabledMarks })}
+            {f.has("note") && toolButton("note", t.toolbar.note, faCommentDots, () => { const v = target(); if (v) openNote(v); }, {
               active: !!tstate && markActive(tstate, schema.marks.note),
               // A note goes on selected text, or is edited where the caret is in one.
               disabled: disabledMarks || !tstate || (tstate.selection.empty && noteAt(tstate) === null),
             })}
-            <span className="ed-tool-sep" />
-            {toolButton("image", t.kinds.image, faImage, () => runInsert("image"))}
-            {toolButton("video", t.kinds.video, faVideo, () => runInsert("video"))}
-            {toolButton("file", t.kinds.file, faPaperclip, () => runInsert("file"))}
-            {toolButton("table", t.kinds.table, faTable, () => runInsert("table"))}
-            {toolButton("codeblock", t.kinds.code, faSquareCode, () => runInsert("code"))}
-            {toolButton("math", t.kinds.math, faSquareRootVariable, () => runInsert("math"))}
+            {anyInline(f) && <span className="ed-tool-sep" />}
+            {kindAllowed("image") && toolButton("image", t.kinds.image, faImage, () => runInsert("image"))}
+            {kindAllowed("video") && toolButton("video", t.kinds.video, faVideo, () => runInsert("video"))}
+            {kindAllowed("file") && toolButton("file", t.kinds.file, faPaperclip, () => runInsert("file"))}
+            {kindAllowed("table") && toolButton("table", t.kinds.table, faTable, () => runInsert("table"))}
+            {kindAllowed("code") && toolButton("codeblock", t.kinds.code, faSquareCode, () => runInsert("code"))}
+            {kindAllowed("math") && toolButton("math", t.kinds.math, faSquareRootVariable, () => runInsert("math"))}
+            {insertMenuItems().length > TOOLBAR_KINDS.filter(kindAllowed).length + 1 && (
             <button type="button" className="ed-tool" aria-label={t.toolbar.insert} title={t.toolbar.insert} aria-haspopup="menu"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => setPopover({ kind: "insert", anchor: anchorAt(e.currentTarget.getBoundingClientRect()) })}>
               <Icon icon={faPlus} fixedWidth />
             </button>
-            </>)}
+            )}
             <span className="ed-tool-spacer" />
             {busy > 0 && <span className="ed-busy" aria-live="polite"><span className="ed-upload-spinner" /></span>}
             {toolButton("undo", t.toolbar.undo, faRotateLeft, () => host.undo(), { disabled: !state || undoDepth(state) === 0 })}
@@ -1437,7 +1453,7 @@ export function BlockEditor({
             <div ref={mount} className="ed-mount" />
             {link && (
               <LinkBar ref={linkBar} anchor={link.anchor} href={link.href} busy={linkBusy} error={linkError}
-                canVideo={!!parseVideoUrl(link.href)} canCode={isGitFileUrl(link.href)}
+                canVideo={!!parseVideoUrl(link.href) && f.has("video")} canCode={isGitFileUrl(link.href) && f.has("embed")} canCard={f.has("linkCard")}
                 onAction={(a) => void linkAction(a)}
                 onEdit={() => openLink(link.view)}
                 onRemove={() => { const lv = link.view; lv.dispatch(lv.state.tr.removeMark(link.range.from, link.range.to, schema.marks.link)); lv.focus(); }}
@@ -1463,14 +1479,14 @@ export function BlockEditor({
                   }}>
                   <Icon icon={faPlus} />
                 </button>
-                {!plain && state && canBeside(state, chromeLoc) && (
+                {columns && state && canBeside(state, chromeLoc) && (
                   <button type="button" className="ed-add ed-add-beside" aria-label={t.menu.insertBeside} title={t.menu.insertBeside}
                     style={{ left: chrome.left + chrome.width + 6, top: chrome.top + 7 }}
                     onClick={(e) => setPopover({ kind: "insert", anchor: anchorAt(e.currentTarget.getBoundingClientRect()), target: { kind: "beside", row: chromeLoc.rowIndex, index: chromeLoc.blockIndex + 1 } })}>
                     <Icon icon={faPlus} />
                   </button>
                 )}
-                {!plain && state && (spanOf(chromeLoc) > 1 || spanChange(state, chromeLoc, spanOf(chromeLoc) + 1)) && (
+                {columns && state && (spanOf(chromeLoc) > 1 || spanChange(state, chromeLoc, spanOf(chromeLoc) + 1)) && (
                   <button type="button" className="ed-span-handle" aria-label={t.menu.extendDown} title={t.menu.extendDown}
                     style={{ left: chrome.left + chrome.width / 2 - 12, top: chrome.top + chrome.height - 6 }}
                     onPointerDown={(e) => startSpan(e, chromeLoc)}>

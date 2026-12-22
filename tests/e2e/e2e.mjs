@@ -19,6 +19,9 @@ const check = (name, cond, extra = "") => {
 const browser = await chromium.launch({ channel: process.env.BYTELOG_BROWSER ?? "chrome", headless: true });
 const ctx = await browser.newContext({ locale: "ko-KR", viewport: { width: 1100, height: 900 } });
 const page = await ctx.newPage();
+// Pages are used once they have hydrated (forms typed into before that lose their input).
+const gotoNow = page.goto.bind(page);
+page.goto = (url, options = {}) => gotoNow(url, { waitUntil: "networkidle", ...options });
 const consoleErrors = [];
 const nativeDialogs = [];
 page.on("console", (m) => m.type() === "error" && consoleErrors.push(m.text()));
@@ -52,8 +55,9 @@ async function cite(title, url, note) {
   await page.click(".ed-cite-form button[data-submit]");
 }
 
-// login
+// login (after the form has hydrated: a click before that is the plain form, tested further down)
 await page.goto(`${WEB}/login`);
+await page.waitForLoadState("networkidle");
 await page.fill('input[name="username"]', USER);
 await page.fill('input[type="password"]', PASSWORD);
 await page.click('.auth-form button[type="submit"]');
@@ -72,6 +76,7 @@ check("admin creates a category", true);
 
 // public post with markup-looking text and a reference
 await page.goto(`${WEB}/write`);
+await page.waitForSelector(".ed-content", { timeout: 60000 }); // hydrated: typing before that is lost
 await page.waitForSelector(".category-select");
 await page.click(".category-select .select-trigger");
 await page.locator(".category-select [role=option]", { hasText: CATEGORY }).click();
@@ -156,6 +161,7 @@ await page.goto(publicUrl);
 
 // protected post with an encrypted image
 await page.goto(`${WEB}/write`);
+await page.waitForSelector(".ed-content", { timeout: 60000 }); // hydrated: typing before that is lost
 await page.fill(".title-input", "보호된 여행 기록");
 await page.click('label:has-text("보호됨")');
 await writeBody("이 내용은 브라우저에서 암호화됩니다.\n서버는 평문을 모릅니다.");
@@ -199,11 +205,11 @@ await page.screenshot({ path: `${SHOTS}/2-protected-unlocked.png`, fullPage: tru
 const replyBox = page.locator(".replies > .composer");
 const replyChoices = await replyBox.locator(".visibility-picker label").allInnerTexts();
 check("replies only choose 공개 or 비공개", replyChoices.length === 2 && replyChoices[0].includes("공개") && replyChoices[1].includes("비공개"), replyChoices);
-await replyBox.locator(".body-input").fill("보호된 글에 단 댓글");
+await replyBox.locator(".ProseMirror").fill("보호된 글에 단 댓글");
 await replyBox.locator('button:has-text("댓글 달기")').click();
-await page.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
+await page.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
 check("reply encrypted with thread password and auto-unlocked",
-  (await page.locator(".reply-tree .body-text").innerText()).includes("보호된 글에 단 댓글"));
+  (await page.locator(".reply-tree :is(.body-text, .doc)").innerText()).includes("보호된 글에 단 댓글"));
 const apiJson2 = await (await page.request.get(`${WEB}/api/entries/${protectedId}`)).json();
 check("reply stored as ciphertext under the post's key", apiJson2.replies.length === 1 && apiJson2.replies[0].visibility === "public"
   && apiJson2.replies[0].protection?.salt === apiJson2.entry.protection.salt
@@ -244,14 +250,15 @@ await page.click('.composer button[type="submit"]');
 await page.waitForURL(protectedUrl, { timeout: 60000 });
 await page.fill('.unlock input[type="password"]', "새여행비밀번호2027");
 await page.click('.unlock button[type="submit"]');
-await page.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
+await page.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
 const apiJson3 = await (await page.request.get(`${WEB}/api/entries/${protectedId}`)).json();
 check("new password: replies follow and open with it",
-  (await page.locator(".reply-tree .body-text").innerText()).includes("보호된 글에 단 댓글")
+  (await page.locator(".reply-tree :is(.body-text, .doc)").innerText()).includes("보호된 글에 단 댓글")
   && apiJson3.replies[0].protection.salt === apiJson3.entry.protection.salt && apiJson3.entry.protection.salt !== apiJson2.entry.protection.salt);
 
 // protecting a post that already has comments takes them along
 await page.goto(`${WEB}/write`);
+await page.waitForSelector(".ed-content", { timeout: 60000 }); // hydrated: typing before that is lost
 await page.fill(".title-input", "나중에 보호할 글");
 await writeBody("처음엔 공개");
 await page.click('button:has-text("발행")');
@@ -259,13 +266,13 @@ await page.waitForURL(/\/e\/[A-Za-z0-9]{12}$/, { timeout: 30000 });
 const laterUrl = page.url();
 const laterId = laterUrl.split("/").pop();
 const laterBox = page.locator(".replies > .composer");
-await laterBox.locator(".body-input").fill("공개였던 댓글");
+await laterBox.locator(".ProseMirror").fill("공개였던 댓글");
 await laterBox.locator('button:has-text("댓글 달기")').click();
-await page.waitForSelector(".reply-tree .body-text");
-await laterBox.locator(".body-input").fill("비공개였던 댓글");
+await page.waitForSelector(".reply-tree :is(.body-text, .doc)");
+await laterBox.locator(".ProseMirror").fill("비공개였던 댓글");
 await laterBox.locator('.visibility-picker label:has-text("비공개")').click();
 await laterBox.locator('button:has-text("댓글 달기")').click();
-await page.waitForFunction(() => document.querySelectorAll(".reply-tree .body-text").length === 2);
+await page.waitForFunction(() => document.querySelectorAll(".reply-tree :is(.body-text, .doc)").length === 2);
 await page.goto(`${laterUrl}/edit`);
 await page.click('label:has-text("보호됨")');
 await page.fill('.password-box input[placeholder="비밀번호"]', "나중비밀번호2026");
@@ -278,7 +285,7 @@ check("protecting a post encrypts its existing comments, private ones too",
   && laterApi.replies.some((r) => r.visibility === "private") && !JSON.stringify(laterApi).includes("였던 댓글"));
 await page.fill('.unlock input[type="password"]', "나중비밀번호2026");
 await page.click('.unlock button[type="submit"]');
-await page.waitForFunction(() => document.querySelectorAll(".reply-tree .body-text").length === 2, null, { timeout: 30000 });
+await page.waitForFunction(() => document.querySelectorAll(".reply-tree :is(.body-text, .doc)").length === 2, null, { timeout: 30000 });
 check("its comments open with the post's password", (await page.locator(".reply-tree").innerText()).includes("비공개였던 댓글"));
 
 // profile: picture, name and bio
@@ -304,12 +311,13 @@ await page.screenshot({ path: `${SHOTS}/7-profile.png`, fullPage: true });
 // drafts: autosave, resume from "내 글", publish removes the draft
 const draftsOf = async () => (await (await page.request.get(`${WEB}/api/drafts`)).json());
 await page.goto(`${WEB}/write`);
+await page.waitForSelector(".ed-content", { timeout: 60000 }); // hydrated: typing before that is lost
 await page.fill(".title-input", "임시저장 테스트");
 await writeBody("아직 쓰는 중인 글");
 await page.waitForSelector(".draft-status", { timeout: 15000 });
 let drafts = await draftsOf();
 const autosaved = drafts.find((d) => d.title === "임시저장 테스트");
-check("composer autosaves a draft", !!autosaved && autosaved.target === "new" && !autosaved.sealed);
+check("composer autosaves a draft", !!autosaved && autosaved.target === "new" && !autosaved.sealed, JSON.stringify(drafts).slice(0, 400));
 await page.goto(`${WEB}/me`);
 await page.click('.drafts a:has-text("임시저장 테스트")');
 await page.waitForURL(/\/write\?draft=/);
@@ -321,6 +329,7 @@ check("publishing removes the draft", !(await draftsOf()).some((d) => d.id === a
 
 // protected draft: sealed in the browser, reopened with the password
 await page.goto(`${WEB}/write`);
+await page.waitForSelector(".ed-content", { timeout: 60000 }); // hydrated: typing before that is lost
 await page.fill(".title-input", "보호 임시저장");
 await page.click('label:has-text("보호됨")');
 await writeBody("봉인될 초안 본문");
@@ -340,13 +349,13 @@ await page.request.delete(`${WEB}/api/drafts/${sealedDraft?.id}`, { headers: { "
 
 // reply draft: offered again when the thread is reopened
 await page.goto(publicUrl);
-await page.locator(".replies > .composer .body-input").fill("나중에 마저 쓸 댓글");
+await page.locator(".replies > .composer .ProseMirror").fill("나중에 마저 쓸 댓글");
 await page.waitForSelector(".replies > .composer .draft-status", { timeout: 15000 });
 await page.goto(`${WEB}/`);
 await page.goto(publicUrl);
 await page.waitForSelector(".draft-offer");
 await page.click('.draft-offer button:has-text("불러오기")');
-await page.waitForFunction(() => document.querySelector(".replies > .composer .body-input")?.value === "나중에 마저 쓸 댓글");
+await page.waitForFunction(() => document.querySelector(".replies > .composer .ProseMirror")?.textContent === "나중에 마저 쓸 댓글");
 check("reply draft is offered and restored", true);
 await page.click('.draft-offer button:has-text("버리기")').catch(() => {});
 for (const d of (await draftsOf()).filter((d) => d.target.startsWith("reply:")))
@@ -414,7 +423,7 @@ await gp.waitForSelector(".guest-reply");
 check("signed-out visitors see the login option", (await gp.locator(".signin-options").innerText()).includes("로그인"));
 await gp.fill('.guest-reply input[placeholder="이름"]', "지나가던손님");
 await gp.fill('.guest-reply input[placeholder="이메일"]', "visitor@example.com");
-await gp.fill(".guest-reply textarea", "비회원으로 남기는 댓글");
+await gp.locator(".guest-reply .ProseMirror").fill("비회원으로 남기는 댓글");
 await gp.click('.guest-reply button[type="submit"]');
 await gp.waitForSelector('.reply-tree .author.guest:has-text("지나가던손님")');
 const guestName = (await gp.locator('.reply-tree .author.guest > span:not(.avatar)').last().innerText()).trim();

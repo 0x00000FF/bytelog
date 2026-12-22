@@ -5,6 +5,7 @@ export const admin: Messages["admin"] = {
   title: "管理",
   titleTemplate: "%s · 管理 · {site}",
   titles: {
+    editor: "エディター機能",
     extensions: "テーマ・プラグイン",
     site: "サイト設定",
     settings: "ログイン・コメント設定",
@@ -22,6 +23,7 @@ export const admin: Messages["admin"] = {
     settings: "設定",
   },
   tabs: {
+    editor: "エディター",
     extensions: "テーマ・プラグイン",
     stats: "統計",
     posts: "記事",

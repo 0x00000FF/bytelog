@@ -232,22 +232,27 @@ const selectAllInBlock: Command = (state, dispatch) => {
   return true;
 };
 
-/** Formatting keys a plain editor swallows, so the browser's own formatting does not happen either. */
-const FORMAT_KEYS = ["Mod-b", "Mod-i", "Mod-u", "Mod-Shift-x", "Mod-e", "Mod-k", "Mod-Shift-k"];
+/** Formatting keys and the feature each needs; without it the key is swallowed, so the browser's own formatting does not happen either. */
+const FORMAT_KEYS: Record<string, string> = {
+  "Mod-b": "bold", "Mod-i": "italic", "Mod-u": "underline", "Mod-Shift-x": "strike", "Mod-e": "inlineCode", "Mod-k": "link", "Mod-Shift-k": "cite",
+};
 const swallow: Command = () => true;
 
 /**
- * `plain`: the guestbook's editor — no text formatting, links or citations, and no moving a block
- * beside another (Alt+Shift+←/→); those keys do nothing.
+ * What the place allows (lib/editor-features): keys for formatting it doesn't allow, and moving a
+ * block beside another (Alt+Shift+←/→) without side by side, do nothing — not even the browser's own.
  */
-export function editorKeymap(host: KeyHost, { plain = false }: { plain?: boolean } = {}) {
+export function editorKeymap(host: KeyHost, { columns = true, features }: { columns?: boolean; features?: ReadonlySet<string> } = {}) {
   const blockNav = (dir: -1 | 1): Command => (_s, _d, view) => (view ? focusSibling(view, dir, host.focusers) : false);
-  const sideways: Record<string, Command> = plain
+  const sideways: Record<string, Command> = !columns
     ? { "Alt-Shift-ArrowLeft": swallow, "Alt-Shift-ArrowRight": swallow }
     : {
         "Alt-Shift-ArrowLeft": (state, dispatch) => moveHorizontal(state, dispatch ?? (() => {}), -1),
         "Alt-Shift-ArrowRight": (state, dispatch) => moveHorizontal(state, dispatch ?? (() => {}), 1),
       };
+  const marks = markKeys(host);
+  const formatting = Object.fromEntries(Object.entries(FORMAT_KEYS).map(([key, feature]) =>
+    [key, !features || features.has(feature) ? marks[key] : swallow]));
   return [
     keymap(withCtrl({
       Enter: enter,
@@ -272,7 +277,7 @@ export function editorKeymap(host: KeyHost, { plain = false }: { plain?: boolean
       "Mod-z": undo,
       "Mod-Shift-z": redo,
       "Mod-y": redo,
-      ...(plain ? Object.fromEntries(FORMAT_KEYS.map((k) => [k, swallow])) : markKeys(host)),
+      ...formatting,
     })),
     keymap({ ...baseKeymap, Backspace: chainCommands(baseKeymap.Backspace) }),
   ];

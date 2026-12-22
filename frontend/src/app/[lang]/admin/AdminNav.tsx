@@ -3,7 +3,7 @@
 import { useSelectedLayoutSegment } from "next/navigation";
 import { Suspense } from "react";
 import {
-  Icon, faBookOpen, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faGlobe, faHardDrive, faLanguage, faListUl, faPalette, faPlug, faRightToBracket, faShieldHalved, faTags, faUsers,
+  Icon, faBookOpen, faChartLine, faComments, faFileLines, faEnvelope, faFolderOpen, faGear, faGlobe, faHardDrive, faLanguage, faListUl, faPalette, faPenToSquare, faPlug, faRightToBracket, faShieldHalved, faTags, faUsers,
 } from "@/components/icons";
 import { TabLinks } from "@/components/TabLinks";
 import { useI18n } from "@/i18n/client";
@@ -27,6 +27,7 @@ export const TABS = [
   { group: "settings", href: "/admin/mail", segment: "mail", tab: "mail", icon: faEnvelope },
   { group: "settings", href: "/admin/llm", segment: "llm", tab: "llm", icon: faLanguage },
   { group: "settings", href: "/admin/langpacks", segment: "langpacks", tab: "langpacks", icon: faGlobe },
+  { group: "settings", href: "/admin/editor", segment: "editor", tab: "editor", icon: faPenToSquare },
   { group: "settings", href: "/admin/extensions", segment: "extensions", tab: "extensions", icon: faPalette },
   { group: "settings", href: "/admin/integrations", segment: "integrations", tab: "integrations", icon: faPlug },
   { group: "settings", href: "/admin/csp", segment: "csp", tab: "csp", icon: faShieldHalved },

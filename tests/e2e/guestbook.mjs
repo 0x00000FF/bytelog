@@ -102,7 +102,9 @@ check("a member picks public or private", JSON.stringify(await mp.locator(".gues
 await editor(mp).click();
 await mp.keyboard.type("/");
 await mp.waitForTimeout(300);
-check("no slash menu", await mp.locator(".ed-slash").count() === 0);
+check("the slash menu offers only what the guestbook allows (pictures)",
+  JSON.stringify((await mp.locator(".ed-slash [role=option]").allInnerTexts()).map((x) => x.trim())) === JSON.stringify(["이미지"]));
+await mp.keyboard.press("Escape");
 await mp.keyboard.press("Backspace");
 await mp.keyboard.type("## ");
 await mp.keyboard.type("> 인용? ");
@@ -146,7 +148,8 @@ await mp.keyboard.press("Escape");
 await mp.locator(".guestbook-write .ed-content p").first().hover();
 await mp.locator(".guestbook-write .ed-handle").click();
 const blockItems = await mp.locator(".ed-menu [role=menuitem]").allInnerTexts();
-check("the block menu: move and delete only", JSON.stringify(blockItems.map((x) => x.trim())) === JSON.stringify(["위로 이동", "아래로 이동", "삭제"]), blockItems);
+check("the block menu: move, duplicate and delete only (no side by side, no thumbnail, no turning into)",
+  JSON.stringify(blockItems.map((x) => x.trim())) === JSON.stringify(["위로 이동", "아래로 이동", "복제", "삭제"]), blockItems);
 await mp.keyboard.press("Escape");
 
 // Start over (Ctrl+A takes one paragraph: empty them one by one): text, a line break, a phone photo.
@@ -212,11 +215,11 @@ check("the private entry's page is not found for others", (await guest.page.goto
 const para = (t) => ({ id: "p", type: "paragraph", text: [{ t }] });
 const body = (...blocks) => ({ v: 1, rows: blocks.map((b, i) => ({ id: `r${i}`, blocks: [{ ...b, id: `b${i}` }] })), refs: [] });
 const refusals = [
-  ["a heading", { format: "doc", body: body({ type: "heading", level: 2, text: [{ t: "제목" }] }) }, "body", "guestbook.block|rows[0].blocks[0]"],
-  ["a table", { format: "doc", body: body({ type: "table", cells: [[{ text: [{ t: "칸" }] }]] }) }, "body", "guestbook.block|rows[0].blocks[0]"],
-  ["a video", { format: "doc", body: body({ type: "video", source: { embed: { provider: "youtube", id: "dQw4w9WgXcQ" } } }) }, "body", "guestbook.block|rows[0].blocks[0]"],
-  ["bold text", { format: "doc", body: body({ type: "paragraph", text: [{ t: "굵게", b: true }] }) }, "body", "guestbook.mark|rows[0].blocks[0]"],
-  ["a link", { format: "doc", body: body({ type: "paragraph", text: [{ t: "링크", href: "https://example.com/" }] }) }, "body", "guestbook.link|rows[0].blocks[0]"],
+  ["a heading", { format: "doc", body: body({ type: "heading", level: 2, text: [{ t: "제목" }] }) }, "body", "editor.not_allowed|heading|rows[0].blocks[0]"],
+  ["a table", { format: "doc", body: body({ type: "table", cells: [[{ text: [{ t: "칸" }] }]] }) }, "body", "editor.not_allowed|table|rows[0].blocks[0]"],
+  ["a video", { format: "doc", body: body({ type: "video", source: { embed: { provider: "youtube", id: "dQw4w9WgXcQ" } } }) }, "body", "editor.not_allowed|video|rows[0].blocks[0]"],
+  ["bold text", { format: "doc", body: body({ type: "paragraph", text: [{ t: "굵게", b: true }] }) }, "body", "editor.not_allowed|bold|rows[0].blocks[0].text[0]"],
+  ["a link", { format: "doc", body: body({ type: "paragraph", text: [{ t: "링크", href: "https://example.com/" }] }) }, "body", "editor.not_allowed|link|rows[0].blocks[0].text[0]"],
   ["a title", { format: "doc", body: body(para("글")), title: "제목" }, "title", "guestbook.title"],
   ["tags", { format: "doc", body: body(para("글")), tags: ["태그"] }, "tags", "guestbook.tags"],
   ["protected", { format: "doc", body: body(para("글")), visibility: "protected" }, "visibility", "guestbook.visibility"],
@@ -227,9 +230,9 @@ for (const [name, data, key, code] of refusals) {
   check(`the API refuses ${name}`, JSON.stringify(errors) === JSON.stringify([code]), errors);
 }
 const edit = await api(mp, "PUT", `/api/entries/${memberId}`, { format: "doc", body: body({ type: "quote", text: [{ t: "인용" }] }) });
-check("…and an edit adding a quote", edit.status() === 400 && (await edit.json()).errors?.body?.[0] === "guestbook.block|rows[0].blocks[0]");
+check("…and an edit adding a quote", edit.status() === 400 && (await edit.json()).errors?.body?.[0] === "editor.not_allowed|quote|rows[0].blocks[0]");
 const draft = await api(mp, "POST", "/api/drafts", { target: "guestbook", title: "", sealed: false, data: { v: 1, doc: body({ type: "divider" }) } });
-check("…and a draft with a divider", draft.status() === 400 && (await draft.json()).errors?.data?.[0] === "guestbook.block|rows[0].blocks[0]");
+check("…and a draft with a divider", draft.status() === 400 && (await draft.json()).errors?.data?.[0] === "editor.not_allowed|divider|rows[0].blocks[0]");
 const guestPicture = await api(guest.page, "POST", "/api/guestbook/guest", { name: "나그네", email: "visitor@example.com", format: "doc", body: body({ ...image }) });
 check("…and a guest's picture", guestPicture.status() === 400 && (await guestPicture.json()).errors?.body?.[0] === "guestbook.image|rows[0].blocks[0]");
 check("guestbook entries stay out of the post list and search", !(await (await api(mp, "GET", "/api/entries?pageSize=50")).text()).includes(memberId)

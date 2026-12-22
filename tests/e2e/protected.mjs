@@ -133,10 +133,10 @@ check("no inline unlock box on the opened post", (await member.locator(".entry-p
 await member.waitForSelector(".replies > .composer", { timeout: 30000 });
 check("member, opened: the comment section appears", (await commentTrace(member)).section);
 check("the thread was fetched again with the proof header", proofRequests.some((r) => r === `GET /api/entries/${postId}`), proofRequests.join(", "));
-await member.locator(".replies > .composer .body-input").fill(REPLY);
+await member.locator(".replies > .composer .ProseMirror").fill(REPLY);
 await member.locator('.replies > .composer button:has-text("댓글 달기")').click();
-await member.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
-check("member: reply posted with the proof and shown decrypted", (await member.locator(".reply-tree .body-text").innerText()).includes(REPLY));
+await member.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
+check("member: reply posted with the proof and shown decrypted", (await member.locator(".reply-tree :is(.body-text, .doc)").innerText()).includes(REPLY));
 check("the reply was sent with the proof header", proofRequests.some((r) => r === "POST /api/entries"), proofRequests.join(", "));
 check("member: the heading counts it", (await member.locator(".replies > h2").innerText()).includes("1"));
 await member.screenshot({ path: `${SHOTS}/protected-comments-opened.png`, fullPage: true });
@@ -164,8 +164,8 @@ await unlock(stranger, "틀린 비밀번호");
 await stranger.waitForSelector(".protected-gate .error", { timeout: 15000 });
 check("wrong password: still nothing", !(await commentTrace(stranger)).section);
 await unlock(stranger, POST_PW);
-await stranger.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
-check("stranger opens it: the comment shows, decrypted", (await stranger.locator(".reply-tree .body-text").innerText()).includes(REPLY));
+await stranger.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
+check("stranger opens it: the comment shows, decrypted", (await stranger.locator(".reply-tree :is(.body-text, .doc)").innerText()).includes(REPLY));
 
 // a password opened in this tab skips the card when coming back through the site
 await stranger.evaluate(() => {
@@ -178,7 +178,7 @@ await stranger.waitForURL(/\/u\//);
 await stranger.locator(".entry-card a", { hasText: TITLE }).first().click();
 await stranger.waitForURL(postUrl);
 await stranger.waitForSelector(".entry-page .body-text, .entry-page .doc-p", { timeout: 30000 });
-await stranger.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
+await stranger.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
 check("remembered password: straight to the post and its comments, no card in between",
   await stranger.evaluate(() => window.__gateSeen === false));
 
@@ -226,15 +226,15 @@ const puts = [];
 owner.on("request", (r) => r.method() === "PUT" && r.url().endsWith(`/api/entries/${legacyId}/access`) && puts.push(r.postDataJSON()));
 await owner.goto(legacyUrl);
 await unlock(owner, LEGACY_PW);
-await owner.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
+await owner.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
 for (let i = 0; i < 30 && puts.length === 0; i++) await owner.waitForTimeout(200);
 check("legacy post: the author's browser registers the proof on opening", puts.length === 1 && typeof puts[0]?.accessToken === "string");
 await owner.waitForTimeout(500);
 check("legacy post: then it has one", (await (await owner.request.get(`${WEB}/api/entries/${legacyId}`)).json()).accessUnset === false);
 await stranger.goto(legacyUrl);
 await unlock(stranger, LEGACY_PW);
-await stranger.waitForSelector(".reply-tree .body-text", { timeout: 30000 });
-check("legacy post: after that, others who open it see the comment", (await stranger.locator(".reply-tree .body-text").innerText()).includes("예전 댓글"));
+await stranger.waitForSelector(".reply-tree :is(.body-text, .doc)", { timeout: 30000 });
+check("legacy post: after that, others who open it see the comment", (await stranger.locator(".reply-tree :is(.body-text, .doc)").innerText()).includes("예전 댓글"));
 
 check("the proof never travels in a URL", proofInUrl.length === 0, proofInUrl.join(", "));
 check("no page errors", pageErrors.length === 0, pageErrors.join(" | "));

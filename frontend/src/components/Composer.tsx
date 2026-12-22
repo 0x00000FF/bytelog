@@ -3,30 +3,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/i18n/client";
 import { BUILTIN_LOCALES, type Locale, type PackInfo } from "@/i18n/config";
-import { ApiError, api, uploadFile } from "@/lib/api-client";
+import { ApiError, api } from "@/lib/api-client";
 import {
   deleteDraft, draftTarget, findDraft, loadDraft, storeDraft, type ComposerState, type DraftSummary,
 } from "@/lib/drafts";
 import { categoryPath } from "@/lib/categories";
-import { formatBytes } from "@/lib/format";
 import {
-  accessToken, encryptFile, openDraft, sealDraft, sealPayload, WrongPasswordError,
+  accessToken, openDraft, sealDraft, sealPayload, WrongPasswordError,
   type EncryptedFileRef, type EntryPayload, type Sealed,
 } from "@/lib/protected-crypto";
 import { RekeyError } from "@/lib/rekey";
 import { accessHeaders } from "@/lib/access";
 import type { Category, EntryInput, FileInfo, ReferenceInput, ReplyRewriteInput, ThreadKey, Visibility } from "@/lib/types";
-import { toInput, toRow, type ReferenceRow } from "@/lib/reference-rows";
+import { toInput } from "@/lib/reference-rows";
 import { useCryptoErrorText } from "./Protected";
 import { TagInput } from "./TagInput";
 import { VISIBILITY } from "./VisibilityBadge";
-import { Icon, faClock, faFolder, faCircleExclamation, faFloppyDisk, faGlobe, faLanguage, faLock, faPaperclip, faSpinner, faXmark } from "./icons";
+import { Icon, faClock, faFolder, faCircleExclamation, faFloppyDisk, faGlobe, faLanguage, faLock, faSpinner } from "./icons";
 import { Select, type SelectOption } from "./Select";
 import { useChoose } from "./ConfirmDialog";
 import { DateTimePicker } from "./DateTimePicker";
+import { useEditorFeatures } from "./PluginRuntime";
 import { BlockEditor } from "./editor/BlockEditor";
 import { docProblem, filesOf, flaggedBlocks, openingDoc, reconcileFiles, uploadForDoc } from "./editor/composer-doc";
-import { DOC_VERSION, docText, type Doc } from "@/lib/doc/schema";
+import { docText, type Doc } from "@/lib/doc/schema";
 import "@/styles/translate.css";
 import "@/styles/categories.css";
 
@@ -118,7 +118,8 @@ export function Composer({
   /** Resume this draft (new posts). Reply and edit drafts are found by their target. */
   draftId?: string;
 }) {
-  const { m, fmt, plur, dateTime, errorText, locale, error: i18nError, packs, langName } = useI18n();
+  const { m, fmt, dateTime, errorText, locale, error: i18nError, packs, langName } = useI18n();
+  const features = useEditorFeatures(isRoot ? "post" : "comment");
   const langs = useMemo(() => postLanguages(packs), [packs]);
   const isLang = (l: string | null | undefined): l is Locale => !!l && langs.includes(l);
   const cryptoErrorText = useCryptoErrorText();
@@ -141,14 +142,10 @@ export function Composer({
   /** Empty: no automatic translation. */
   const [translateTo, setTranslateTo] = useState<Locale[]>(() => targetsFor(langs, lang, initial.translateTo));
   const [title, setTitle] = useState(initial.title);
-  const [body, setBody] = useState(initial.body);
   const [tags, setTags] = useState<string[]>(initial.tags);
-  const [refs, setRefs] = useState<ReferenceRow[]>(initial.references.map(toRow));
-  const [plainFiles, setPlainFiles] = useState(initial.plainFiles);
-  const [encryptedFiles, setEncryptedFiles] = useState(initial.encryptedFiles);
-  const [newFiles, setNewFiles] = useState<File[]>([]);
-  // Posts are written in the block editor; `docKey` reloads it (a draft opened, files moved).
-  const [doc, setDoc] = useState<Doc>(() => (isRoot ? openingDoc(initial) : { v: DOC_VERSION, rows: [], refs: [] }));
+  // Posts and comments are written in the block editor (comments with what the admin allows them);
+  // `docKey` reloads it (a draft opened, files moved). An older plain comment opens as paragraphs.
+  const [doc, setDoc] = useState<Doc>(() => openingDoc(initial));
   const [docKey, setDocKey] = useState(0);
   const [docBusy, setDocBusy] = useState(0);
   const [flagged, setFlagged] = useState<Map<string, string>>(() => new Map());
@@ -165,8 +162,6 @@ export function Composer({
   const keyParams = isRoot
     ? (initial.protection && password === initial.password ? initial.protection : undefined)
     : threadKey ? { salt: threadKey.salt, iterations: threadKey.iterations } : undefined;
-  // Already-uploaded files are either plain or encrypted; they cannot switch sides.
-  const droppedFiles = isProtected ? plainFiles.length : encryptedFiles.length;
 
   // ---- drafts -----------------------------------------------------------------------------------
 
@@ -184,13 +179,13 @@ export function Composer({
         v: 1, visibility, category, title, body: "", tags, refs: [], plainFiles: [], encryptedFiles: [], lang, translateTo, format: "doc", doc,
         ...(publishAt ? { publishAt: publishAt.toISOString() } : {}),
       }
-    : { v: 1, visibility, category, title, body, tags, refs, plainFiles, encryptedFiles }),
-  [visibility, category, title, body, tags, refs, plainFiles, encryptedFiles, isRoot, lang, translateTo, doc, publishAt]);
+    : { v: 1, visibility, category, title, body: "", tags: [], refs: [], plainFiles: [], encryptedFiles: [], format: "doc", doc }),
+  [visibility, category, title, tags, isRoot, lang, translateTo, doc, publishAt]);
   const stateJson = useMemo(() => JSON.stringify(state), [state]);
   // Opening an editor must not create a draft by itself: compare against the state it opened with.
   const pristineJson = useRef(stateJson);
-  const hasContent = !!(title.trim() || body.trim() || tags.length || refs.length || plainFiles.length
-    || encryptedFiles.length || newFiles.length || (isRoot && (docText(doc).trim() || filesOf(doc).length || doc.refs.length)));
+  const hasContent = !!(title.trim() || tags.length
+    || docText(doc).trim() || filesOf(doc).length || doc.refs.length);
   // Facts the editor fills in by itself (file hashes, image sizes) don't make an opened post a change.
   const silentChange = useRef(false);
   const lastJson = useRef(stateJson);
@@ -201,24 +196,20 @@ export function Composer({
     silentChange.current = false;
     lastJson.current = stateJson;
   }, [stateJson]);
-  const problem = isRoot ? docProblem(doc) : null;
+  const problem = docProblem(doc);
 
   const applyState = useCallback((s: ComposerState) => {
     setVisibility(allowed.includes(s.visibility) ? s.visibility : allowed[0]);
     setPublishAt(isRoot && s.visibility === "private" && s.publishAt ? new Date(s.publishAt) : null);
     setCategory(s.category ?? "");
     setTitle(s.title ?? "");
-    setBody(s.body ?? "");
     setTags(s.tags ?? []);
-    setRefs(s.refs ?? []);
-    setPlainFiles(s.plainFiles ?? []);
-    setEncryptedFiles(s.encryptedFiles ?? []);
+    setDoc(openingDoc({
+      doc: s.doc, body: s.body ?? "", plainFiles: s.plainFiles ?? [], encryptedFiles: s.encryptedFiles ?? [],
+      references: (s.refs ?? []).map(toInput).filter((r): r is ReferenceInput => r !== null),
+    }));
+    setDocKey((k) => k + 1);
     if (isRoot) {
-      setDoc(openingDoc({
-        doc: s.doc, body: s.body ?? "", plainFiles: s.plainFiles ?? [], encryptedFiles: s.encryptedFiles ?? [],
-        references: (s.refs ?? []).map(toInput).filter((r): r is ReferenceInput => r !== null),
-      }));
-      setDocKey((k) => k + 1);
       const l = isLang(s.lang) ? s.lang : isLang(initial.lang) ? initial.lang : isLang(locale) ? locale : langs[0];
       setLang(l);
       setTranslateTo(targetsFor(langs, l, s.translateTo ?? initial.translateTo));
@@ -260,28 +251,6 @@ export function Composer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, initialDraftId]);
 
-  /** Uploads files picked since the last save, plain or encrypted to match the visibility. */
-  async function uploadPending(): Promise<{ plain: FileInfo[]; encrypted: EncryptedFileRef[] }> {
-    let plain = plainFiles;
-    let encrypted = encryptedFiles;
-    if (newFiles.length === 0) return { plain, encrypted };
-    for (const f of newFiles) {
-      setBusy(fmt(m.composer.uploading, { name: f.name }));
-      if (isProtected) {
-        const enc = await encryptFile(f);
-        const up = await uploadFile(enc.blob, "encrypted.bin", true);
-        encrypted = [...encrypted, { id: up.id, name: f.name, type: f.type || "application/octet-stream", size: f.size, key: enc.key, iv: enc.iv }];
-      } else {
-        const up = await uploadFile(f, f.name, false);
-        plain = [...plain, { ...up, encrypted: false }];
-      }
-    }
-    setNewFiles([]);
-    setPlainFiles(plain);
-    setEncryptedFiles(encrypted);
-    return { plain, encrypted };
-  }
-
   async function saveDraft(manual: boolean) {
     if (saving.current || locked) return;
     if (isProtected && password.length < 8) {
@@ -291,10 +260,9 @@ export function Composer({
     saving.current = true;
     try {
       if (manual) setErrors([]);
-      const { plain, encrypted } = await uploadPending();
-      let snapshot: ComposerState = { ...state, plainFiles: plain, encryptedFiles: encrypted };
+      let snapshot: ComposerState = state;
       // A plain draft must not carry file keys: encrypted files go back to plain first.
-      if (isRoot && !isProtected) {
+      if (!isProtected) {
         const fixed = await reconcileFiles(doc, false);
         if (fixed !== doc) { setDoc(fixed); setDocKey((k) => k + 1); snapshot = { ...snapshot, doc: fixed }; }
       }
@@ -317,24 +285,23 @@ export function Composer({
   useEffect(() => {
     if (locked || offer || busy || !hasContent) return;
     const unchanged = stateJson === (savedJson.current ?? pristineJson.current);
-    if (unchanged && newFiles.length === 0) return;
+    if (unchanged) return;
     const t = setTimeout(() => void saveRef.current(false), AUTOSAVE_MS);
     return () => clearTimeout(t);
-  }, [stateJson, newFiles.length, locked, offer, busy, hasContent]);
+  }, [stateJson, locked, offer, busy, hasContent]);
 
   // ---- publish ----------------------------------------------------------------------------------
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErrors([]);
-    const references = refs.map(toInput).filter((r): r is ReferenceInput => r !== null);
 
     if (isProtected && isRoot) {
       if (password.length < 8) return setErrors([m.composer.passwordTooShort]);
       if (password !== password2) return setErrors([m.composer.passwordMismatch]);
     }
-    if (isRoot && docBusy > 0) return setErrors([m.editor.publish.busy]);
-    if (isRoot && problem) return setErrors([problem === "empty" ? m.editor.publish.empty : m.editor.publish.ref]);
+    if (docBusy > 0) return setErrors([m.editor.publish.busy]);
+    if (problem) return setErrors([problem === "empty" ? m.editor.publish.empty : m.editor.publish.ref]);
     if (publishAt && isPast(publishAt)) return setErrors([m.composer.schedule.past]);
     // A private post made visible may take today's date, as if it were published just now.
     let republish = false;
@@ -349,7 +316,6 @@ export function Composer({
     let sentDoc = doc;
 
     try {
-      const { plain, encrypted } = await uploadPending();
       let input: EntryInput;
       if (isRoot) {
         // Files uploaded before the visibility changed move to the other side first.
@@ -368,28 +334,19 @@ export function Composer({
         } else {
           input = { visibility, ...(category ? { category } : {}), title, format: "doc", body: json, tags, fileIds: filesOf(sentDoc).map((f) => f.id) };
         }
-      } else if (isProtected) {
-        setBusy(m.composer.saving);
-        const payload: EntryPayload = {
-          v: 1,
-          ...(isRoot ? {} : { title: title.trim() || undefined }),
-          body,
-          references,
-          files: encrypted,
-        };
-        input = {
-          visibility,
-          ...(isRoot ? { title, ...(category ? { category } : {}) } : {}),
-          tags,
-          fileIds: encrypted.map((f) => f.id),
-          protection: await sealPayload(password, payload, keyParams),
-        };
-        // A protected post carries its access proof; a reply shows it on the request instead.
-        if (isRoot && input.protection) {
-          input.protection.accessToken = await accessToken(password, input.protection.salt, input.protection.iterations);
-        }
       } else {
-        input = { visibility, ...(isRoot && category ? { category } : {}), title, body, tags: isRoot ? tags : [], fileIds: plain.map((f) => f.id), references };
+        // A comment: its document, sealed with the post's key when the post is protected.
+        sentDoc = await reconcileFiles(doc, isProtected, (name) => setBusy(fmt(m.composer.uploading, { name })));
+        if (sentDoc !== doc) { setDoc(sentDoc); setDocKey((k) => k + 1); }
+        setBusy(m.composer.saving);
+        const json = JSON.stringify(sentDoc);
+        const fileIds = filesOf(sentDoc).map((f) => f.id);
+        if (isProtected) {
+          const payload: EntryPayload = { v: 1, title: title.trim() || undefined, format: "doc", body: json, references: [], files: [] };
+          input = { visibility, tags: [], format: "doc", body: "", fileIds, protection: await sealPayload(password, payload, keyParams) };
+        } else {
+          input = { visibility, title, format: "doc", body: json, tags: [], fileIds };
+        }
       }
 
       setBusy(m.composer.saving);
@@ -420,7 +377,7 @@ export function Composer({
       onDone(id);
     } catch (err) {
       setErrors(err instanceof ApiError ? errorText(err, m.common.saveFailed) : [describeError(err)]);
-      if (isRoot) setFlagged(flaggedBlocks(err, sentDoc, i18nError));
+      setFlagged(flaggedBlocks(err, sentDoc, i18nError));
     } finally {
       setBusy(null);
     }
@@ -558,61 +515,10 @@ export function Composer({
         />
       )}
 
-      {isRoot ? (
-        <BlockEditor key={docKey} initial={doc} lang={lang} flagged={flagged}
-          onChange={(d, meta) => { if (meta?.silent) silentChange.current = true; setDoc(d); }}
-          onBusy={setDocBusy}
-          upload={(f) => uploadForDoc(f, isProtected)} encrypted={isProtected} />
-      ) : (
-        <>
-        <textarea
-          className="body-input plain"
-          placeholder={isRoot ? m.composer.body : m.composer.comment}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          rows={compact ? 4 : 14}
-        />
-
-
-        <div className="files-editor">
-          <ul className="files">
-            {(isProtected ? encryptedFiles : plainFiles).map((f) => (
-              <li key={f.id} className="file">
-                <Icon icon={faPaperclip} /> {f.name} <span className="muted">{formatBytes(f.size)}</span>
-                <button type="button" className="icon-button" aria-label={m.composer.removeAttachment}
-                  onClick={() => isProtected
-                    ? setEncryptedFiles(encryptedFiles.filter((x) => x.id !== f.id))
-                    : setPlainFiles(plainFiles.filter((x) => x.id !== f.id))}>
-                  <Icon icon={faXmark} />
-                </button>
-              </li>
-            ))}
-            {newFiles.map((f, i) => (
-              <li key={`new-${i}`} className="file">
-                <Icon icon={faPaperclip} /> {f.name} <span className="muted">{formatBytes(f.size)} · {m.composer.newFile}</span>
-                <button type="button" className="icon-button" aria-label={m.composer.removeAttachment} onClick={() => setNewFiles(newFiles.filter((_, j) => j !== i))}>
-                  <Icon icon={faXmark} />
-                </button>
-              </li>
-            ))}
-          </ul>
-          {droppedFiles > 0 && (
-            <p className="hint warn">{plur(m.composer.droppedFiles, droppedFiles)}</p>
-          )}
-          <label className="link-button file-picker">
-            <Icon icon={faPaperclip} /> {m.composer.attachFile}
-            <input
-              type="file"
-              multiple
-              onChange={(e) => {
-                setNewFiles([...newFiles, ...Array.from(e.target.files ?? [])]);
-                e.target.value = "";
-              }}
-            />
-          </label>
-        </div>
-        </>
-      )}
+      <BlockEditor key={docKey} initial={doc} lang={lang} flagged={flagged} features={features} variant={isRoot ? "post" : "comment"}
+        onChange={(d, meta) => { if (meta?.silent) silentChange.current = true; setDoc(d); }}
+        onBusy={setDocBusy}
+        upload={(f) => uploadForDoc(f, isProtected)} encrypted={isProtected} />
 
       {isRoot && <TagInput value={tags} onChange={setTags} />}
 
@@ -638,7 +544,7 @@ export function Composer({
           <Icon icon={faFloppyDisk} /> {m.composer.draft.save}
         </button>
         {isRoot && problem === "empty" && <span className="error publish-blocked">{m.editor.publish.empty}</span>}
-        <button type="submit" disabled={!!busy || (isRoot && (problem === "empty" || docBusy > 0))}>
+        <button type="submit" disabled={!!busy || problem === "empty" || docBusy > 0}>
           {busy ? <><Icon icon={faSpinner} spin /> {busy}</> : mode === "create" ? (isRoot ? m.composer.publish : m.composer.postComment) : m.common.save}
         </button>
       </div>

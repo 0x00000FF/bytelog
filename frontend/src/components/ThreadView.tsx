@@ -324,7 +324,7 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
       {(p) => (
         <>
           {!isRoot && header(p.title)}
-          {isRoot && (p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} toc={isPage} /> : <PlainText text={p.body} />}
+          {(p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} toc={isPage && isRoot} sealed /> : <PlainText text={p.body} />}
           <EncryptedFiles files={p.files} />
           <References refs={p.references} />
         </>
@@ -332,8 +332,8 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
     </ProtectedContent>
   ) : (
     <>
-      {isRoot && entry.format === "doc"
-        ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} toc={isPage} />
+      {entry.format === "doc"
+        ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} toc={isPage && isRoot} />
         : <PlainText text={current ? current.body : entry.body} lang={shownLang} />}
       {/* A document's files are shown in it. */}
       {entry.format !== "doc" && <Files files={entry.files} />}

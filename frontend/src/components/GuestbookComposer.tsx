@@ -6,6 +6,7 @@ import { ApiError, api } from "@/lib/api-client";
 import { deleteDraft, findDraft, loadDraft, storeDraft, type DraftSummary } from "@/lib/drafts";
 import { DOC_VERSION, docText, type Doc } from "@/lib/doc/schema";
 import { BlockEditor } from "./editor/BlockEditor";
+import { useEditorFeatures } from "./PluginRuntime";
 import { filesOf, flaggedBlocks, normalizeDoc, uploadForDoc } from "./editor/composer-doc";
 import { VISIBILITY } from "./VisibilityBadge";
 import { Icon, faCircleExclamation, faFloppyDisk, faSpinner } from "./icons";
@@ -40,6 +41,7 @@ export function GuestbookComposer({
   compact?: boolean;
 }) {
   const { m, fmt, dateTime, errorText, error: i18nError } = useI18n();
+  const features = useEditorFeatures("guestbook");
   const [visibility, setVisibility] = useState<GuestbookVisibility>(initial?.visibility ?? "public");
   const [doc, setDoc] = useState<Doc>(() => (initial?.doc ? normalizeDoc(initial.doc) : emptyDoc()));
   const [docKey, setDocKey] = useState(0);
@@ -188,7 +190,7 @@ export function GuestbookComposer({
         </fieldset>
       )}
 
-      <BlockEditor key={docKey} initial={doc} variant="guestbook" allowImages={!guest} flagged={flagged}
+      <BlockEditor key={docKey} initial={doc} variant="guestbook" features={features} allowImages={!guest} flagged={flagged}
         onChange={(d, meta) => { if (meta?.silent) silentChange.current = true; setDoc(d); }}
         onBusy={setDocBusy}
         upload={(f) => uploadForDoc(f, false)} />

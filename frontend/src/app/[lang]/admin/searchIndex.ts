@@ -77,6 +77,8 @@ export const SETTINGS: SettingEntry[] = [
   llm((m) => m.translate.settings.region, (m) => m.translate.settings.provider, ["glm", "china"]),
   llm((m) => m.translate.settings.agent, (m) => m.translate.settings.provider, ["agent", "claude code", "codex", "cli"]),
   llm((m) => m.translate.settings.model, (m) => m.translate.settings.model, ["model"]),
+  { segment: "editor", label: (m) => m.admin.titles.editor, section: (m) => m.admin.titles.editor,
+    keywords: ["editor", "feature", "comment", "guestbook", "에디터", "기능", "댓글", "방명록", "エディター", "機能"] },
   extensions((m) => m.extensions.themes, (m) => m.extensions.themes, ["design", "color", "layout", "디자인", "색", "레이아웃"]),
   extensions((m) => m.extensions.plugins, (m) => m.extensions.plugins, ["editor", "block", "에디터", "블록"]),
   extensions((m) => m.extensions.safeMode.title, (m) => m.extensions.safeMode.title, ["safe mode", "안전"]),

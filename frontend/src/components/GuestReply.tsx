@@ -1,26 +1,38 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { newId, type Doc } from "@/lib/doc/schema";
 import { useI18n } from "@/i18n/client";
 import { accessHeaders } from "@/lib/access";
 import { api } from "@/lib/api-client";
 import { sealPayload } from "@/lib/protected-crypto";
 import type { ThreadKey } from "@/lib/types";
 import { Icon, faCircleExclamation, faSpinner } from "./icons";
+import { useEditorFeatures } from "./PluginRuntime";
+import { BlockEditor } from "./editor/BlockEditor";
+import { docProblem, flaggedBlocks } from "./editor/composer-doc";
+
+const emptyDoc = (): Doc => ({ v: 1, rows: [{ id: newId(), blocks: [{ id: newId(), type: "paragraph", text: [] }] }], refs: [] });
 
 /**
- * A reply from someone without an account: name, email and text. In a protected post's thread the
- * text is encrypted with the post's key (the post has to be opened first).
+ * A reply from someone without an account: name, email and a document — what comments may hold,
+ * never pictures or files (guests upload nothing). In a protected post's thread it is encrypted with
+ * the post's key (the post has to be opened first).
  */
 export function GuestReply({ parentId, replyKey, onDone }: {
   parentId: string; replyKey: { locked: boolean; key: ThreadKey | null }; onDone?: () => void;
 }) {
-  const { m, errorText } = useI18n();
+  const { m, errorText, error: i18nError } = useI18n();
+  const comment = useEditorFeatures("comment");
+  // Guests upload nothing: no pictures, files or videos, whatever comments may hold.
+  const features = useMemo(() => new Set([...comment].filter((k) => k !== "image" && k !== "file" && k !== "video")), [comment]);
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [body, setBody] = useState("");
+  const [doc, setDoc] = useState<Doc>(emptyDoc);
+  const [docKey, setDocKey] = useState(0);
+  const [flagged, setFlagged] = useState<Map<string, string>>(() => new Map());
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -28,18 +40,23 @@ export function GuestReply({ parentId, replyKey, onDone }: {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (docProblem(doc)) return setErrors([m.editor.publish.empty]);
     setBusy(true);
     setErrors([]);
+    setFlagged(new Map());
     try {
+      const body = JSON.stringify(doc);
       const content = key
-        ? { protection: await sealPayload(key.password, { v: 1, body, references: [], files: [] }, { salt: key.salt, iterations: key.iterations }) }
-        : { body };
+        ? { format: "doc", body: "", protection: await sealPayload(key.password, { v: 1, format: "doc", body, references: [], files: [] }, { salt: key.salt, iterations: key.iterations }) }
+        : { format: "doc", body };
       await api("/api/entries/guest", { method: "POST", json: { parentId, name, email, ...content }, headers: await accessHeaders(key) });
-      setBody("");
+      setDoc(emptyDoc());
+      setDocKey((k) => k + 1);
       onDone?.();
       router.refresh();
     } catch (err) {
       setErrors(errorText(err, m.auth.guest.failed));
+      setFlagged(flaggedBlocks(err, doc, i18nError));
     } finally {
       setBusy(false);
     }
@@ -52,7 +69,8 @@ export function GuestReply({ parentId, replyKey, onDone }: {
         <input placeholder={m.auth.guest.name} aria-label={m.auth.guest.name} value={name} maxLength={20} onChange={(e) => setName(e.target.value)} required />
         <input type="email" placeholder={m.auth.guest.email} aria-label={m.auth.guest.email} value={email} maxLength={254} onChange={(e) => setEmail(e.target.value)} required />
       </div>
-      <textarea className="body-input plain" placeholder={m.auth.guest.body} rows={4} value={body} onChange={(e) => setBody(e.target.value)} required />
+      <BlockEditor key={docKey} initial={doc} onChange={setDoc} variant="comment" features={features} allowImages={false} flagged={flagged}
+        upload={() => Promise.reject(new Error("guests upload nothing"))} encrypted={!!key} />
       {errors.length > 0 && <ul className="error">{errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}</ul>}
       <div className="actions">
         <button type="submit" disabled={busy}>{busy && <Icon icon={faSpinner} spin />} {m.auth.guest.submit}</button>

@@ -30,6 +30,8 @@ export const LinkBar = forwardRef<HTMLDivElement, {
   href: string;
   canVideo: boolean;
   canCode: boolean;
+  /** A link card may be made here. */
+  canCard?: boolean;
   busy: LinkAction | null;
   error: string | null;
   onAction: (a: LinkAction) => void;
@@ -37,7 +39,7 @@ export const LinkBar = forwardRef<HTMLDivElement, {
   onRemove: () => void;
   onBack: () => void;
   onClose: () => void;
-}>(function LinkBar({ anchor, href, canVideo, canCode, busy, error, onAction, onEdit, onRemove, onBack, onClose }, ref) {
+}>(function LinkBar({ anchor, href, canVideo, canCode, canCard = true, busy, error, onAction, onEdit, onRemove, onBack, onClose }, ref) {
   const { m } = useI18n();
   const t = m.editor.linkbar;
   const [copied, setCopied] = useState(false);
@@ -58,7 +60,7 @@ export const LinkBar = forwardRef<HTMLDivElement, {
         <Icon icon={faLink} /> {shortUrl(href)}
       </a>
       <span className="ed-linkbar-sep" />
-      {web && action("card", faLink, t.card)}
+      {web && canCard && action("card", faLink, t.card)}
       {canVideo && action("video", faVideo, t.video)}
       {canCode && action("code", faCode, t.code)}
       <span className="ed-linkbar-sep" />

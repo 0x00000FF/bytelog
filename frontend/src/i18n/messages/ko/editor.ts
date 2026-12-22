@@ -149,6 +149,7 @@ export const editor = {
   upload: {
     failed: "‘{name}’을(를) 올리지 못했습니다.",
     imagesOnly: "사진만 올릴 수 있습니다.",
+    notHere: "여기서는 이 파일을 올릴 수 없습니다.",
   },
   publish: {
     empty: "본문이 비어 있습니다.",
