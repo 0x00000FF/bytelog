@@ -35,7 +35,7 @@ public static class GuestbookEndpoints
         string? Format = null, string? Name = null, string? Email = null,
         string? Title = null, string? Category = null, string[]? Tags = null, Guid[]? FileIds = null,
         EntryReferenceInput[]? References = null, ProtectionInput? Protection = null, string? Lang = null, string[]? TranslateTo = null,
-        string? ParentId = null)
+        string? ParentId = null, string? Captcha = null)
     {
         [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; init; }
     }
@@ -104,7 +104,7 @@ public static class GuestbookEndpoints
     /// <summary>A guest's entry: name and email (never shown), public, and no pictures or other files.</summary>
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> CreateAsGuest(
         GuestbookEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx,
-        FileRepository files, Editor.EditorFeatureStore editorFeatures)
+        FileRepository files, Editor.EditorFeatureStore editorFeatures, Captcha.CaptchaVerifier captcha)
     {
         if (!await IsOpenAsync(settings)) return Closed();
         if (!(await settings.GetCommentsAsync()).AllowGuests)
@@ -118,6 +118,8 @@ public static class GuestbookEndpoints
                 editor: await editorFeatures.GetAsync()))
             return TypedResults.ValidationProblem(ruleErrors);
         if (await EntryEndpoints.GuestDocProblemAsync(files, draft) is { } docProblem) return docProblem;
+        if (await captcha.CheckAsync(Captcha.CaptchaPlace.Guestbook, req.Captcha, ctx.RequestAborted) is { } captchaError)
+            return EntryEndpoints.CaptchaProblem(captchaError);
 
         var guestId = await users.CreateGuestAsync(name, email);
         var (status, publicId) = await repo.CreateAsync(guestId, null, draft, Http.RequestMeta.From(ctx));

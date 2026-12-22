@@ -6,6 +6,7 @@ import { ApiError, api } from "@/lib/api-client";
 import { deleteDraft, findDraft, loadDraft, storeDraft, type DraftSummary } from "@/lib/drafts";
 import { DOC_VERSION, docText, type Doc } from "@/lib/doc/schema";
 import { BlockEditor } from "./editor/BlockEditor";
+import { CaptchaWidget, answerStillGood, useCaptcha } from "./Captcha";
 import { useEditorFeatures } from "./PluginRuntime";
 import { filesOf, flaggedBlocks, normalizeDoc, uploadForDoc } from "./editor/composer-doc";
 import { VISIBILITY } from "./VisibilityBadge";
@@ -51,6 +52,11 @@ export function GuestbookComposer({
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+
+  const scopeCaptcha = useCaptcha();
+  const captcha = guest && mode === "create" ? scopeCaptcha : null;
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
 
   const hasContent = docText(doc).trim().length > 0 || filesOf(doc).length > 0;
 
@@ -126,6 +132,7 @@ export function GuestbookComposer({
     setErrors([]);
     if (docBusy > 0) return setErrors([m.editor.publish.busy]);
     if (!hasContent) return setErrors([m.editor.publish.empty]);
+    if (captcha && !answer) return setErrors([i18nError("captcha.required")]);
     setFlagged(new Map());
     setBusy(true);
     try {
@@ -136,7 +143,7 @@ export function GuestbookComposer({
         id = entryId!;
       } else if (guest) {
         const path = parentId ? "/api/entries/guest" : "/api/guestbook/guest";
-        id = (await api<{ id: string }>(path, { method: "POST", json: { ...(parentId ? { parentId } : {}), name, email, ...content } })).id;
+        id = (await api<{ id: string }>(path, { method: "POST", json: { ...(parentId ? { parentId } : {}), name, email, ...content, ...(captcha ? { captcha: answer } : {}) } })).id;
       } else {
         const path = parentId ? "/api/entries" : "/api/guestbook";
         id = (await api<{ id: string }>(path, { method: "POST", json: { ...(parentId ? { parentId } : {}), visibility, ...content } })).id;
@@ -150,10 +157,12 @@ export function GuestbookComposer({
         setDocKey((k) => k + 1);
         pristineJson.current = JSON.stringify({ v: 1, visibility, doc: emptyDoc() });
       }
+      if (captcha) setRound((r) => r + 1);
       onDone(id);
     } catch (err) {
       setErrors(err instanceof ApiError ? errorText(err, m.common.saveFailed) : [m.common.saveFailed]);
       setFlagged(flaggedBlocks(err, doc, i18nError));
+      if (captcha && !answerStillGood(err)) setRound((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -194,6 +203,8 @@ export function GuestbookComposer({
         onChange={(d, meta) => { if (meta?.silent) silentChange.current = true; setDoc(d); }}
         onBusy={setDocBusy}
         upload={(f) => uploadForDoc(f, false)} />
+
+      {captcha && <CaptchaWidget config={captcha} onToken={setAnswer} round={round} />}
 
       {errors.length > 0 && (
         <ul className="error">

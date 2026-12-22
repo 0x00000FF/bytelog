@@ -137,6 +137,7 @@ export const admin: Messages["admin"] = {
     comments: "Allow for comments",
     oidc: "OpenID Connect",
     apple: { title: "Sign in with Apple", servicesId: "Services ID", teamId: "Team ID", keyId: "Key ID", privateKey: "Private key (.p8)", keep: "Keep the stored key" },
+    captcha: { title: "CAPTCHA", provider: "CAPTCHA service", none: "Off", comments: "Comments", guestbook: "Guestbook", siteKey: "Site Key", secret: "Secret Key" },
     displayName: "Display name",
     issuer: "Issuer URL",
     scopes: "Scopes",

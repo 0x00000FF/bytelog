@@ -137,6 +137,7 @@ export const admin = {
     comments: "댓글에 허용",
     oidc: "OpenID Connect",
     apple: { title: "Sign in with Apple", servicesId: "Services ID", teamId: "Team ID", keyId: "Key ID", privateKey: "개인 키 (.p8)", keep: "저장된 키 유지" },
+    captcha: { title: "캡차", provider: "캡차 서비스", none: "적용 안 함", comments: "댓글", guestbook: "방명록", siteKey: "Site Key", secret: "Secret Key" },
     displayName: "표시 이름",
     issuer: "Issuer URL",
     scopes: "Scopes",

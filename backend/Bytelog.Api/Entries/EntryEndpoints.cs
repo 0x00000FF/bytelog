@@ -250,7 +250,7 @@ public static class EntryEndpoints
     public sealed record GuestEntryRequest(
         string? ParentId, string? Name, string? Email, string? Visibility, string? Title,
         [property: System.Text.Json.Serialization.JsonConverter(typeof(Docs.BodyJsonConverter))] string? Body,
-        EntryReferenceInput[]? References, ProtectionInput? Protection, string? Format = null);
+        EntryReferenceInput[]? References, ProtectionInput? Protection, string? Format = null, string? Captcha = null);
 
     /// <summary>
     /// A comment from someone without an account: a name and an email (never shown publicly).
@@ -259,7 +259,8 @@ public static class EntryEndpoints
     /// </summary>
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> CreateAsGuest(
         GuestEntryRequest req, EntryRepository repo, UserRepository users, Settings.SiteSettingsService settings, HttpContext ctx,
-        EntryService svc, AccessProofLimiter limiter, FileRepository files, Editor.EditorFeatureStore editorFeatures)
+        EntryService svc, AccessProofLimiter limiter, FileRepository files, Editor.EditorFeatureStore editorFeatures,
+        Captcha.CaptchaVerifier captcha)
     {
         if (!(await settings.GetCommentsAsync()).AllowGuests)
             return TypedResults.Problem("guest.disabled", statusCode: StatusCodes.Status403Forbidden);
@@ -278,6 +279,8 @@ public static class EntryEndpoints
         if (await GuestDocProblemAsync(files, draft) is { } docProblem) return docProblem;
         if (await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, ctx.User, ctx, limiter) is { } denied)
             return denied;
+        var place = kind == EntryKinds.Guestbook ? Captcha.CaptchaPlace.Guestbook : Captcha.CaptchaPlace.Comments;
+        if (await captcha.CheckAsync(place, req.Captcha, ctx.RequestAborted) is { } captchaError) return CaptchaProblem(captchaError);
 
         var guestId = await users.CreateGuestAsync(name, email);
         var (status, publicId) = await repo.CreateAsync(guestId, req.ParentId!.Trim(), draft, Http.RequestMeta.From(ctx));
@@ -285,6 +288,12 @@ public static class EntryEndpoints
             ? TypedResults.Created($"/api/entries/{publicId}", new CreatedDto(publicId!))
             : WriteProblem(status);
     }
+
+    /// <summary>A challenge not passed: a wrong or missing answer, or a provider that could not be asked.</summary>
+    internal static Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult> CaptchaProblem(string code) =>
+        code == "captcha.unavailable"
+            ? TypedResults.Problem(code, statusCode: StatusCodes.Status503ServiceUnavailable)
+            : TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["captcha"] = [code] });
 
     /// <summary>
     /// A guest's document: no file is theirs (they upload none), and the link previews it shows must exist.

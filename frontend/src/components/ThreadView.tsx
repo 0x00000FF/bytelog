@@ -11,6 +11,7 @@ import { accessHeaders } from "@/lib/access";
 import { accessToken, openPayload } from "@/lib/protected-crypto";
 import type { CommentOptions, Entry, EntryTranslation, Me, Protection, Thread, ThreadKey } from "@/lib/types";
 import { GuestReply } from "./GuestReply";
+import { CaptchaScope } from "./Captcha";
 import { SignInOptions } from "./SignInOptions";
 import { Composer } from "./Composer";
 import { TagList } from "./EntryList";
@@ -43,7 +44,9 @@ export function ThreadView({ thread, me, options = NO_OPTIONS, id, docViews, tem
 }) {
   return (
     <UnlockProvider>
-      <ThreadInner thread={thread} me={me} options={options} requestedId={id ?? thread.entry.id} docViews={docViews} template={template} />
+      <CaptchaScope config={options.captcha} place={thread.entry.kind === "guestbook" ? "guestbook" : "comments"}>
+        <ThreadInner thread={thread} me={me} options={options} requestedId={id ?? thread.entry.id} docViews={docViews} template={template} />
+      </CaptchaScope>
     </UnlockProvider>
   );
 }

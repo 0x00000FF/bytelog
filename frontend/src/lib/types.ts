@@ -22,6 +22,17 @@ export interface CommentOptions {
   providers: ProviderOption[];
   /** The guestbook is open (to the same people as comments). */
   guestbook?: boolean;
+  /** The challenge guests answer, and where (null when none is asked). */
+  captcha?: CaptchaConfig | null;
+}
+
+export interface CaptchaConfig {
+  provider: "turnstile" | "hcaptcha" | "recaptcha";
+  siteKey: string;
+  /** Asked before commenting on posts. */
+  comments: boolean;
+  /** Asked before writing in the guestbook. */
+  guestbook: boolean;
 }
 
 export interface Profile {

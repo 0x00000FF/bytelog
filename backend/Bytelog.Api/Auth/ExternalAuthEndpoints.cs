@@ -9,7 +9,9 @@ namespace Bytelog.Api.Auth;
 
 public sealed record ProviderDto(string Key, string Name);
 /// <param name="Guestbook">The guestbook is open (to the same people as comments).</param>
-public sealed record CommentOptionsDto(bool Members, bool Guests, IReadOnlyList<ProviderDto> Providers, bool Guestbook = true);
+/// <param name="Captcha">The challenge guests answer, and where (null when none is asked).</param>
+public sealed record CommentOptionsDto(bool Members, bool Guests, IReadOnlyList<ProviderDto> Providers, bool Guestbook = true,
+    Captcha.PublicCaptchaDto? Captcha = null);
 
 public static class ExternalAuthEndpoints
 {
@@ -38,11 +40,13 @@ public static class ExternalAuthEndpoints
         return ExternalProviders.All.Where(p => chosen.Contains(p.Key) && credentials.IsConfigured(p.Key)).ToList();
     }
 
-    private static async Task<Ok<CommentOptionsDto>> Options(OAuthCredentialStore credentials, SiteSettingsService settings)
+    private static async Task<Ok<CommentOptionsDto>> Options(
+        OAuthCredentialStore credentials, SiteSettingsService settings, Captcha.CaptchaStore captcha)
     {
         var s = await settings.GetCommentsAsync();
         var providers = (await EnabledAsync(credentials, settings)).Select(p => new ProviderDto(p.Key, ExternalProviders.NameOf(p, credentials))).ToList();
-        return TypedResults.Ok(new CommentOptionsDto(s.AllowMembers, s.AllowGuests, providers, s.Guestbook));
+        return TypedResults.Ok(new CommentOptionsDto(s.AllowMembers, s.AllowGuests, providers, s.Guestbook,
+            s.AllowGuests ? await captcha.ActiveAsync() : null));
     }
 
     private static async Task<Results<ChallengeHttpResult, NotFound>> Challenge(

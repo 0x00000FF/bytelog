@@ -46,10 +46,10 @@ public static class CspEndpoints
 
     /// <param name="dev">The Next.js development server asks (eval and the hot-reload WebSocket).</param>
     /// <param name="https">The page was requested over https.</param>
-    private static async Task<Ok<PublicCspDto>> Public(bool? dev, bool? https, CspSettingsStore store, HttpContext ctx)
+    private static async Task<Ok<PublicCspDto>> Public(bool? dev, bool? https, CspSettingsStore store, Captcha.CaptchaStore captcha, HttpContext ctx)
     {
         var s = await store.GetAsync();
-        var sources = s.Sources;
+        var sources = Captcha.CaptchaProviders.WithCsp(s.Sources, (await captcha.ActiveAsync())?.Provider);
         var headers = CspPolicy.Headers(s.Mode, sources, CspPolicy.NoncePlaceholder, dev == true, https == true);
         ctx.Response.Headers.CacheControl = "public, max-age=10";
         return TypedResults.Ok(new PublicCspDto(s.Mode, CspPolicy.Build(sources, CspPolicy.NoncePlaceholder, dev == true, https == true), headers));
@@ -57,7 +57,9 @@ public static class CspEndpoints
 
     private static async Task<CspSettingsDto> Dto(CspSettings s, CspSettingsStore store, SiteSettingsService site, HttpContext ctx, IHostEnvironment env)
     {
-        var sources = s.Sources;
+        // The challenge's origins while one is in use: the admin sees the policy as it is sent.
+        var captcha = ctx.RequestServices.GetRequiredService<Captcha.CaptchaStore>();
+        var sources = Captcha.CaptchaProviders.WithCsp(s.Sources, (await captcha.ActiveAsync())?.Provider);
         var siteUrl = (await site.GetSiteAsync()).SiteUrl;
         var https = siteUrl is not null ? siteUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) : ctx.Request.IsHttps;
         var headers = CspPolicy.Headers(s.Mode, sources, CspPolicy.NoncePlaceholder, env.IsDevelopment(), https);

@@ -209,6 +209,7 @@ Bytelog.Api.YouTube.YouTubeEndpoints.AddYouTube(builder.Services, config); // th
 Bytelog.Api.Langpacks.LangpackEndpoints.AddLangpacks(builder.Services); // language packs: the admin's own UI languages
 Bytelog.Api.Extensions.ExtensionEndpoints.AddExtensions(builder.Services); // themes and editor plugins: the admin's packages
 Bytelog.Api.Editor.EditorFeatureEndpoints.AddEditorFeatures(builder.Services); // the editor's features per post, comment and guestbook
+Bytelog.Api.Captcha.CaptchaVerifier.Add(builder.Services, config); // the challenge guests answer before writing
 
 var app = builder.Build();
 app.Logger.LogInformation("Regex match timeout: {Timeout}", new System.Text.RegularExpressions.Regex("x").MatchTimeout);
@@ -235,6 +236,7 @@ app.MapExternalAuthEndpoints();
 app.MapAccountEndpoints();
 var adminApi = Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminGroup(app);
 Bytelog.Api.Admin.AdminSettingsEndpoints.MapAdminSettingsEndpoints(adminApi);
+Bytelog.Api.Captcha.CaptchaEndpoints.MapCaptchaEndpoints(adminApi);
 Bytelog.Api.Admin.AdminEndpoints.MapAdminEndpoints(adminApi);
 Bytelog.Api.Admin.UserAdminEndpoints.MapUserAdminEndpoints(adminApi);
 Bytelog.Api.Maintenance.StorageEndpoints.MapStorageEndpoints(adminApi); // disk and database usage

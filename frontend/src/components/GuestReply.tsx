@@ -11,6 +11,7 @@ import type { ThreadKey } from "@/lib/types";
 import { Icon, faCircleExclamation, faSpinner } from "./icons";
 import { useEditorFeatures } from "./PluginRuntime";
 import { BlockEditor } from "./editor/BlockEditor";
+import { CaptchaWidget, answerStillGood, useCaptcha } from "./Captcha";
 import { docProblem, flaggedBlocks } from "./editor/composer-doc";
 
 const emptyDoc = (): Doc => ({ v: 1, rows: [{ id: newId(), blocks: [{ id: newId(), type: "paragraph", text: [] }] }], refs: [] });
@@ -36,11 +37,16 @@ export function GuestReply({ parentId, replyKey, onDone }: {
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
 
+  const captcha = useCaptcha();
+  const [answer, setAnswer] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+
   const { locked, key } = replyKey;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (docProblem(doc)) return setErrors([m.editor.publish.empty]);
+    if (captcha && !answer) return setErrors([i18nError("captcha.required")]);
     setBusy(true);
     setErrors([]);
     setFlagged(new Map());
@@ -49,14 +55,16 @@ export function GuestReply({ parentId, replyKey, onDone }: {
       const content = key
         ? { format: "doc", body: "", protection: await sealPayload(key.password, { v: 1, format: "doc", body, references: [], files: [] }, { salt: key.salt, iterations: key.iterations }) }
         : { format: "doc", body };
-      await api("/api/entries/guest", { method: "POST", json: { parentId, name, email, ...content }, headers: await accessHeaders(key) });
+      await api("/api/entries/guest", { method: "POST", json: { parentId, name, email, ...content, ...(captcha ? { captcha: answer } : {}) }, headers: await accessHeaders(key) });
       setDoc(emptyDoc());
       setDocKey((k) => k + 1);
+      setRound((r) => r + 1);
       onDone?.();
       router.refresh();
     } catch (err) {
       setErrors(errorText(err, m.auth.guest.failed));
       setFlagged(flaggedBlocks(err, doc, i18nError));
+      if (!answerStillGood(err)) setRound((r) => r + 1);
     } finally {
       setBusy(false);
     }
@@ -71,6 +79,7 @@ export function GuestReply({ parentId, replyKey, onDone }: {
       </div>
       <BlockEditor key={docKey} initial={doc} onChange={setDoc} variant="comment" features={features} allowImages={false} flagged={flagged}
         upload={() => Promise.reject(new Error("guests upload nothing"))} encrypted={!!key} />
+      {captcha && <CaptchaWidget config={captcha} onToken={setAnswer} round={round} />}
       {errors.length > 0 && <ul className="error">{errors.map((msg, i) => <li key={i}><Icon icon={faCircleExclamation} /> {msg}</li>)}</ul>}
       <div className="actions">
         <button type="submit" disabled={busy}>{busy && <Icon icon={faSpinner} spin />} {m.auth.guest.submit}</button>

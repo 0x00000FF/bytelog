@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/client";
 import type { Messages } from "@/i18n/messages";
 import { api } from "@/lib/api-client";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { CaptchaSettingsForm } from "./CaptchaSettingsForm";
 import "@/styles/sso.css";
 
 /** `enabled`: offered for comments; `signIn`: offered for signing in to (and linking with) accounts. */
@@ -83,6 +84,7 @@ export function CommentSettingsForm() {
           </ul>
         ) : !error && <Loading />}
       </section>
+      <CaptchaSettingsForm />
       <section>
         <h2>{t.sns}</h2>
         {s ? (

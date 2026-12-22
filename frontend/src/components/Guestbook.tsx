@@ -15,6 +15,7 @@ import { GuestbookComposer } from "./GuestbookComposer";
 import { SignInOptions } from "./SignInOptions";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { DeletedReply } from "./DeletedReply";
+import { CaptchaScope } from "./Captcha";
 import { Icon, faChevronLeft, faChevronRight, faClockRotateLeft, faLock, faPen, faReply, faTrash } from "./icons";
 import "@/styles/guestbook.css";
 
@@ -28,7 +29,7 @@ export function GuestbookPage({ data, me, options }: { data: Page<GuestbookItem>
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   const href = (p: number) => (p === 1 ? "/guestbook" : `/guestbook?page=${p}`);
   return (
-    <>
+    <CaptchaScope config={options.captcha} place="guestbook">
       <section className="guestbook-write">
         {me
           ? <GuestbookComposer mode="create" onDone={() => router.refresh()} />
@@ -53,7 +54,7 @@ export function GuestbookPage({ data, me, options }: { data: Page<GuestbookItem>
           {data.page < pages ? <Link href={href(data.page + 1)}>{m.common.next} <Icon icon={faChevronRight} /></Link> : <span />}
         </nav>
       )}
-    </>
+    </CaptchaScope>
   );
 }
 
@@ -72,8 +73,10 @@ export function GuestbookThread({ item, me, options, standalone = false }: {
   const Tag = standalone ? "div" : "li";
   return (
     <Tag className="guestbook-thread" id={`e-${item.entry.id}`}>
-      <GuestbookEntry entry={item.entry} locked={item.locked} me={me} options={options} standalone={standalone} />
-      {!item.locked && <Replies parentId={item.entry.id} children_={children} me={me} options={options} />}
+      <CaptchaScope config={options.captcha} place="guestbook">
+        <GuestbookEntry entry={item.entry} locked={item.locked} me={me} options={options} standalone={standalone} />
+        {!item.locked && <Replies parentId={item.entry.id} children_={children} me={me} options={options} />}
+      </CaptchaScope>
     </Tag>
   );
 }
