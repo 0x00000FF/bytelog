@@ -99,6 +99,8 @@ public class GuestbookRulesTests
         { "code", """{"id":"x","type":"code","language":"plaintext","code":"x"}""" },
         { "file", $$$"""{"id":"x","type":"file","file":{{{D.File()}}}}""" },
         { "link", """{"id":"x","type":"link","url":"https://example.com/"}""" },
+        // Plugins' code never gets data guests wrote.
+        { "plugin", """{"id":"x","type":"plugin","plugin":"callout","block":"box","v":1,"data":{"tone":"info","text":"x"},"fallback":"x"}""" },
     };
 
     [Theory]

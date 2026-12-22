@@ -119,12 +119,22 @@ test("template output: slots only with the engine's key, each once, only the reg
 });
 
 test("template output: links within the site navigate in place, others open apart", () => {
-  const nodes = flat(htmlToReact(`<a href="/e/1">in</a><a href="https://x.example/">out</a><paper-clock data-tz="Asia/Seoul" onclick="x"></paper-clock><other-widget></other-widget>`, opts).nodes);
+  const nodes = flat(htmlToReact(`<a href="/e/1">in</a><a href="https://x.example/">out</a><paper-clock data-paper-tz="Asia/Seoul" onclick="x"></paper-clock><other-widget></other-widget>`, opts).nodes);
   const out = nodes.find(([, p]) => p?.href === "https://x.example/");
   assert.equal(out[1].target, "_blank");
   assert.match(out[1].rel, /noopener/);
-  assert.ok(nodes.some(([t, p]) => t === "paper-clock" && p["data-tz"] === "Asia/Seoul" && !("onclick" in p)));
+  assert.ok(nodes.some(([t, p]) => t === "paper-clock" && p["data-paper-tz"] === "Asia/Seoul" && !("onclick" in p)));
   assert.ok(!nodes.some(([t]) => t === "other-widget"), "only the theme's own widgets");
+});
+
+test("template output: no core hooks or ids, only the theme's own", () => {
+  const nodes = flat(htmlToReact(`<a href="https://x.example/" data-external-go data-anchor="" data-cite="1" data-block="b1" data-t-kind="x" data-paper-n="2"
+    id="ref-1">x</a><div id="site-theme-vars"></div><div id="paper-box"></div><div id="t-note"></div><h2 id="h-abc"></h2>`, opts).nodes);
+  const a = nodes.find(([t]) => t === "a")[1];
+  for (const k of ["data-external-go", "data-anchor", "data-cite", "data-block", "id"]) assert.ok(!(k in a), k);
+  assert.equal(a["data-t-kind"], "x");
+  assert.equal(a["data-paper-n"], "2");
+  assert.deepEqual(nodes.filter(([, p]) => p?.id).map(([, p]) => p.id), ["paper-box", "t-note"]);
 });
 
 test("template output: size and depth are capped", () => {

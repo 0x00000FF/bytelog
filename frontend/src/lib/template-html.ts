@@ -10,7 +10,8 @@ import type { ChildNode, Element } from "domhandler";
  * Kept: structural and text elements, the theme's own widget tags (<themeid-…>), and slot markers
  * the core fills (ThemeSlot). Dropped with their contents: script, style, iframes, forms, SVG and
  * anything that embeds or executes. Other unknown elements give up their tag but keep their text.
- * Attributes: a short list, every URL checked (links: this site, #, http(s), mailto; pictures: this
+ * Attributes: a short list; data- attributes and ids only in the theme's namespace (data-t-…,
+ * data-<id>-…; t-…, <id>-…), never the core's hooks; every URL checked (links: this site, #, http(s), mailto; pictures: this
  * site only), no event handlers, no inline style. Links within the site become client navigations.
  */
 
@@ -83,7 +84,7 @@ export const safeSrc = (raw: string) => {
   return v.startsWith("/") && !v.startsWith("//") && !v.startsWith("/\\") && v.length <= MAX_ATTR && !/[\u0000-\u0020\u007f\\]/.test(v) ? v : null;
 };
 
-function attrsOf(el: Element, tag: string, widget: boolean): Record<string, string | boolean> | null {
+function attrsOf(el: Element, tag: string, widget: boolean, own: RegExp, ownId: RegExp): Record<string, string | boolean> | null {
   const out: Record<string, string | boolean> = {};
   const allowed = ELEMENT_ATTRS[tag] ?? {};
   let n = 0;
@@ -91,9 +92,13 @@ function attrsOf(el: Element, tag: string, widget: boolean): Record<string, stri
     if (++n > 32) break;
     const name = rawName.toLowerCase();
     if (value.length > MAX_ATTR) continue;
-    if (/^data-[a-z0-9-]{1,40}$/.test(name) || /^aria-[a-z]{1,30}$/.test(name)) { out[name] = value; continue; }
+    // The theme's own data attributes only: the core's (data-external-go, data-anchor, data-cite,
+    // data-block…) drive its behaviour and must never be imitated.
+    if (own.test(name) || /^aria-[a-z]{1,30}$/.test(name)) { out[name] = value; continue; }
     const prop = GLOBAL_ATTRS[name] ?? (widget ? undefined : allowed[name]);
     if (!prop) continue;
+    // Ids in the theme's own namespace too: the core's ids are link targets (#ref-1, #h-…) and hooks.
+    if (name === "id") { if (ownId.test(value)) out.id = value; continue; }
     if (name === "href") {
       const h = safeHref(value);
       if (!h) continue;
@@ -117,6 +122,8 @@ function attrsOf(el: Element, tag: string, widget: boolean): Record<string, stri
 export function htmlToReact(html: string, opts: ConvertOptions): Converted {
   const doc = parseDocument(html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true, recognizeSelfClosing: false });
   const widget = new RegExp(`^${opts.themeId}-[a-z0-9-]{1,40}$`);
+  const own = new RegExp(`^data-(t|${opts.themeId})-[a-z0-9-]{1,40}$`);
+  const ownId = new RegExp(`^(t|${opts.themeId})-[A-Za-z0-9_-]{1,60}$`);
   const slotsUsed = new Set<string>();
   let count = 0;
 
@@ -142,7 +149,7 @@ export function htmlToReact(html: string, opts: ConvertOptions): Converted {
         if (depth < MAX_DEPTH) out.push(...walk(node.children, depth + 1));
         continue;
       }
-      const props = attrsOf(node, tag, isWidget);
+      const props = attrsOf(node, tag, isWidget, own, ownId);
       if (!props) continue;
       const children = VOID.has(tag) || depth >= MAX_DEPTH ? [] : walk(node.children, depth + 1);
       if (tag === "a" && props["data-internal"]) {
