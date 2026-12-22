@@ -1,0 +1,5 @@
+<div class="paper-head">
+  <a class="paper-brand" href="/">{{ site.name }}</a>
+  {% if site.description != "" %}<p class="paper-tagline">{{ site.description }}</p>{% endif %}
+</div>
+<div class="paper-tools">{% slot "search" %}{% slot "language" %}{% slot "theme" %}{% slot "nav" %}</div>

@@ -1,0 +1,5 @@
+<p class="paper-byline">
+  {%- if entry.author -%}
+    {%- if entry.author.url != "" -%}<a href="{{ entry.author.url }}">{{ entry.author.name }}</a>{%- else -%}{{ entry.author.name }}{%- endif %} · {% endif -%}
+  <time datetime="{{ entry.createdAt }}">{{ entry.createdAtText }}</time>
+</p>

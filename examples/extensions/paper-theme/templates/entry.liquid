@@ -1,0 +1,11 @@
+<header class="paper-entry-head">
+  {% if entry.category %}<p class="paper-kicker"><a href="{{ entry.category.url }}">{{ entry.category.name }}</a></p>{% endif %}
+  {% slot "title" %}
+  {% render "partials/byline", entry: entry %}
+  <div class="paper-entry-badges">{% slot "badges" %}</div>
+  {% slot "translations" %}
+</header>
+<paper-progress></paper-progress>
+{% slot "body" %}
+{% slot "tags" %}
+{% slot "actions" %}

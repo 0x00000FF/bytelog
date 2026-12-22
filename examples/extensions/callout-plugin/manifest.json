@@ -1,0 +1,22 @@
+{
+  "bytelog": 1,
+  "kind": "plugin",
+  "id": "callout",
+  "name": "Callout",
+  "version": "1.0.0",
+  "description": "A highlighted note box: information, tip or warning.",
+  "author": { "name": "ByteLog Examples", "url": "https://github.com/0x00000FF/bytelog" },
+  "license": "MIT",
+  "main": "main.js",
+  "style": "style.css",
+  "blocks": [
+    {
+      "name": "box",
+      "label": { "ko": "콜아웃", "en": "Callout", "ja": "コールアウト" },
+      "view": "callout-box",
+      "editor": "callout-box-editor",
+      "schema": "schema.json",
+      "initial": { "tone": "info", "text": "" }
+    }
+  ]
+}

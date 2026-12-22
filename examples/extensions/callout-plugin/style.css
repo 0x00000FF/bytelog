@@ -1,0 +1,12 @@
+/* Inside the block's shadow root: the site's colours come through its CSS variables. */
+.callout { display: flex; gap: 0.75rem; padding: 0.9rem 1rem; border-radius: var(--radius, 8px); border: 1px solid; line-height: 1.7; white-space: pre-wrap; }
+.callout[data-tone="info"] { border-color: var(--accent); background: var(--accent-soft); }
+.callout[data-tone="tip"] { border-color: var(--added, #2e7d4f); background: color-mix(in srgb, var(--added, #2e7d4f) 10%, transparent); }
+.callout[data-tone="warn"] { border-color: var(--warn, #8a6100); background: color-mix(in srgb, var(--warn, #8a6100) 10%, transparent); }
+.callout-mark { font-weight: 700; flex: none; }
+.callout-text { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.tones { display: flex; gap: 0.4rem; margin-bottom: 0.6rem; }
+.tones button { font: inherit; font-size: 0.85rem; padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+.tones button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+textarea { box-sizing: border-box; width: 100%; min-height: 5rem; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius, 8px); padding: 0.6rem 0.75rem; resize: vertical; }
+textarea:focus { outline: none; border-color: var(--accent); }

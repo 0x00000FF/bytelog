@@ -1,0 +1,8 @@
+{
+  "name": "bytelog-example-extensions",
+  "private": true,
+  "type": "module",
+  "description": "Example ByteLog theme and editor plugin, and the script that packs (and signs) them.",
+  "scripts": { "pack": "node pack.mjs paper-theme callout-plugin --sign" },
+  "dependencies": { "openpgp": "^6.1.0" }
+}

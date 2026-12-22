@@ -1,0 +1,27 @@
+{
+  "bytelog": 1,
+  "kind": "theme",
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0.0",
+  "description": "A quiet, centred reading theme: its own header, cards, post page and footer, with a reading progress bar.",
+  "author": { "name": "ByteLog Examples", "url": "https://github.com/0x00000FF/bytelog" },
+  "license": "MIT",
+  "style": "theme.css",
+  "script": "widgets.js",
+  "tokens": {
+    "bg": { "light": "#f7f4ee", "dark": "#141311" },
+    "surface": { "light": "#fffdf8", "dark": "#1c1a17" },
+    "accent": { "light": "#2f5d50", "dark": "#8fc7b4" },
+    "accentSoft": { "light": "#e3efe9", "dark": "#1f2e29" },
+    "radius": "4px",
+    "pageMax": "1180px"
+  },
+  "layout": { "header": "centered", "sidebar": "right", "list": "cards" },
+  "variables": {
+    "showExcerpt": { "type": "boolean", "default": true, "label": { "ko": "목록에 요약 보이기", "en": "Show excerpts in lists", "ja": "一覧に要約を表示" } },
+    "progress": { "type": "color", "default": "#2f5d50", "dark": "#8fc7b4", "label": { "ko": "읽기 진행 막대 색", "en": "Reading bar colour", "ja": "読書バーの色" } },
+    "footerText": { "type": "text", "default": "", "label": { "ko": "바닥글 문구", "en": "Footer text", "ja": "フッターの文言" } },
+    "cardStyle": { "type": "enum", "options": ["plain", "boxed"], "default": "plain", "label": { "ko": "카드 모양", "en": "Card style", "ja": "カードの形" } }
+  }
+}

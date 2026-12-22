@@ -1,0 +1,7 @@
+<article class="paper-card">
+  <p class="paper-kicker">{% if entry.category %}<a href="{{ entry.category.url }}">{{ entry.category.name }}</a>{% endif %}</p>
+  <h2 class="entry-card-title"><a href="{{ entry.url }}" lang="{{ entry.lang }}">{{ entry.title }}</a> {% slot "translated" %}{% slot "badges" %}</h2>
+  {% if theme.vars.showExcerpt and entry.excerpt != "" %}<p class="excerpt" lang="{{ entry.lang }}">{{ entry.excerpt }}</p>{% endif %}
+  {% render "partials/byline", entry: entry %}
+</article>
+{% slot "thumb" %}

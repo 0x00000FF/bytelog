@@ -1,0 +1,24 @@
+/* Paper: an example ByteLog theme. Its templates give the markup; this styles it. */
+.site-header.themed .header-inner { flex-direction: column; align-items: center; gap: 0.75rem; padding-top: 1.6rem; padding-bottom: 1rem; }
+.paper-head { text-align: center; }
+.paper-brand { font-family: var(--font-body), serif; font-size: 2rem; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+.paper-brand:hover { text-decoration: none; color: var(--accent); }
+.paper-tagline { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.92rem; }
+.paper-tools { display: flex; align-items: center; justify-content: center; gap: 0.75rem 1rem; flex-wrap: wrap; }
+
+.entry-card.themed { padding: 1.6rem 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.25rem; align-items: start; }
+.entry-card.themed .entry-thumb { width: 132px; height: 132px; }
+[data-t-card-style="boxed"] .entry-card.themed { border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem 1.4rem; margin-bottom: 1rem; background: var(--surface); }
+.paper-kicker { margin: 0 0 0.25rem; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.paper-kicker a { color: var(--accent); }
+.paper-card .entry-card-title { font-family: var(--font-body), serif; font-size: 1.45rem; }
+.paper-byline { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.85rem; }
+.paper-byline a { color: var(--text); }
+
+.entry-page.themed .paper-entry-head { text-align: center; margin-bottom: 2rem; }
+.entry-page.themed .entry-title { font-family: var(--font-body), serif; font-size: 2.4rem; }
+.paper-entry-badges:empty { display: none; }
+.paper-entry-badges { margin-top: 0.4rem; }
+
+.site-footer.themed { border-top: 1px solid var(--line); margin-top: 2rem; }
+.paper-foot { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 1.5rem 0 2.5rem; margin: 0; }
