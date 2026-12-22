@@ -6,6 +6,7 @@ import { WriteButton } from "@/components/WriteButton";
 import { getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { EntrySummary, Page } from "@/lib/types";
+import { renderCards } from "@/lib/theme-regions";
 
 type SearchParams = PageProps<"/[lang]">["searchParams"];
 
@@ -21,7 +22,7 @@ async function Entries({ searchParams }: { searchParams: SearchParams }) {
   const tag = tagOf(sp);
   const page = typeof sp.page === "string" ? sp.page : "1";
   const data = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ page, lang, ...(tag ? { tag } : {}) })}`);
-  return data && <EntryList page={data} basePath="/" query={tag ? { tag } : {}} />;
+  return data && <EntryList page={data} basePath="/" query={tag ? { tag } : {}} cards={await renderCards(data.items)} />;
 }
 
 export default function Home({ searchParams }: PageProps<"/[lang]">) {

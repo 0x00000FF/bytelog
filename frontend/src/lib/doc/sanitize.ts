@@ -225,6 +225,15 @@ function block(v: unknown, refIds: Set<string>): Block[] {
     }
     case "math":
       return typeof x.tex === "string" ? [{ id, type: "math", tex: x.tex.slice(0, 5000), numbered: x.numbered === true }] : [];
+    case "plugin": {
+      const data = obj(x.data);
+      if (typeof x.plugin !== "string" || !/^[a-z][a-z0-9-]{1,39}$/.test(x.plugin) || typeof x.block !== "string"
+        || !/^[a-z][a-z0-9-]{0,31}$/.test(x.block) || !data) return [];
+      return [{
+        id, type: "plugin", plugin: x.plugin, block: x.block, v: Number.isInteger(x.v) && (x.v as number) >= 1 ? (x.v as number) : 1,
+        data, fallback: typeof x.fallback === "string" ? x.fallback.slice(0, 2000) : "",
+      }];
+    }
     default:
       return [];
   }

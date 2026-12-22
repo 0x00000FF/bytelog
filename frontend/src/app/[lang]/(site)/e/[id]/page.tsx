@@ -17,6 +17,7 @@ import { blocksOf, docText, type Doc } from "@/lib/doc/schema";
 import { fileUrl } from "@/lib/doc/files";
 import { GuestbookPermalink } from "@/components/GuestbookPermalink";
 import { getCommentOptions } from "@/lib/guestbook";
+import { renderEntry } from "@/lib/theme-regions";
 
 /** A public document post's text for descriptions; a photo post without text says its alt text. */
 function docSummary(doc: Doc): string {
@@ -104,7 +105,8 @@ async function EntryPage({ params }: { params: PageProps<"/[lang]/e/[id]">["para
     entry: { ...thread.entry, category: withPath(categories, thread.entry.category) },
     ancestors: thread.ancestors.map((a) => ({ ...a, category: withPath(categories, a.category) })),
   };
-  return <ThreadView thread={withAncestors} me={auth.user} options={options ?? undefined} id={id} docViews={await docViewsOf(thread.entry)} />;
+  const [docViews, template] = await Promise.all([docViewsOf(thread.entry), renderEntry(thread.entry)]);
+  return <ThreadView thread={withAncestors} me={auth.user} options={options ?? undefined} id={id} docViews={docViews} template={template} />;
 }
 
 /**

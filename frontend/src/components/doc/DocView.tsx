@@ -1,3 +1,4 @@
+import "@/styles/plugin-block.css";
 import { linkImageUrl } from "./media-urls";
 import { NO_EMBEDS, type EmbedPolicy } from "@/lib/doc/embeds";
 import { docShape, inlineText, refKind, type Block, type CodeBlock, type Doc, type LayoutGroup, type LinkBlock, type VideoBlock } from "@/lib/doc/schema";
@@ -113,6 +114,15 @@ function BlockView({ block, model }: { block: Block; model: DocModel }) {
       return <LinkCard block={block} />;
     case "math":
       return <div id={`b-${block.id}`}><MathView tex={block.tex} number={model.equations.get(block.id)} /></div>;
+    case "plugin":
+      // The plugin's view takes over once its module runs (lib/plugin-runtime); until then, and where
+      // it can't, the block's text.
+      return (
+        <bytelog-plugin className="doc-plugin" id={`b-${block.id}`} data-plugin={block.plugin} data-block={block.block}
+          data-json={JSON.stringify(block.data)}>
+          {block.fallback.split(/\n{2,}/).filter((t) => t.trim()).map((t, i) => <p key={i} className="doc-p">{t}</p>)}
+        </bytelog-plugin>
+      );
     default:
       return null;
   }

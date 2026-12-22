@@ -332,6 +332,10 @@ export function newBlock(kind: InsertKind): PMNode {
     case "math": return n.math.create({ id });
   }
 }
+/** A new block of an editor plugin, with the data its manifest starts from. */
+export function newPluginBlock(plugin: string, block: string, initial: Record<string, unknown>): PMNode {
+  return n.plugin.create({ id: newId(), plugin, block, v: 1, data: structuredClone(initial), fallback: "" });
+}
 export type InsertKind = "paragraph" | "heading2" | "heading3" | "heading4" | "quote" | "bullet" | "ordered" | "divider" | "code" | "table" | "math";
 
 /** Inserts a block at a target (or below the current block's group) and puts the caret in it. */

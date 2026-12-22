@@ -18,6 +18,7 @@ import { Files, PlainText, References } from "./EntryParts";
 import { EncryptedFiles, ProtectedContent, UnlockProvider, useUnlock } from "./Protected";
 import { ClientDocView } from "./doc/ClientDocView";
 import { ProtectedGate } from "./ProtectedGate";
+import { ThemeSlots } from "./ThemeSlots";
 import { AuthorLink } from "./Avatar";
 import { VisibilityBadge } from "./VisibilityBadge";
 import { DeletedReply } from "./DeletedReply";
@@ -35,12 +36,14 @@ const NO_OPTIONS: CommentOptions = { members: true, guests: false, providers: []
  * `docViews`: the page's post document rendered on the server, by shown language ("" for the
  * original, else the translation's language); a document post without one renders here.
  */
-export function ThreadView({ thread, me, options = NO_OPTIONS, id, docViews }: {
+export function ThreadView({ thread, me, options = NO_OPTIONS, id, docViews, template }: {
   thread: Thread; me: Me | null; options?: CommentOptions; id?: string; docViews?: Record<string, React.ReactNode>;
+  /** The theme's markup of the post (lib/theme-regions), with the core's parts as slots. */
+  template?: React.ReactNode;
 }) {
   return (
     <UnlockProvider>
-      <ThreadInner thread={thread} me={me} options={options} requestedId={id ?? thread.entry.id} docViews={docViews} />
+      <ThreadInner thread={thread} me={me} options={options} requestedId={id ?? thread.entry.id} docViews={docViews} template={template} />
     </UnlockProvider>
   );
 }
@@ -120,8 +123,9 @@ interface ReplyKey {
   key: ThreadKey | null;
 }
 
-function ThreadInner({ thread: given, me, options, requestedId, docViews }: {
+function ThreadInner({ thread: given, me, options, requestedId, docViews, template }: {
   thread: Thread; me: Me | null; options: CommentOptions; requestedId: string; docViews?: Record<string, React.ReactNode>;
+  template?: React.ReactNode;
 }) {
   const { m, fmt } = useI18n();
   const givenPost = given.entry.parentId === null ? given.entry : given.ancestors[0];
@@ -169,7 +173,8 @@ function ThreadInner({ thread: given, me, options, requestedId, docViews }: {
       )}
 
       {/* Keyed: an opened reply permalink swaps the post for the reply, which decrypts on its own. */}
-      <EntryArticle key={entry.id} entry={entry} isPage me={me} docViews={entry.id === given.entry.id ? docViews : undefined} />
+      <EntryArticle key={entry.id} entry={entry} isPage me={me} docViews={entry.id === given.entry.id ? docViews : undefined}
+        template={entry.id === given.entry.id ? template : undefined} />
 
       {referencedBy.length > 0 && (
         <section className="backlinks">
@@ -241,8 +246,9 @@ function ReplyBox({ parent, replyKey, startOpen = false, onClose }: {
 }
 
 /** One entry — a post or a reply; they are the same thing and render the same way. */
-function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, docViews }: {
+function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, docViews, template }: {
   entry: Entry; isPage?: boolean; me: Me | null; replyKey?: ReplyKey; guests?: boolean; docViews?: Record<string, React.ReactNode>;
+  template?: React.ReactNode;
 }) {
   const { m, dateTime, errorText, locale } = useI18n();
   const confirm = useConfirm();
@@ -273,9 +279,20 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
   };
 
   const TitleTag = isPage ? "h1" : "h3";
+  const titleOf = (title: string | null | undefined, lang?: string) =>
+    title && <TitleTag className="entry-title" lang={lang}>{isPage ? title : <Link href={entryHref(entry.id)}>{title}</Link>}</TitleTag>;
+  const badge = (
+    <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility}
+      publishAt={entry.publishAt} />
+  );
   const header = (title: string | null | undefined, lang?: string, extra?: React.ReactNode) => (
     <header>
-      {title && <TitleTag className="entry-title" lang={lang}>{isPage ? title : <Link href={entryHref(entry.id)}>{title}</Link>}</TitleTag>}
+      {titleOf(title, lang)}
+      {meta}
+      {extra}
+    </header>
+  );
+  const meta = (
       <div className="meta">
         {entry.category && (
           <span className="category-path">
@@ -295,44 +312,36 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
         </Link>
         {entry.updatedAt !== entry.createdAt && <span className="muted">{m.entry.edited}</span>}
         {entry.restored && <span className="badge badge-restored">{m.entry.restored}</span>}
-        <VisibilityBadge visibility={!isRoot && entry.protection && entry.visibility === "public" ? "protected" : entry.visibility}
-          publishAt={entry.publishAt} />
+        {badge}
       </div>
-      {extra}
-    </header>
   );
   const shownLang = (current?.lang ?? entry.lang) || undefined;
-
-  return (
-    <article className={`entry${isPage ? " entry-page" : " entry-reply"}`}>
-      {entry.protection ? (
+  const translationBar = !entry.protection && (done.length > 0 || translations.some((t) => t.status !== "done"))
+    && <TranslationBar entry={entry} done={done} shown={shown} onShow={setShown} />;
+  const shownTitle = current ? current.title ?? entry.title : entry.title;
+  const body = entry.protection ? (
+    <ProtectedContent protection={entry.protection}>
+      {(p) => (
         <>
-          {isRoot && header(entry.title)}
-          <ProtectedContent protection={entry.protection}>
-            {(p) => (
-              <>
-                {!isRoot && header(p.title)}
-                {isRoot && (p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} toc={isPage} /> : <PlainText text={p.body} />}
-                <EncryptedFiles files={p.files} />
-                <References refs={p.references} />
-              </>
-            )}
-          </ProtectedContent>
-        </>
-      ) : (
-        <>
-          {header(current ? current.title ?? entry.title : entry.title, shownLang,
-            (done.length > 0 || translations.some((t) => t.status !== "done")) && <TranslationBar entry={entry} done={done} shown={shown} onShow={setShown} />)}
-          {isRoot && entry.format === "doc"
-            ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} toc={isPage} />
-            : <PlainText text={current ? current.body : entry.body} lang={shownLang} />}
-          {/* A document's files are shown in it. */}
-          {entry.format !== "doc" && <Files files={entry.files} />}
-          <References refs={entry.references} />
+          {!isRoot && header(p.title)}
+          {isRoot && (p as { format?: string }).format === "doc" ? <ClientDocView body={p.body} toc={isPage} /> : <PlainText text={p.body} />}
+          <EncryptedFiles files={p.files} />
+          <References refs={p.references} />
         </>
       )}
-      {!entry.parentId && <TagList tags={entry.tags} />}
-
+    </ProtectedContent>
+  ) : (
+    <>
+      {isRoot && entry.format === "doc"
+        ? docViews?.[current?.lang ?? ""] ?? <ClientDocView body={current ? current.body : entry.body} lang={shownLang} toc={isPage} />
+        : <PlainText text={current ? current.body : entry.body} lang={shownLang} />}
+      {/* A document's files are shown in it. */}
+      {entry.format !== "doc" && <Files files={entry.files} />}
+      <References refs={entry.references} />
+    </>
+  );
+  const tags = !entry.parentId && <TagList tags={entry.tags} />;
+  const actions = (
       <footer className="entry-actions">
         {(me || guests) && !isPage && replyKey && !replyKey.locked && (
           <button type="button" className="link-button" onClick={() => setReplying((r) => !r)}>
@@ -350,6 +359,35 @@ function EntryArticle({ entry, isPage = false, me, replyKey, guests = false, doc
         )}
         {error && <span className="error">{error}</span>}
       </footer>
+  );
+
+  if (template && isPage && isRoot) {
+    return (
+      <article className="entry entry-page themed">
+        <ThemeSlots slots={{
+          title: titleOf(shownTitle, entry.protection ? undefined : shownLang), meta, badges: badge, translations: translationBar, body, tags, actions,
+          author: entry.author && <AuthorLink author={entry.author} withAvatar />,
+          category: entry.category && <Link href={categoryHref(entry.category.slug)} className="category-link">{entry.category.name}</Link>,
+        }}>{template}</ThemeSlots>
+      </article>
+    );
+  }
+
+  return (
+    <article className={`entry${isPage ? " entry-page" : " entry-reply"}`}>
+      {entry.protection ? (
+        <>
+          {isRoot && header(entry.title)}
+          {body}
+        </>
+      ) : (
+        <>
+          {header(shownTitle, shownLang, translationBar)}
+          {body}
+        </>
+      )}
+      {tags}
+      {actions}
       {replying && replyKey && (me
         ? <ReplyBox parent={entry} replyKey={replyKey} startOpen onClose={() => setReplying(false)} />
         : <GuestReply parentId={entry.id} replyKey={replyKey} onDone={() => setReplying(false)} />)}

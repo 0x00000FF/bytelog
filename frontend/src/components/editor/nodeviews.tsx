@@ -12,7 +12,11 @@ import { VideoPlayer } from "../doc/VideoPlayer";
 import { LANGUAGES, languageName } from "../doc/highlight";
 import { embedUrl } from "../doc/DocView";
 import type { EmbedPolicy } from "@/lib/doc/embeds";
-import { Icon, faArrowsRotate, faCamera, faCheck, faImage, faLink, faPen, faTrash, faUpDown, faVimeo, faXmark, faYoutube } from "../icons";
+import { usePlugins } from "../PluginRuntime";
+import { mountPluginElement, type PluginElement } from "@/lib/plugin-runtime";
+import { labelIn } from "@/lib/plugins";
+import "@/styles/plugin-block.css";
+import { Icon, faPuzzlePiece, faArrowsRotate, faCamera, faCheck, faImage, faLink, faPen, faTrash, faUpDown, faVimeo, faXmark, faYoutube } from "../icons";
 import { frameOf } from "./poster";
 import { Select } from "../Select";
 import { MathEditor } from "./MathEditor";
@@ -138,7 +142,7 @@ class ReactBlockView implements NodeView {
 
 export function nodeViews(store: ViewStore) {
   const make = (node: PMNode) => new ReactBlockView(node, store);
-  return { image: make, video: make, code_block: make, table: make, math: make, file: make, link_card: make };
+  return { image: make, video: make, code_block: make, table: make, math: make, file: make, link_card: make, plugin: make };
 }
 
 /** Renders every block view into its node view's DOM. */
@@ -157,6 +161,7 @@ const BlockView = memo(function BlockView({ node, selected }: { node: PMNode; se
     case "math": return <MathControls node={node} />;
     case "file": return <FileControls node={node} selected={selected} />;
     case "link_card": return <LinkControls node={node} />;
+    case "plugin": return <PluginControls node={node} />;
     default: return null;
   }
 });
@@ -537,6 +542,76 @@ function FileControls({ node }: { node: PMNode; selected: boolean }) {
             <Icon icon={faTrash} />
           </button>
         )} />
+    </div>
+  );
+}
+
+// ---- plugin block ------------------------------------------------------------------------------------------
+
+/**
+ * A plugin's block: its editor element in a shadow root (the plugin's style stays inside), its
+ * changes saved as the block's data and text. Where the plugin isn't running, the block's text.
+ */
+function PluginControls({ node }: { node: PMNode }) {
+  const host = useHost();
+  const { m, locale } = useI18n();
+  const id = blockId(node);
+  const a = node.attrs as { plugin: string; block: string; data: Record<string, unknown>; fallback: string };
+  const info = usePlugins().find((p) => p.id === a.plugin)?.blocks.find((b) => b.name === a.block);
+  const label = info ? labelIn(info.label, locale, a.block) : `${a.plugin} · ${a.block}`;
+  const frame = useRef<HTMLDivElement>(null);
+  const el = useRef<PluginElement | null>(null);
+  // The data last sent by the plugin: echoing it back would re-render the plugin as it is typed in.
+  const sent = useRef<string | null>(null);
+  const [off, setOff] = useState(false);
+  const latest = useRef({ data: a.data, fallback: a.fallback });
+  useEffect(() => { latest.current = { data: a.data, fallback: a.fallback }; }, [a.data, a.fallback]);
+
+  useEffect(() => {
+    const box = frame.current;
+    if (!box) return;
+    const root = box.shadowRoot ?? box.attachShadow({ mode: "open" });
+    let live = true;
+    const onChange = (e: Event) => {
+      const d = (e as CustomEvent).detail as { data?: unknown; fallback?: unknown } | null;
+      if (!d || !d.data || typeof d.data !== "object" || Array.isArray(d.data)) return;
+      const json = JSON.stringify(d.data);
+      if (json.length > 64 * 1024) return;
+      sent.current = json;
+      host.setAttrs(id, { data: JSON.parse(json), fallback: typeof d.fallback === "string" ? d.fallback.slice(0, 2000) : latest.current.fallback });
+    };
+    void mountPluginElement(root, a.plugin, a.block, "editor", latest.current.data).then((x) => {
+      if (!live) return;
+      if (!x) { setOff(true); return; }
+      el.current = x;
+      x.addEventListener("bytelog-change", onChange);
+    });
+    return () => {
+      live = false;
+      el.current?.removeEventListener("bytelog-change", onChange);
+      el.current = null;
+      root.replaceChildren();
+    };
+  }, [host, id, a.plugin, a.block]);
+
+  // Undo, redo, another change from outside: the plugin gets the data again.
+  useEffect(() => {
+    const json = JSON.stringify(a.data);
+    if (!el.current || json === sent.current) return;
+    sent.current = json;
+    el.current.data = structuredClone(a.data);
+  }, [a.data]);
+
+  return (
+    <div className="ed-plugin-view" onFocus={() => selectOnFocus(host, id)}>
+      <div className="ed-plugin-bar">
+        <span className="ed-plugin-label"><Icon icon={faPuzzlePiece} /> {label}</span>
+        <button type="button" className="icon-button" aria-label={m.editor.menu.delete} title={m.editor.menu.delete} onClick={() => host.deleteBlock(id)}>
+          <Icon icon={faTrash} />
+        </button>
+      </div>
+      <div ref={frame} className="ed-plugin-frame" hidden={off} />
+      {off && <p className="ed-plugin-fallback">{a.fallback || label}</p>}
     </div>
   );
 }

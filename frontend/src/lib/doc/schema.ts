@@ -294,9 +294,24 @@ export interface LinkBlock extends BlockBase {
   fetchedAt?: string;
 }
 
+/**
+ * A block an editor plugin draws (an admin's package, see lib/plugins): its data is the plugin's
+ * own, checked by the plugin's JSON Schema on the server. `fallback` is its text, shown wherever the
+ * plugin is not running (switched off, removed, feeds, search, no script) and used as its text.
+ */
+export interface PluginBlock extends BlockBase {
+  type: "plugin";
+  plugin: string;
+  block: string;
+  /** Version of the plugin's data format. */
+  v: number;
+  data: Record<string, unknown>;
+  fallback: string;
+}
+
 export type Block =
   | ParagraphBlock | HeadingBlock | ListBlock | QuoteBlock | DividerBlock
-  | TableBlock | ImageBlock | VideoBlock | CodeBlock | FileBlock | LinkBlock | MathBlock;
+  | TableBlock | ImageBlock | VideoBlock | CodeBlock | FileBlock | LinkBlock | MathBlock | PluginBlock;
 export type BlockType = Block["type"];
 
 /**
@@ -510,7 +525,7 @@ export function equationNumbers(doc: Doc): Map<string, number> {
 export function docShape(doc: Doc): "text" | "image" | "video" | "empty" {
   const blocks = [...blocksOf(doc)];
   const meaningful = blocks.filter((b) => !(isTextual(b) && !hasText(b)));
-  const hasAnyText = blocks.some((b) => isTextual(b) && hasText(b));
+  const hasAnyText = blocks.some((b) => (isTextual(b) && hasText(b)) || (b.type === "plugin" && b.fallback.trim().length > 0));
   if (hasAnyText) return "text";
   if (meaningful.length === 1 && meaningful[0].type === "image") return "image";
   if (meaningful.length === 1 && meaningful[0].type === "video") return "video";
@@ -566,6 +581,7 @@ export function docText(doc: Doc): string {
     if (block.type === "code") out.push(block.code);
     else if (block.type === "file") out.push(block.file.name);
     else if (block.type === "math") out.push(block.tex);
+    else if (block.type === "plugin") { if (block.fallback.trim()) out.push(block.fallback.trim()); }
     else if (block.type === "link") out.push([block.title, block.description, block.url].filter(Boolean).join("\n"));
     else for (const runs of inlinesOf(block)) { const t = inlineText(runs).trim(); if (t) out.push(t); }
   }

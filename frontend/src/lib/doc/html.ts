@@ -143,6 +143,8 @@ export function docHtml(doc: Doc, opts: { base: string; locale: string; t: Messa
       case "link":
         return `<p><a href="${attr(b.url)}" rel="noopener noreferrer nofollow ugc">${esc(b.title || b.url)}</a>`
           + `${b.description ? `<br>${esc(b.description)}` : ""}${b.siteName ? `<br><small>${esc(b.siteName)}</small>` : ""}</p>`;
+      case "plugin":
+        return b.fallback.trim() ? b.fallback.trim().split(/\n{2,}/).map((t) => `<p>${esc(t).replace(/\n/g, "<br>")}</p>`).join("") : "";
       case "math": {
         const n = equations.get(b.id);
         let html: string;

@@ -8,6 +8,7 @@ import { intlLocale } from "@/i18n/config";
 import { getI18n, getLocale } from "@/i18n/server";
 import { apiGet } from "@/lib/api-server";
 import type { EntrySummary, Page, Profile } from "@/lib/types";
+import { renderCards } from "@/lib/theme-regions";
 
 const getProfile = cache((username: string) => apiGet<Profile>(`/api/users/${encodeURIComponent(username)}`));
 
@@ -41,7 +42,7 @@ async function Posts({ params, searchParams }: { params: Params; searchParams: P
   const [sp, lang] = await Promise.all([searchParams, getLocale()]);
   const page = typeof sp.page === "string" ? sp.page : "1";
   const posts = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ author: username, page, lang })}`);
-  return posts && posts.total > 0 && <EntryList page={posts} basePath={`/u/${encodeURIComponent(username)}`} />;
+  return posts && posts.total > 0 && <EntryList page={posts} basePath={`/u/${encodeURIComponent(username)}`} cards={await renderCards(posts.items)} />;
 }
 
 export default function Page({ params, searchParams }: PageProps<"/[lang]/u/[username]">) {

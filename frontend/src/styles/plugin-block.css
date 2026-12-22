@@ -1,0 +1,7 @@
+/* Editor plugin blocks: on the page (components/doc/DocView) and in the editor (nodeviews). */
+bytelog-plugin.doc-plugin { display: block; margin: 0 0 1.2rem; }
+.ed-plugin-view { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.ed-plugin-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.3rem 0.4rem 0.3rem 0.75rem; border-bottom: 1px solid var(--line); font-size: 0.8rem; color: var(--muted); }
+.ed-plugin-label { display: inline-flex; align-items: center; gap: 0.4rem; }
+.ed-plugin-frame { padding: 0.75rem; }
+.ed-plugin-fallback { margin: 0; padding: 0.75rem; color: var(--muted); white-space: pre-wrap; }

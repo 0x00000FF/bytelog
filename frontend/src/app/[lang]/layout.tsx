@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 import "./globals.css";
 import "@/styles/mobile.css";
+import "@/styles/theme-layout.css";
 import { batang, dotum } from "./fonts";
 import { HeaderNav } from "@/components/HeaderNav";
 import { LanguageMenu } from "@/components/LanguageMenu";
@@ -18,6 +19,13 @@ import { getMessages, getPacks } from "@/i18n/load";
 import { getLocale, getPack } from "@/i18n/server";
 import { getSite, ogBase, siteIconUrl, siteUrl } from "@/lib/site";
 import { getTheme } from "@/lib/theme-server";
+import { getPlugins, getSiteTheme } from "@/lib/extensions-server";
+import { PluginRuntime } from "@/components/PluginRuntime";
+import { ThemeScript } from "@/components/ThemeScript";
+import { ThemeSlots } from "@/components/ThemeSlots";
+import { renderRegion } from "@/lib/theme-templates";
+import { themeAttributes } from "@/lib/theme-engine";
+import { ThemeHead } from "@/components/ThemeHead";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
 import { ExternalLinkGuard } from "@/components/ExternalLinkGuard";
 
@@ -65,33 +73,57 @@ export async function generateMetadata(): Promise<Metadata> {
 /** What every page sits in: providers and the header. Also the global 404 page's (app/global-not-found). */
 export async function SiteFrame({ children }: { children: React.ReactNode }) {
   await connection();
-  const [locale, site, { packs }, theme] = await Promise.all([getLocale(), getSite(), getPacks(), getTheme()]);
+  const [locale, site, { packs }, theme, { plugins }, look] = await Promise.all([getLocale(), getSite(), getPacks(), getTheme(), getPlugins(), getSiteTheme()]);
+  const base = { site: { name: site.name, description: site.description, url: site.siteUrl ?? "" }, locale };
+  const [headerTpl, footerTpl] = await Promise.all([
+    renderRegion(look, "header", base),
+    renderRegion(look, "footer", { ...base, year: new Date().getFullYear() }),
+  ]);
+  const brand = (
+    <Link href="/" className="brand">
+      <Icon icon={faFeather} /> {site.name}
+    </Link>
+  );
+  const search = (
+    <Suspense fallback={<SearchBoxFallback />}>
+      <SearchBox />
+    </Suspense>
+  );
+  const nav = (
+    <Suspense fallback={<nav className="nav" />}>
+      <HeaderNav />
+    </Suspense>
+  );
   return (
     <I18nProvider locale={locale} messages={await getMessages(locale)} packs={packs}>
       <ConfirmProvider>
+        <PluginRuntime plugins={plugins}>
         <Suspense fallback={null}>
           <VisitTracker />
         </Suspense>
-        <header className="site-header">
+        <header className={`site-header${headerTpl ? " themed" : ""}`}>
           <div className="container header-inner">
-            <div className="header-start">
-              <Link href="/" className="brand">
-                <Icon icon={faFeather} /> {site.name}
-              </Link>
-              <div className="header-prefs">
-                <LanguageMenu />
-                <ThemeMenu theme={theme} />
-              </div>
-            </div>
-            <Suspense fallback={<SearchBoxFallback />}>
-              <SearchBox />
-            </Suspense>
-            <Suspense fallback={<nav className="nav" />}>
-              <HeaderNav />
-            </Suspense>
+            {headerTpl ? (
+              <ThemeSlots slots={{ brand, language: <LanguageMenu />, theme: <ThemeMenu theme={theme} />, search, nav }}>{headerTpl}</ThemeSlots>
+            ) : (
+              <>
+                <div className="header-start">
+                  {brand}
+                  <div className="header-prefs">
+                    <LanguageMenu />
+                    <ThemeMenu theme={theme} />
+                  </div>
+                </div>
+                {search}
+                {nav}
+              </>
+            )}
           </div>
         </header>
         {children}
+        {footerTpl && <footer className="site-footer themed"><div className="container">{footerTpl}</div></footer>}
+        </PluginRuntime>
+        {look.script && <ThemeScript src={look.script} integrity={look.scriptIntegrity!} />}
         <ExternalLinkGuard />
       </ConfirmProvider>
     </I18nProvider>
@@ -99,9 +131,10 @@ export async function SiteFrame({ children }: { children: React.ReactNode }) {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/[lang]">) {
-  const [pack, theme] = await Promise.all([getPack(), getTheme()]);
+  const [pack, theme, site] = await Promise.all([getPack(), getTheme(), getSiteTheme()]);
   return (
-    <html lang={pack.code} dir={pack.dir} data-theme={theme} className={`${dotum.variable} ${batang.variable}`}>
+    <html lang={pack.code} dir={pack.dir} data-theme={theme} className={`${dotum.variable} ${batang.variable}`} {...themeAttributes(site)}>
+      <head><ThemeHead theme={site} /></head>
       <body>
         <SiteFrame>{children}</SiteFrame>
       </body>

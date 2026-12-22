@@ -13,12 +13,12 @@ import { MAX_REFS, newId, type Block, type CodeSource, type Doc, type FileRef, t
 import { openFile as openShared } from "@/lib/doc/files";
 import {
   Icon, faBold, faBook, faCode, faCommentDots, faGripVertical, faImage, faItalic, faLink, faMinus, faPaperclip, faPlus,
-  faRotateLeft, faRotateRight, faCodeBranch, faSquareRootVariable, faStrikethrough, faTable, faUnderline, faUpDown, faVideo,
+  faRotateLeft, faRotateRight, faCodeBranch, faPuzzlePiece, faSquareRootVariable, faStrikethrough, faTable, faUnderline, faUpDown, faVideo,
 } from "../icons";
 import { Select } from "../Select";
 import {
   allBlocks, besidePrevious, blockById, currentBlock, deleteBlock, duplicateBlock, focusSibling, insertBlock, insertedRows,
-  kindOf, layoutValid, moveBlock, movedRows, moveVertical, newBlock, newBlockBelow, ownRow, selectBlockById, setRows,
+  kindOf, layoutValid, moveBlock, movedRows, moveVertical, newBlock, newBlockBelow, newPluginBlock, ownRow, selectBlockById, setRows,
   spanChange, spanOf, turnInto, type BlockLoc, type InsertKind, type Target, type TurnKind,
 } from "./commands";
 import { docToNode, inlineNodes, reparseBlock, sanitizeInlines } from "./convert";
@@ -31,6 +31,8 @@ import { InlineHostContext, type InlineHost } from "./inline";
 import { editorKeymap } from "./keymap";
 import { groupsOf } from "./layout";
 import { LoremPopover } from "./LoremPopover";
+import { usePlugins } from "../PluginRuntime";
+import { labelIn } from "@/lib/plugins";
 import { BlockHostContext, BlockViews, nodeViews, ViewStore, type BlockHost } from "./nodeviews";
 import { activeKey, activePlugin, decorationsPlugin, docInfo, embedGuard, fixPlugin, infoPlugin, refPrunePlugin, type Labels } from "./plugins";
 import { CodeEmbedPicker } from "./CodeEmbedPicker";
@@ -104,6 +106,10 @@ interface DropHint { left: number; top: number; width: number; height: number; v
 
 const INSERT_KINDS = ["paragraph", "heading2", "heading3", "heading4", "bullet", "ordered", "quote", "divider", "code", "embed", "table", "math", "image", "video", "file", "link", "lorem"] as const;
 type AnyKind = (typeof INSERT_KINDS)[number];
+/** A plugin's block in the insert menus: "plugin:<id>:<block>". */
+type PluginKey = `plugin:${string}`;
+type SlashKey = AnyKind | PluginKey;
+const isPluginKey = (k: string): k is PluginKey => k.startsWith("plugin:");
 const TURN_KINDS: TurnKind[] = ["paragraph", "heading2", "heading3", "heading4", "bullet", "ordered", "quote", "code"];
 
 /** Extra words the slash menu matches, in every language. */
@@ -179,7 +185,13 @@ export function BlockEditor({
   initial, onChange, upload, onBusy, lang, flagged, encrypted = false, variant = "post", allowImages = true,
 }: BlockEditorProps) {
   const plain = variant === "guestbook";
-  const { m, fmt, errorText } = useI18n();
+  const { m, fmt, errorText, locale } = useI18n();
+  const plugins = usePlugins();
+  /** The plugins' blocks, for the insert menus. */
+  const pluginKinds = useMemo(() => new Map(plugins.flatMap((p) => p.blocks.map((b) => [
+    `plugin:${p.id}:${b.name}` as PluginKey,
+    { plugin: p.id, block: b.name, initial: b.initial, label: labelIn(b.label, locale, b.name), words: [p.id, p.name.toLowerCase(), b.name] },
+  ] as const))), [plugins, locale]);
   const t = m.editor;
   const confirm = useConfirm();
   const frame = useRef<HTMLDivElement>(null);
@@ -895,13 +907,15 @@ export function BlockEditor({
   // ---- slash menu ------------------------------------------------------------------------------------------
   const slash = state ? slashQuery(state) : null;
   const slashOpen = !plain && !!slash && !(slashClosed?.id === slash.loc.block.attrs.id && slashClosed?.query === slash.query);
-  const kindLabel = (k: AnyKind) => t.kinds[k];
-  const slashItems = useMemo(() => {
+  const kindLabel = (k: SlashKey) => (isPluginKey(k) ? pluginKinds.get(k)?.label ?? k : t.kinds[k]);
+  const slashItems = useMemo<SlashKey[]>(() => {
     if (!slash) return [];
     const q = slash.query;
-    return INSERT_KINDS.filter((k) => !q || kindLabel(k).toLowerCase().includes(q) || SLASH_WORDS[k].split(" ").some((w) => w.startsWith(q)));
+    const core = INSERT_KINDS.filter((k) => !q || t.kinds[k].toLowerCase().includes(q) || SLASH_WORDS[k].split(" ").some((w) => w.startsWith(q)));
+    const extra = [...pluginKinds.entries()].filter(([, p]) => !q || p.label.toLowerCase().includes(q) || p.words.some((w) => w.startsWith(q))).map(([k]) => k);
+    return [...core, ...extra];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slash?.query, t]);
+  }, [slash?.query, t, pluginKinds]);
   const slashIndex = slash && slashPick.query === slash.query ? slashPick.index : 0;
   const setSlashIndex = (f: number | ((i: number) => number)) =>
     setSlashPick({ query: slash?.query ?? "", index: typeof f === "number" ? f : f(slashIndex) });
@@ -916,7 +930,7 @@ export function BlockEditor({
     return false;
   };
 
-  function runSlash(kind: AnyKind) {
+  function runSlash(kind: SlashKey) {
     const v = viewRef.current;
     if (!v || !slash) return;
     const loc = slash.loc;
@@ -925,9 +939,14 @@ export function BlockEditor({
   }
 
   /** Inserts a kind of block (at a target, else below the current block or in place of an empty paragraph). */
-  function runInsert(kind: AnyKind, target?: Target) {
+  function runInsert(kind: SlashKey, target?: Target) {
     const v = viewRef.current;
     if (!v) return;
+    if (isPluginKey(kind)) {
+      const p = pluginKinds.get(kind);
+      if (p) { insertBlock(v.state, (tr) => v.dispatch(tr), newPluginBlock(p.plugin, p.block, p.initial), target); v.focus(); }
+      return;
+    }
     if (kind === "image" || kind === "file") { pickTarget.current = { kind, target }; pickers[kind].current?.click(); return; }
     const anchor = chrome ? { left: Math.max(0, chrome.left), top: chrome.top + Math.min(chrome.height, 40) } : caretAnchor(v);
     if (kind === "embed") { setPopover({ kind: "embed", anchor: caretAnchorOr(v, anchor), target }); return; }
@@ -1190,7 +1209,9 @@ export function BlockEditor({
 
   function insertMenuItems(target?: Target): MenuItem[] {
     const kinds: readonly AnyKind[] = plain ? (allowImages ? ["paragraph", "image"] : ["paragraph"]) : INSERT_KINDS;
-    return kinds.map((k) => ({ key: k, label: t.kinds[k], icon: ICONS[k], onSelect: () => runInsert(k, target) }));
+    const core: MenuItem[] = kinds.map((k) => ({ key: k, label: t.kinds[k], icon: ICONS[k], onSelect: () => runInsert(k, target) }));
+    if (plain) return core;
+    return [...core, ...[...pluginKinds.entries()].map(([k, p]) => ({ key: k, label: p.label, icon: faPuzzlePiece, onSelect: () => runInsert(k, target) }))];
   }
 
   // ---- hosts for node views and inline editors ---------------------------------------------------------------
@@ -1728,11 +1749,11 @@ function blocksToNodes(blocks: Block[]): PMNode[] {
 }
 
 function SlashMenu({ items, active, anchor, labelOf, onPick, onHover, label }: {
-  items: readonly AnyKind[];
+  items: readonly SlashKey[];
   active: number;
   anchor: Anchor;
-  labelOf: (k: AnyKind) => string;
-  onPick: (k: AnyKind) => void;
+  labelOf: (k: SlashKey) => string;
+  onPick: (k: SlashKey) => void;
   onHover: (i: number) => void;
   label: string;
 }) {
@@ -1743,7 +1764,7 @@ function SlashMenu({ items, active, anchor, labelOf, onPick, onHover, label }: {
       {items.map((k, i) => (
         <div key={k} role="option" aria-selected={i === active} data-key={k} className={`ed-menu-item${i === active ? " active" : ""}`}
           onMouseDown={(e) => e.preventDefault()} onPointerEnter={() => onHover(i)} onClick={() => onPick(k)}>
-          {ICONS[k] ? <Icon icon={ICONS[k]!} fixedWidth /> : <span className="ed-menu-noicon" />}
+          {isPluginKey(k) ? <Icon icon={faPuzzlePiece} fixedWidth /> : ICONS[k] ? <Icon icon={ICONS[k]!} fixedWidth /> : <span className="ed-menu-noicon" />}
           <span>{labelOf(k)}</span>
         </div>
       ))}

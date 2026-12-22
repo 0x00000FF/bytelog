@@ -1,0 +1,28 @@
+/*
+ * Layout slots a theme (or the admin) picks, as attributes on <html> (lib/theme-engine):
+ * data-layout-header (bar | centered), data-layout-sidebar (right | left | none),
+ * data-layout-list (cards | compact). "bar", "right" and "cards" are the plain layout in globals.css.
+ * These class names and attributes are the stable hooks theme stylesheets may rely on.
+ */
+
+/* Header, centered: the site name on its own row in the middle, search and menu under it. */
+@media (min-width: 1024px) {
+  :root[data-layout-header="centered"] .header-inner { justify-content: center; row-gap: 0.6rem; padding-top: 1.1rem; padding-bottom: 0.9rem; }
+  :root[data-layout-header="centered"] .header-start { flex-basis: 100%; justify-content: center; }
+  :root[data-layout-header="centered"] .header-start .brand { font-size: 1.45rem; }
+}
+
+/* Sidebar on the left, or none at all (a post's contents go with it). */
+@media (min-width: 1024px) {
+  :root[data-layout-sidebar="left"] .layout { grid-template-columns: var(--sidebar) minmax(0, 1fr); }
+  :root[data-layout-sidebar="left"] .layout > .sidebar { order: -1; }
+  :root[data-layout-sidebar="none"] .layout { grid-template-columns: minmax(0, 1fr); }
+}
+:root[data-layout-sidebar="none"] .layout > .sidebar { display: none; }
+
+/* Lists, compact: one line a post (title, then its date and author), no excerpt or picture. */
+:root[data-layout-list="compact"] .entry-card { display: block; padding: 0.85rem 0; }
+:root[data-layout-list="compact"] .entry-card:first-child { padding-top: 0; }
+:root[data-layout-list="compact"] .entry-card :is(.excerpt, .entry-thumb, .tags) { display: none; }
+:root[data-layout-list="compact"] .entry-card-title { font-size: 1.05rem; margin: 0 0 0.2rem; }
+:root[data-layout-list="compact"] .entry-card .meta { font-size: 0.8rem; }

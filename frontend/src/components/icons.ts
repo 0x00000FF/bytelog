@@ -84,3 +84,4 @@ export { faExpand, faPause, faVolumeHigh, faVolumeLow, faVolumeXmark, faWindowRe
 export { faBoxArchive, faDatabase, faDownload, faFileContract, faHardDrive, faServer, faUpload } from "@fortawesome/free-solid-svg-icons";
 export { faBookOpen } from "@fortawesome/free-solid-svg-icons";
 export { faCalendarDays, faClock } from "@fortawesome/free-solid-svg-icons";
+export { faPuzzlePiece, faPalette, faTriangleExclamation, faPowerOff } from "@fortawesome/free-solid-svg-icons";

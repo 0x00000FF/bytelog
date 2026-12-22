@@ -1,4 +1,5 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
+import { BLOCK_NAME_RE, PLUGIN_ID_RE } from "@/lib/plugins";
 import {
   DOC_VERSION, MAX_ARCHIVE_ENTRIES, MAX_BLOCKS_PER_ROW, MAX_REFS, MAX_ROWS, MAX_TEX_LENGTH, cleanImageSize, cleanNote, cleanRef, compactRef, isBreak, isRefMark, isText, newId,
   type ArchiveListing, type Block, type Doc, type FileRef, type ImageExif, type Inline, type LinkBlock, type Ref, type Row,
@@ -218,6 +219,14 @@ function blockNode(raw: unknown, refs: Set<string>, ids: Set<string>): PMNode | 
       return link ? n.link_card.create({ id, ...link }) : null;
     }
     case "math": return n.math.create({ id, tex: str(o.tex, MAX_TEX_LENGTH) ?? "", numbered: o.numbered === true });
+    case "plugin": {
+      const data = o.data && typeof o.data === "object" && !Array.isArray(o.data) ? o.data : null;
+      if (typeof o.plugin !== "string" || !PLUGIN_ID_RE.test(o.plugin) || typeof o.block !== "string" || !BLOCK_NAME_RE.test(o.block) || !data) return null;
+      return n.plugin.create({
+        id, plugin: o.plugin, block: o.block, v: Number.isInteger(o.v) && (o.v as number) >= 1 ? o.v : 1, data,
+        fallback: str(o.fallback, 2000) ?? "",
+      });
+    }
     default: return null;
   }
 }
@@ -321,6 +330,10 @@ export function nodeBlock(node: PMNode): Block | null {
       return link ? { id, type: "link", ...link } : null;
     }
     case "math": return { id, type: "math", tex: a.tex as string, ...(a.numbered ? { numbered: true } : {}) };
+    case "plugin": return {
+      id, type: "plugin", plugin: a.plugin as string, block: a.block as string, v: a.v as number,
+      data: a.data as Record<string, unknown>, fallback: a.fallback as string,
+    };
     default: return null;
   }
 }

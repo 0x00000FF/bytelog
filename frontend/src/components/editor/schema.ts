@@ -118,6 +118,16 @@ export const schema = new Schema({
       toDOM: (node) => ["div", withAttrs("math", node)],
     },
 
+    /** A block an editor plugin draws and edits (its node view hosts the plugin's editor element). */
+    plugin: {
+      group: "block",
+      atom: true,
+      selectable: true,
+      attrs: { id, plugin: { default: "" }, block: { default: "" }, v: { default: 1 }, data: { default: {} }, fallback: { default: "" } },
+      parseDOM: [kindRule("plugin")],
+      toDOM: (node) => ["div", withAttrs("plugin", node)],
+    },
+
     /** A link card; `pending` while the server reads the page (never saved). */
     link_card: {
       group: "block",

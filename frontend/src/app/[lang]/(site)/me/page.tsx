@@ -9,6 +9,7 @@ import { getAuthState } from "@/lib/session";
 import type { DraftSummary } from "@/lib/drafts";
 import type { EntrySummary, Page } from "@/lib/types";
 import { DraftList } from "./DraftList";
+import { renderCards } from "@/lib/theme-regions";
 
 export async function generateMetadata() {
   const { m } = await getI18n();
@@ -28,7 +29,7 @@ async function Mine({ searchParams }: { searchParams: PageProps<"/[lang]/me">["s
   const sp = await searchParams;
   const page = typeof sp.page === "string" ? sp.page : "1";
   const data = await apiGet<Page<EntrySummary>>(`/api/entries/mine?page=${encodeURIComponent(page)}`);
-  return data && <EntryList page={data} basePath="/me" showAllBadges />;
+  return data && <EntryList page={data} basePath="/me" showAllBadges cards={await renderCards(data.items)} />;
 }
 
 export default async function Page({ searchParams }: PageProps<"/[lang]/me">) {

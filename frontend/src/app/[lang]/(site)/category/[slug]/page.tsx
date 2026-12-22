@@ -13,6 +13,7 @@ import { ancestorsOf } from "@/lib/categories";
 import { categoryHref } from "@/lib/format";
 import type { Category, EntrySummary, Page } from "@/lib/types";
 import "@/styles/categories.css";
+import { renderCards } from "@/lib/theme-regions";
 
 const listCategories = cache(async () => (await apiGet<Category[]>("/api/categories")) ?? []);
 const findCategory = cache(async (slug: string) => (await listCategories()).find((c) => c.slug === slug) ?? null);
@@ -80,7 +81,7 @@ async function Entries({ params, searchParams }: { params: Params; searchParams:
   const page = typeof sp.page === "string" ? sp.page : "1";
   if (!(await findCategory(slug))) return null;
   const data = await apiGet<Page<EntrySummary>>(`/api/entries?${new URLSearchParams({ category: slug, page, lang })}`);
-  return data && <EntryList page={data} basePath={`/category/${encodeURIComponent(slug)}`} />;
+  return data && <EntryList page={data} basePath={`/category/${encodeURIComponent(slug)}`} cards={await renderCards(data.items)} />;
 }
 
 export default function Page({ params, searchParams }: PageProps<"/[lang]/category/[slug]">) {
