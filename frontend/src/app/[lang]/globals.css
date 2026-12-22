@@ -513,6 +513,7 @@ ins { color: var(--added); text-decoration: none; }
 .brand-icon.line { color: #06c755; }
 .brand-icon.discord { color: #5865f2; }
 .brand-icon.reddit { color: #ff4500; }
+.brand-icon.twitch { color: #9146ff; }
 .brand-icon.slack { color: #4a154b; }
 :root[data-theme="dark"] .brand-icon.slack { color: #ecb22e; }
 .brand-icon.yahoojp { color: #ff0033; }

@@ -8,6 +8,7 @@ using AspNet.Security.OAuth.Line;
 using AspNet.Security.OAuth.LinkedIn;
 using AspNet.Security.OAuth.Naver;
 using AspNet.Security.OAuth.Reddit;
+using AspNet.Security.OAuth.Twitch;
 using AspNet.Security.OAuth.Twitter;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Facebook;
@@ -44,6 +45,7 @@ public static partial class ExternalProviders
         new("line", "Line", "LINE"),
         new("discord", "Discord", "Discord"),
         new("reddit", "Reddit", "Reddit"),
+        new("twitch", "Twitch", "Twitch"),
         new("slack", "Slack", "Slack"),
         new("yahoojp", "YahooJapan", "Yahoo! JAPAN"),
         new(Oidc, "Oidc", "OpenID Connect"),
@@ -125,6 +127,16 @@ public static partial class ExternalProviders
                 if (ctx.User.TryGetProperty("icon_img", out var icon) && icon.ValueKind == JsonValueKind.String
                     && System.Net.WebUtility.HtmlDecode(icon.GetString()) is { Length: > 0 and <= 1000 } url && url.StartsWith("https://", StringComparison.Ordinal))
                     ctx.Identity?.AddClaim(new("urn:reddit:avatar", url));
+                return Task.CompletedTask;
+            };
+        });
+        Add<TwitchAuthenticationOptions>(auth, "twitch", (b, s, c) => b.AddTwitch(s, c), o =>
+        {
+            o.Scope.Add("user:read:email");
+            // Its channel's offline banner is an "image" too: only the profile picture may become the avatar.
+            o.Events.OnCreatingTicket = ctx =>
+            {
+                foreach (var banner in ctx.Identity?.FindAll("urn:twitch:offlineimageurl").ToList() ?? []) ctx.Identity!.RemoveClaim(banner);
                 return Task.CompletedTask;
             };
         });

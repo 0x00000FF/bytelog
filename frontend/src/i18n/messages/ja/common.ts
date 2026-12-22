@@ -48,6 +48,7 @@ export const common: Messages["common"] = {
     line: "LINE",
     discord: "Discord",
     reddit: "Reddit",
+    twitch: "Twitch",
     slack: "Slack",
     yahoojp: "Yahoo! JAPAN",
   },

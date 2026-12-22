@@ -1,4 +1,4 @@
-// Apple, Microsoft, LINE, Discord, Reddit, Slack and Yahoo! JAPAN sign-in: the admin's settings (Apple's own form and checks,
+// Apple, Microsoft, LINE, Discord, Reddit, Twitch, Slack and Yahoo! JAPAN sign-in: the admin's settings (Apple's own form and checks,
 // the private key never shown back), each provider's authorize redirect (callback, PKCE/state,
 // Apple's form_post), Apple's SameSite=None correlation cookie, and Apple's POST callback getting
 // reaching the sign-in handler. No one signs in anywhere; Slack's and Yahoo! JAPAN's public discovery
@@ -43,7 +43,7 @@ try {
   // ---- the admin page ---------------------------------------------------------------------------
   await page.goto(`${WEB}/admin/settings`, { waitUntil: "networkidle" });
   for (const [key, name] of [["apple", "Apple"], ["microsoft", "Microsoft"], ["line", "LINE"], ["discord", "Discord"],
-    ["reddit", "Reddit"], ["slack", "Slack"], ["yahoojp", "Yahoo! JAPAN"]]) {
+    ["reddit", "Reddit"], ["twitch", "Twitch"], ["slack", "Slack"], ["yahoojp", "Yahoo! JAPAN"]]) {
     const row = page.locator(`li[data-provider="${key}"]`);
     check(`${name} is listed with its mark`, (await row.count()) === 1 && (await row.locator(".provider-name").innerText()).includes(name)
       && (await row.locator(".brand-icon, .brand-mark").count()) === 1);
@@ -79,11 +79,11 @@ try {
   check("an empty key keeps the stored one", keep.status === 200, keep.body);
 
   // ---- the other three: plain client id and secret ---------------------------------------------
-  for (const key of ["microsoft", "line", "discord", "reddit", "slack", "yahoojp"]) {
+  for (const key of ["microsoft", "line", "discord", "reddit", "twitch", "slack", "yahoojp"]) {
     const r = await api("PUT", `/api/admin/settings/oauth/${key}`, { clientId: `${key}-client-123`, clientSecret: "s3cret-value" });
     check(`${key}: credentials saved`, r.status === 200 && r.body.providers.find((x) => x.key === key)?.configured, r.status);
   }
-  const all = ["apple", "microsoft", "line", "discord", "reddit", "slack", "yahoojp"];
+  const all = ["apple", "microsoft", "line", "discord", "reddit", "twitch", "slack", "yahoojp"];
   const now = (await api("GET", "/api/admin/settings/comments")).body;
   const on = await api("PUT", "/api/admin/settings/comments", {
     allowMembers: now.allowMembers, allowGuests: now.allowGuests,
@@ -103,6 +103,7 @@ try {
     discord: /^https:\/\/discord\.com\/(api\/)?oauth2\/authorize\?/,
     apple: /^https:\/\/appleid\.apple\.com\/auth\/authorize\?/,
     reddit: /^https:\/\/www\.reddit\.com\/api\/v1\/authorize\?/,
+    twitch: /^https:\/\/id\.twitch\.tv\/oauth2\/authorize\?/,
     slack: /^https:\/\/slack\.com\/openid\/connect\/authorize\?/,
     yahoojp: /^https:\/\/auth\.login\.yahoo\.co\.jp\/yconnect\/v2\/authorization\?/,
   };
@@ -140,7 +141,7 @@ try {
   console.log("FAIL thrown", e);
   fails++;
 } finally {
-  for (const key of ["apple", "microsoft", "line", "discord", "reddit", "slack", "yahoojp"]) await api("DELETE", `/api/admin/settings/oauth/${key}`).catch(() => {});
+  for (const key of ["apple", "microsoft", "line", "discord", "reddit", "twitch", "slack", "yahoojp"]) await api("DELETE", `/api/admin/settings/oauth/${key}`).catch(() => {});
   if (before) {
     await api("PUT", "/api/admin/settings/comments", {
       allowMembers: before.allowMembers, allowGuests: before.allowGuests,

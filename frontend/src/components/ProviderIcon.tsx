@@ -1,9 +1,9 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import { Icon, faApple, faBuildingLock, faDiscord, faFacebook, faGithub, faGoogle, faLine, faLinkedin, faRedditAlien, faSlack, faXTwitter, faYahoo } from "./icons";
+import { Icon, faApple, faBuildingLock, faDiscord, faFacebook, faGithub, faGoogle, faLine, faLinkedin, faRedditAlien, faSlack, faTwitch, faXTwitter, faYahoo } from "./icons";
 
 const BRAND: Record<string, IconDefinition> = {
   google: faGoogle, github: faGithub, facebook: faFacebook, linkedin: faLinkedin, x: faXTwitter,
-  apple: faApple, line: faLine, discord: faDiscord, reddit: faRedditAlien, slack: faSlack, yahoojp: faYahoo,
+  apple: faApple, line: faLine, discord: faDiscord, reddit: faRedditAlien, twitch: faTwitch, slack: faSlack, yahoojp: faYahoo,
   // The generic OpenID Connect provider: a company or school sign-in, no brand of its own.
   oidc: faBuildingLock,
 };

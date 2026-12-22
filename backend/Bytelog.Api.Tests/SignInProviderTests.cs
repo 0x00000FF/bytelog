@@ -9,7 +9,7 @@ public class SignInProviderTests
     [Fact]
     public void The_new_providers_are_offered_with_their_callbacks()
     {
-        foreach (var key in new[] { "apple", "microsoft", "line", "discord", "reddit", "slack", "yahoojp" })
+        foreach (var key in new[] { "apple", "microsoft", "line", "discord", "reddit", "twitch", "slack", "yahoojp" })
             Assert.NotNull(ExternalProviders.Find(key));
         Assert.Equal("/api/auth/signin-apple", ExternalProviders.AppleCallbackPath);
         Assert.Equal(ExternalProviders.All.Length, ExternalProviders.All.Select(p => p.Key).Distinct().Count());

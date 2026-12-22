@@ -16,6 +16,7 @@
     <PackageReference Include="AspNet.Security.OAuth.LinkedIn" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.Naver" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.Reddit" Version="9.4.1" />
+    <PackageReference Include="AspNet.Security.OAuth.Twitch" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.Twitter" Version="9.4.1" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="Dapper" Version="2.1.100" />
