@@ -28,7 +28,8 @@ export function ExternalLinkGuard() {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || (e.type === "auxclick" && e.button !== 1)) return;
       const a = (e.target as Element | null)?.closest?.("a");
-      if (!a || a.hasAttribute("data-external-go")) return;
+      // Links in editable text (the editor) never navigate on a click.
+      if (!a || a.hasAttribute("data-external-go") || a.isContentEditable || a.closest("[contenteditable='true']")) return;
       const target = externalUrl(a, location.origin);
       if (!target) return;
       e.preventDefault();
