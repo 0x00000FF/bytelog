@@ -23,7 +23,10 @@ public sealed record ExtensionAuthor(string Name, string? Email, string? Url);
 /// </summary>
 public sealed record ThemeVariable(string Name, string Type, JsonNode Default, IReadOnlyList<string>? Options, JsonNode? Label);
 
-/// <summary>A block a plugin adds to the editor: its custom elements, its data schema (a file), its first data.</summary>
+/// <summary>
+/// A block a plugin adds to the editor: its custom elements, its data schema (a file), its first data.
+/// <paramref name="Schema"/> is null only in a manifest stored before schemas were required.
+/// </summary>
 public sealed record PluginBlock(string Name, JsonNode Label, string View, string Editor, string? Schema, JsonObject? Initial);
 
 /// <summary>A package's manifest.json, validated and normalized (see extensions-contract §1).</summary>
@@ -234,13 +237,17 @@ public static partial class ExtensionManifestReader
         return TryRead(node, out manifest, out error);
     }
 
-    public static bool TryRead(JsonNode? node, out ExtensionManifest manifest, out string error)
+    /// <param name="stored">
+    /// The manifest of an installed extension, as stored: what was installed before a rule was added
+    /// still reads (a plugin block without a schema; its blocks' data then never fits).
+    /// </param>
+    public static bool TryRead(JsonNode? node, out ExtensionManifest manifest, out string error, bool stored = false)
     {
         manifest = null!;
         error = "";
         try
         {
-            manifest = Read(node);
+            manifest = Read(node, stored);
             return true;
         }
         catch (Invalid e)
@@ -256,7 +263,7 @@ public static partial class ExtensionManifestReader
         }
     }
 
-    private static ExtensionManifest Read(JsonNode? node)
+    private static ExtensionManifest Read(JsonNode? node, bool stored)
     {
         if (node is not JsonObject o) throw new Invalid("extension.manifest_invalid");
         if (o["bytelog"] is not JsonValue fv || !fv.TryGetValue<int>(out var format) || format != FormatVersion)
@@ -355,7 +362,8 @@ public static partial class ExtensionManifestReader
             if (!element.IsMatch(view)) throw Field(path + ".view");
             var editor = Str(bo["editor"], path + ".editor");
             if (!element.IsMatch(editor)) throw Field(path + ".editor");
-            var schema = FilePath(bo["schema"], path + ".schema", ".json", required: false);
+            // Every block has a data schema: what a post holds for a plugin is checked against it.
+            var schema = FilePath(bo["schema"], path + ".schema", ".json", required: !stored);
             JsonObject? initial = null;
             if (bo["initial"] is { } ini)
             {

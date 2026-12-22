@@ -1,6 +1,8 @@
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Bytelog.Api.Auth;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
@@ -18,7 +20,13 @@ public sealed record TrustedKeyDto(string Fingerprint, IReadOnlyList<string> Use
 public sealed record ExtensionListDto(bool SafeMode, bool SafeModeForced, IReadOnlyList<ExtensionInfoDto> Themes,
     IReadOnlyList<ExtensionInfoDto> Plugins, IReadOnlyList<TrustedKeyDto> TrustedKeys);
 public sealed record PackageFileDto(string Path, long Size);
-public sealed record ExistingExtensionDto(string Version, bool Enabled);
+/// <param name="Signature">The installed package's signature, its trust as it is now.</param>
+/// <param name="Downgrade">The package's version is lower than the installed one.</param>
+/// <param name="Disables">Installing it switches the installed one off (<see cref="ExtensionRules.Disables"/>).</param>
+public sealed record ExistingExtensionDto(string Version, bool Enabled, SignatureResult? Signature, ExtensionFeaturesDto Features,
+    bool Downgrade, bool Disables);
+/// <param name="Generation">Changes whenever what shapes the site's pages does (installs, settings, safe mode, trusted keys).</param>
+public sealed record ExtensionStateDto(bool SafeMode, string Generation);
 public sealed record ExtensionInspectDto(ExtensionInfoDto Info, IReadOnlyList<PackageFileDto> Files, SignatureResult Signature,
     ExistingExtensionDto? Existing);
 /// <param name="Settings">A theme's settings (<see cref="ThemeSettings"/>); null keeps them.</param>
@@ -57,6 +65,7 @@ public static class ExtensionEndpoints
     {
         app.MapGet("/api/theme", PublicTheme).WithTags("Extensions");
         app.MapGet("/api/plugins", PublicPlugins).WithTags("Extensions");
+        app.MapGet("/api/extensions/state", State).WithTags("Extensions");
         app.MapGet("/api/extensions/{kind}/{id}/{version}/{**path}", GetFile).WithTags("Extensions");
 
         // Multipart without the built-in antiforgery token: CSRF is handled for all of /api (see RequestGuards).
@@ -78,6 +87,14 @@ public static class ExtensionEndpoints
     private static string FileUrl(string kind, string id, string version, string path) => $"/api/extensions/{kind}/{id}/{version}/{path}";
 
     // ---- public ---------------------------------------------------------------------------------
+
+    /// <summary>Safe mode and the generation, from memory: every page asks.</summary>
+    private static async Task<Ok<ExtensionStateDto>> State(ExtensionStore store, HttpContext ctx)
+    {
+        ctx.Response.Headers.CacheControl = "no-store";
+        var state = await store.StateAsync();
+        return TypedResults.Ok(new ExtensionStateDto(state.SafeMode, state.Generation));
+    }
 
     private static async Task<Ok<PublicThemeDto>> PublicTheme(ExtensionStore store, HttpContext ctx)
     {
@@ -124,20 +141,25 @@ public static class ExtensionEndpoints
     }
 
     /// <summary>
-    /// A file of an installed version: addressed by version, it never changes, so it is cached for good.
-    /// A plugin's files are served while it is switched off too (the admin's previews).
+    /// A file of an installed version. Anyone has the files of the theme in use and of the plugins
+    /// switched on, outside safe mode: addressed by version, they never change, so they are cached for
+    /// good. An admin has any installed version's files (previews, review), uncached when they are not public.
     /// </summary>
-    private static async Task<IResult> GetFile(string kind, string id, string version, string path, HttpContext ctx, ExtensionStore store)
+    private static async Task<IResult> GetFile(string kind, string id, string version, string path, HttpContext ctx, ExtensionStore store,
+        ClaimsPrincipal user)
     {
         if (!ExtensionKinds.IsKind(kind) || !ExtensionManifestReader.IsId(id) || version.Length > 40
             || !ExtensionManifestReader.IsValidFilePath(path))
             return TypedResults.NotFound();
+        var state = await store.StateAsync();
+        var isPublic = ExtensionRules.IsPublic(await store.GetAsync(kind, id), version, state.SafeMode);
+        if (!isPublic && !user.IsAdmin()) return TypedResults.NotFound();
         var file = await store.GetFileAsync(kind, id, version, path);
         if (file is null) return TypedResults.NotFound();
 
         var headers = ctx.Response.Headers;
         var etag = $"\"{file.Sha256}\"";
-        headers[HeaderNames.CacheControl] = "public, max-age=31536000, immutable";
+        headers[HeaderNames.CacheControl] = isPublic ? "public, max-age=31536000, immutable" : "private, no-store";
         headers[HeaderNames.XContentTypeOptions] = "nosniff";
         headers[HeaderNames.ETag] = etag;
         if (file.ContentType == "image/svg+xml")
@@ -162,13 +184,16 @@ public static class ExtensionEndpoints
             m.IsTheme ? [] : m.Blocks.Select(b => new ExtensionBlockInfoDto(b.Name, b.Label.DeepClone())).ToList(),
             FeaturesOf(m));
 
-    private static ExtensionInfoDto InfoOf(InstalledExtension e) =>
-        InfoOf(e.Manifest, e.Builtin, e.Enabled, e.Signature, e.InstalledAt, e.UpdatedAt, e.Name, e.Version);
+    /// <summary>An installed extension; its signature's trust is as the trusted keys are now, not as they were at install.</summary>
+    private static ExtensionInfoDto InfoOf(InstalledExtension e, IReadOnlySet<string> trusted) =>
+        InfoOf(e.Manifest, e.Builtin, e.Enabled, ExtensionRules.WithTrust(e.Signature, trusted), e.InstalledAt, e.UpdatedAt, e.Name, e.Version);
 
     private static async Task<Ok<ExtensionListDto>> List(ExtensionStore store)
     {
         store.Invalidate();   // the admin sees what is stored, not what another instance cached
         var all = await store.ListAsync();
+        var trusted = await store.TrustedFingerprintsAsync();
+        ExtensionInfoDto InfoOf(InstalledExtension e) => ExtensionEndpoints.InfoOf(e, trusted);
         var themes = all.Where(e => e.Kind == ExtensionKinds.Theme)
             .OrderBy(e => e.Builtin && e.Id == ThemeDefaults.Id ? 0 : 1)
             .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(e => e.Id, StringComparer.Ordinal)
@@ -208,7 +233,14 @@ public static class ExtensionEndpoints
             bytes = ms.ToArray();
         }
         if (!ExtensionPackageReader.TryRead(bytes, out var package, out var error)) return (null, Refuse("file", error));
-        if (package.Manifest.Id == ThemeDefaults.Id) return (null, Refuse("file", "extension.builtin"));
+        var m = package.Manifest;
+        store.Invalidate();
+        var installed = await store.ListAsync();
+        if (ExtensionRules.IdError(m, installed) is { } idError) return (null, Refuse("file", idError));
+        var existing = installed.FirstOrDefault(e => e.Kind == m.Kind && e.Id == m.Id);
+        if (ExtensionRules.CompareVersion(existing?.Version, existing?.ManifestSha256, m.Version, ExtensionStore.ManifestSha256(package))
+            == SameVersion.Conflict)
+            return (null, Refuse("file", "extension.same_version"));
         var trusted = (await store.TrustedKeysAsync()).Select(k => k.Armored);
         var signature = ExtensionSignature.Verify(package.ManifestBytes, package.Signature, package.PublicKey, trusted, clock.GetUtcNow());
         if (signature.Error is { } signatureError) return (null, Refuse("file", signatureError));
@@ -223,13 +255,26 @@ public static class ExtensionEndpoints
         if (ok is null) return refused!;
         var (package, signature) = (ok.Package, ok.Signature.Result);
         var m = package.Manifest;
-        store.Invalidate();
         var existing = await store.GetAsync(m.Kind, m.Id);
+        var trusted = await store.TrustedFingerprintsAsync();
+        signature = ExtensionRules.WithTrust(signature, trusted)!;
         return TypedResults.Ok(new ExtensionInspectDto(
             InfoOf(m, builtin: false, enabled: false, signature, null, null),
             package.Files.Select(f => new PackageFileDto(f.Path, f.Content.LongLength)).ToList(),
             signature,
-            existing is null ? null : new ExistingExtensionDto(existing.Version, existing.Enabled)));
+            existing is null ? null : ExistingOf(existing, package, signature, trusted)));
+    }
+
+    /// <summary>The installed extension a package would replace: what it is, and what installing the package does to it.</summary>
+    private static ExistingExtensionDto ExistingOf(InstalledExtension existing, ExtensionPackage package, SignatureResult signature,
+        IReadOnlySet<string> trusted)
+    {
+        var m = package.Manifest;
+        var disables = ExtensionRules.Disables(existing,
+            ExtensionStore.MainSha256(existing.Manifest, p => existing.Files.GetValueOrDefault(p)?.Sha256), m, signature,
+            ExtensionStore.MainSha256(m, p => package.Files.FirstOrDefault(f => f.Path == p)?.Sha256));
+        return new ExistingExtensionDto(existing.Version, existing.Enabled, ExtensionRules.WithTrust(existing.Signature, trusted),
+            FeaturesOf(existing.Manifest), ExtensionRules.IsDowngrade(existing.Version, m.Version), disables);
     }
 
     /// <summary>
@@ -245,9 +290,11 @@ public static class ExtensionEndpoints
         var trustKey = string.Equals(form["trustKey"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
         var check = ok.Signature;
         var trust = trustKey && check.Result is { Status: SignatureStatus.Valid, Trusted: false } ? check.SignerRing : null;
-        var result = trust is null ? check.Result : check.Result with { Trusted = true };
-        var installed = await store.InstallAsync(ok.Package, result, trust);
-        return TypedResults.Ok(InfoOf(installed));
+        // What the review showed decides what goes off: the trust as it was before this install.
+        var trustedBefore = await store.TrustedFingerprintsAsync();
+        var outcome = await store.InstallAsync(ok.Package, check.Result, trust, trustedBefore);
+        if (outcome.Status == InstallStatus.SameVersion || outcome.Extension is null) return Refuse("file", "extension.same_version");
+        return TypedResults.Ok(InfoOf(outcome.Extension, await store.TrustedFingerprintsAsync()));
     }
 
     // ---- admin: settings, switching on and off, removing ----------------------------------------
@@ -264,7 +311,7 @@ public static class ExtensionEndpoints
         var variables = model.Variables
             .Select(v => new ThemeVariableDto(v.Name, v.Type, v.Default.DeepClone(), v.Options, v.Label?.DeepClone()))
             .ToList();
-        return TypedResults.Ok(new ThemeEditDto(InfoOf(theme), tokens, layout, variables, ThemeSettings.Prune(theme.Settings, theme.Manifest)));
+        return TypedResults.Ok(new ThemeEditDto(InfoOf(theme, await store.TrustedFingerprintsAsync()), tokens, layout, variables, ThemeSettings.Prune(theme.Settings, theme.Manifest)));
     }
 
     private static async Task<Results<Ok<ExtensionInfoDto>, NotFound, ValidationProblem>> Update(string kind, string id,
@@ -285,7 +332,7 @@ public static class ExtensionEndpoints
         if (kind == ExtensionKinds.Theme && input.Enabled == false && ext.Enabled) return Refuse("enabled", "extension.theme_required");
 
         if (await store.UpdateAsync(kind, id, input.Enabled, settings) == ExtensionUpdate.NotFound) return TypedResults.NotFound();
-        return TypedResults.Ok(InfoOf((await store.GetAsync(kind, id))!));
+        return TypedResults.Ok(InfoOf((await store.GetAsync(kind, id))!, await store.TrustedFingerprintsAsync()));
     }
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem>> Delete(

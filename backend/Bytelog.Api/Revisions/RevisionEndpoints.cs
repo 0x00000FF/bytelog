@@ -49,7 +49,8 @@ public static class RevisionEndpoints
     }
 
     private static async Task<Results<Ok<RevisionDto>, NotFound>> Get(
-        string id, int revision, EntryRepository entries, RevisionRepository revisions, FileRepository files, ClaimsPrincipal user)
+        string id, int revision, EntryRepository entries, RevisionRepository revisions, FileRepository files, ClaimsPrincipal user,
+        Extensions.ExtensionStore extensions)
     {
         var e = await OwnEntryAsync(id, entries, user);
         if (e is null) return TypedResults.NotFound();
@@ -82,8 +83,12 @@ public static class RevisionEndpoints
             ? new ProtectionDto(EntryService.Kdf, EntryService.Cipher, p.Iterations, p.Salt, p.Iv, p.Ciphertext)
             : null;
 
+        // Plugin blocks whose data no longer fits the installed plugin go out marked stale (not a protected body: ciphertext).
+        var body = protection is null && content.Format == Docs.BodyFormats.Doc
+            ? await Extensions.PluginDocMarker.MarkAsync(extensions, content.Body, Extensions.SchemaBudget.ForDocument())
+            : content.Body;
         return TypedResults.Ok(new RevisionDto(revision, at, editor, revision == current.Revision,
-            content.Visibility, content.Category, content.Title, content.Body, content.Tags, fileDtos, refs, protection, content.Format));
+            content.Visibility, content.Category, content.Title, body, content.Tags, fileDtos, refs, protection, content.Format));
     }
 
     /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
