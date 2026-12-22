@@ -7,7 +7,10 @@ using Npgsql;
 namespace Bytelog.Api.Auth;
 
 /// <param name="Authority">OpenID Connect only: the issuer URL; with <paramref name="DisplayName"/> and space-separated <paramref name="Scopes"/>.</param>
-public sealed record OAuthCredential(string ClientId, string ClientSecret, string? Authority = null, string? DisplayName = null, string? Scopes = null);
+/// <param name="TeamId">Sign in with Apple only: the developer team, and the <paramref name="KeyId"/> of the private key
+/// that <paramref name="ClientSecret"/> then holds (PKCS #8 PEM); the client secret Apple wants is signed from it.</param>
+public sealed record OAuthCredential(string ClientId, string ClientSecret, string? Authority = null, string? DisplayName = null, string? Scopes = null,
+    string? TeamId = null, string? KeyId = null);
 
 /// <summary>Drops a provider's cached handler options so the next request rebuilds them.</summary>
 public sealed record ProviderOptionsReset(string Key, Action<IServiceProvider> Reset);
@@ -51,14 +54,15 @@ public sealed class OAuthCredentialStore(
 
     /// <param name="clientSecret">null keeps the stored secret.</param>
     /// <param name="oidc">For the OpenID Connect provider: issuer, display name and scopes.</param>
+    /// <param name="apple">For Sign in with Apple: team and key ids (the secret is then the private key).</param>
     public async Task SetAsync(string key, string clientId, string? clientSecret, long? editorId,
-        (string Authority, string DisplayName, string Scopes)? oidc = null)
+        (string Authority, string DisplayName, string Scopes)? oidc = null, (string TeamId, string KeyId)? apple = null)
     {
         await _write.WaitAsync();
         try
         {
             var secret = clientSecret ?? Get(key)?.ClientSecret ?? throw new ArgumentException("A client secret is required.");
-            var value = new OAuthCredential(clientId, secret, oidc?.Authority, oidc?.DisplayName, oidc?.Scopes);
+            var value = new OAuthCredential(clientId, secret, oidc?.Authority, oidc?.DisplayName, oidc?.Scopes, apple?.TeamId, apple?.KeyId);
             var sealedValue = box.Seal(JsonSerializer.SerializeToUtf8Bytes(value, Json), Aad(key));
             await using var conn = await db.OpenConnectionAsync();
             await conn.ExecuteAsync("""

@@ -1,8 +1,9 @@
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import { Icon, faBuildingLock, faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "./icons";
+import { Icon, faApple, faBuildingLock, faDiscord, faFacebook, faGithub, faGoogle, faLine, faLinkedin, faRedditAlien, faSlack, faXTwitter, faYahoo } from "./icons";
 
 const BRAND: Record<string, IconDefinition> = {
   google: faGoogle, github: faGithub, facebook: faFacebook, linkedin: faLinkedin, x: faXTwitter,
+  apple: faApple, line: faLine, discord: faDiscord, reddit: faRedditAlien, slack: faSlack, yahoojp: faYahoo,
   // The generic OpenID Connect provider: a company or school sign-in, no brand of its own.
   oidc: faBuildingLock,
 };
@@ -26,7 +27,20 @@ function KakaoMark() {
   );
 }
 
+/** Microsoft's four squares, in their colours (Font Awesome's mark is one colour). */
+function MicrosoftMark() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <rect x="2" y="2" width="9.5" height="9.5" fill="#F25022" />
+      <rect x="12.5" y="2" width="9.5" height="9.5" fill="#7FBA00" />
+      <rect x="2" y="12.5" width="9.5" height="9.5" fill="#00A4EF" />
+      <rect x="12.5" y="12.5" width="9.5" height="9.5" fill="#FFB900" />
+    </svg>
+  );
+}
+
 export function ProviderIcon({ provider }: { provider: string }) {
+  if (provider === "microsoft") return <MicrosoftMark />;
   if (provider === "naver") return <NaverMark />;
   if (provider === "kakao") return <KakaoMark />;
   const icon = BRAND[provider];

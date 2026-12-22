@@ -12,8 +12,10 @@ namespace Bytelog.Api.Admin;
 public sealed record ProviderSettingDto(string Key, string Name, bool Configured, bool Enabled, string? ClientId, bool SignIn);
 /// <param name="Oidc">The generic OpenID Connect provider's settings (null until stored).</param>
 /// <param name="Guestbook">The guestbook is open.</param>
+/// <param name="Apple">Sign in with Apple's team and key ids (null until stored; the key itself never leaves the server).</param>
 public sealed record CommentSettingsDto(bool AllowMembers, bool AllowGuests, IReadOnlyList<ProviderSettingDto> Providers, OidcSettingsDto? Oidc,
-    bool Guestbook = true);
+    bool Guestbook = true, AppleSettingsDto? Apple = null);
+public sealed record AppleSettingsDto(string TeamId, string KeyId);
 public sealed record OidcSettingsDto(string DisplayName, string Issuer, string Scopes);
 /// <param name="SignIn">null keeps the current choice.</param>
 /// <param name="Guestbook">null keeps the current choice.</param>
@@ -35,6 +37,7 @@ public static class AdminSettingsEndpoints
         admin.MapPut("/settings/oauth/{key}", PutCredential);
         admin.MapDelete("/settings/oauth/{key}", DeleteCredential);
         admin.MapPut("/settings/oidc", PutOidc);
+        admin.MapPut("/settings/apple", PutApple);
         admin.MapDelete("/settings/oidc", DeleteOidc);
     }
 
@@ -45,6 +48,16 @@ public static class AdminSettingsEndpoints
         var (errors, v) = OidcRules.Validate(input, credentials.IsConfigured(ExternalProviders.Oidc), env.IsDevelopment());
         if (v is null) return TypedResults.ValidationProblem(errors);
         await credentials.SetAsync(ExternalProviders.Oidc, v.ClientId, v.ClientSecret, user.Id(), (v.Issuer, v.DisplayName, v.Scopes));
+        return TypedResults.Ok(ToDto(await settings.GetCommentsAsync(), credentials));
+    }
+
+    /// <summary>Sign in with Apple: Services ID, team and key ids, and the private key (empty keeps the stored one).</summary>
+    private static async Task<Results<Ok<CommentSettingsDto>, ValidationProblem>> PutApple(
+        AppleCredentialInput input, ClaimsPrincipal user, SiteSettingsService settings, OAuthCredentialStore credentials)
+    {
+        var (errors, v) = AppleRules.Validate(input, credentials.IsConfigured(ExternalProviders.Apple));
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        await credentials.SetAsync(ExternalProviders.Apple, v.ServicesId, v.Key, user.Id(), apple: (v.TeamId, v.KeyId));
         return TypedResults.Ok(ToDto(await settings.GetCommentsAsync(), credentials));
     }
 
@@ -75,7 +88,8 @@ public static class AdminSettingsEndpoints
     private static async Task<Results<Ok<CommentSettingsDto>, NotFound, ValidationProblem>> PutCredential(
         string key, OAuthCredentialInput input, ClaimsPrincipal user, SiteSettingsService settings, OAuthCredentialStore credentials)
     {
-        if (ExternalProviders.Find(key) is null || key == ExternalProviders.Oidc) return TypedResults.NotFound();
+        // The OpenID Connect provider and Apple have their own forms (and checks).
+        if (ExternalProviders.Find(key) is null || key is ExternalProviders.Oidc or ExternalProviders.Apple) return TypedResults.NotFound();
         var clientId = input.ClientId?.Trim() ?? "";
         var secret = string.IsNullOrWhiteSpace(input.ClientSecret) ? null : input.ClientSecret.Trim();
         var errors = new Dictionary<string, string[]>();
@@ -107,5 +121,6 @@ public static class AdminSettingsEndpoints
         credentials.Get(ExternalProviders.Oidc) is { Authority: { } issuer } c
             ? new OidcSettingsDto(c.DisplayName ?? "", issuer, c.Scopes ?? OidcRules.DefaultScopes)
             : null,
-        s.Guestbook);
+        s.Guestbook,
+        credentials.Get(ExternalProviders.Apple) is { TeamId: { } team, KeyId: { } keyId } ? new AppleSettingsDto(team, keyId) : null);
 }

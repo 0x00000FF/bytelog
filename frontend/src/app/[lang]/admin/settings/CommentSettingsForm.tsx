@@ -21,6 +21,8 @@ export interface CommentSettings {
   allowGuests: boolean;
   providers: Provider[];
   oidc: OidcSettings | null;
+  /** Sign in with Apple's team and key ids (null until set up). The private key never comes back. */
+  apple?: { teamId: string; keyId: string } | null;
   /** The guestbook is open (to the same people as comments). */
   guestbook: boolean;
 }
@@ -113,7 +115,9 @@ export function CommentSettingsForm() {
                   </div>
                   {editing === p.key && (p.key === "oidc"
                     ? <OidcEditor provider={p} settings={s.oidc} onClose={() => setEditing(null)} onSaved={saved} />
-                    : <CredentialEditor provider={p} onClose={() => setEditing(null)} onSaved={saved} />)}
+                    : p.key === "apple"
+                      ? <AppleEditor provider={p} settings={s.apple ?? null} onClose={() => setEditing(null)} onSaved={saved} />
+                      : <CredentialEditor provider={p} onClose={() => setEditing(null)} onSaved={saved} />)}
                 </li>
               );
             })}
@@ -154,6 +158,69 @@ function CredentialEditor({ provider, onClose, onSaved }: {
         <span>{t.clientSecret}</span>
         <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} required={!provider.configured}
           placeholder={provider.configured ? "••••••••" : undefined} autoComplete="new-password" spellCheck={false} />
+      </label>
+      <CallbackField provider={provider.key} />
+      {error && <p className="error"><Icon icon={faCircleExclamation} /> {error}</p>}
+      <div className="actions">
+        <button type="submit" disabled={busy}><Icon icon={busy ? faSpinner : faFloppyDisk} spin={busy} /> {m.common.save}</button>
+        {provider.configured && (
+          <button type="button" className="secondary" disabled={busy}
+            onClick={async () => (await confirm({ message: fmt(t.confirmDeleteKey, { name: providerName(m, provider) }), confirmLabel: m.common.delete, danger: true }))
+              && run(() => api<CommentSettings>(`/api/admin/settings/oauth/${provider.key}`, { method: "DELETE" }))}>
+            <Icon icon={faTrash} /> {m.common.delete}
+          </button>
+        )}
+        <button type="button" className="link-button" onClick={onClose}><Icon icon={faXmark} /> {m.common.close}</button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Sign in with Apple: the Services ID (Apple's client id), the developer team and key ids, and the
+ * .p8 private key the server signs Apple's client secret with. The key is written once and never
+ * shown again; leaving it empty keeps the stored one.
+ */
+function AppleEditor({ provider, settings, onClose, onSaved }: {
+  provider: Provider; settings: { teamId: string; keyId: string } | null; onClose: () => void; onSaved: (s: CommentSettings) => void;
+}) {
+  const { m, fmt, errorText } = useI18n();
+  const confirm = useConfirm();
+  const t = m.admin.settings;
+  const [servicesId, setServicesId] = useState(provider.clientId ?? "");
+  const [teamId, setTeamId] = useState(settings?.teamId ?? "");
+  const [keyId, setKeyId] = useState(settings?.keyId ?? "");
+  const [privateKey, setPrivateKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(fn: () => Promise<CommentSettings>) {
+    setBusy(true);
+    setError(null);
+    try { onSaved(await fn()); } catch (e) { setError(errorText(e, m.common.saveFailed).join(" ")); } finally { setBusy(false); }
+  }
+
+  return (
+    <form method="post" noValidate className="credential-editor" onSubmit={(e) => {
+      e.preventDefault();
+      void run(() => api<CommentSettings>("/api/admin/settings/apple", { method: "PUT", json: { servicesId, teamId, keyId, privateKey } }));
+    }}>
+      <label>
+        <span>{t.apple.servicesId}</span>
+        <input value={servicesId} onChange={(e) => setServicesId(e.target.value)} required autoComplete="off" spellCheck={false} placeholder="com.example.blog.signin" />
+      </label>
+      <label>
+        <span>{t.apple.teamId}</span>
+        <input value={teamId} onChange={(e) => setTeamId(e.target.value)} required maxLength={10} autoComplete="off" spellCheck={false} />
+      </label>
+      <label>
+        <span>{t.apple.keyId}</span>
+        <input value={keyId} onChange={(e) => setKeyId(e.target.value)} required maxLength={10} autoComplete="off" spellCheck={false} />
+      </label>
+      <label>
+        <span>{t.apple.privateKey}</span>
+        <textarea className="key-input" rows={5} value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} spellCheck={false} autoComplete="off"
+          required={!provider.configured} placeholder={provider.configured ? t.apple.keep : "-----BEGIN PRIVATE KEY-----"} />
       </label>
       <CallbackField provider={provider.key} />
       {error && <p className="error"><Icon icon={faCircleExclamation} /> {error}</p>}

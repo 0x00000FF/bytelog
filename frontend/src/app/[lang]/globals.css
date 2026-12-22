@@ -510,6 +510,12 @@ ins { color: var(--added); text-decoration: none; }
 .brand-icon.google { color: #4285f4; }
 .brand-icon.facebook { color: #1877f2; }
 .brand-icon.linkedin { color: #0a66c2; }
+.brand-icon.line { color: #06c755; }
+.brand-icon.discord { color: #5865f2; }
+.brand-icon.reddit { color: #ff4500; }
+.brand-icon.slack { color: #4a154b; }
+:root[data-theme="dark"] .brand-icon.slack { color: #ecb22e; }
+.brand-icon.yahoojp { color: #ff0033; }
 .author .brand-icon, .author .brand-mark { font-size: 0.85em; }
 .author.guest { color: var(--muted); }
 .guest-reply .row { flex-wrap: wrap; }
@@ -692,3 +698,4 @@ button.small { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
 .user-head.compact { align-items: center; }
 .user-head.compact .user-title { margin-bottom: 0.2rem; }
 .user-head.compact .user-meta { margin: 0; }
+.credential-editor .key-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; }

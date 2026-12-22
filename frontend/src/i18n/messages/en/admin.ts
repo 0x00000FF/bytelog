@@ -136,6 +136,7 @@ export const admin: Messages["admin"] = {
     signIn: "Allow for sign-in",
     comments: "Allow for comments",
     oidc: "OpenID Connect",
+    apple: { title: "Sign in with Apple", servicesId: "Services ID", teamId: "Team ID", keyId: "Key ID", privateKey: "Private key (.p8)", keep: "Keep the stored key" },
     displayName: "Display name",
     issuer: "Issuer URL",
     scopes: "Scopes",

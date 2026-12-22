@@ -71,7 +71,7 @@ export {
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 
-export { faFacebook, faGithub, faGoogle, faLinkedin, faXTwitter } from "@fortawesome/free-brands-svg-icons";
+export { faApple, faDiscord, faFacebook, faGithub, faGoogle, faLine, faLinkedin, faRedditAlien, faSlack, faXTwitter, faYahoo } from "@fortawesome/free-brands-svg-icons";
 export { faBuildingLock, faLinkSlash } from "@fortawesome/free-solid-svg-icons";
 export { faFile, faFileAudio, faFileCode, faFileImage, faFilePdf, faFileVideo, faFileZipper } from "@fortawesome/free-solid-svg-icons";
 export { faAlignCenter, faAlignLeft, faAlignRight, faArrowsDownToLine, faArrowsUpToLine, faBorderAll, faCompress, faFillDrip, faFont, faGripLines, faHashtag, faObjectGroup, faObjectUngroup, faTableCells, faTableList } from "@fortawesome/free-solid-svg-icons";

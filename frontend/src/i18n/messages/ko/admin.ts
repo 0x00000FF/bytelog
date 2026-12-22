@@ -136,6 +136,7 @@ export const admin = {
     signIn: "로그인에 허용",
     comments: "댓글에 허용",
     oidc: "OpenID Connect",
+    apple: { title: "Sign in with Apple", servicesId: "Services ID", teamId: "Team ID", keyId: "Key ID", privateKey: "개인 키 (.p8)", keep: "저장된 키 유지" },
     displayName: "표시 이름",
     issuer: "Issuer URL",
     scopes: "Scopes",

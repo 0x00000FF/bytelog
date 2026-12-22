@@ -8,10 +8,14 @@
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.23.0" />
+    <PackageReference Include="AspNet.Security.OAuth.Apple" Version="9.4.1" />
+    <PackageReference Include="AspNet.Security.OAuth.Discord" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.GitHub" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.KakaoTalk" Version="9.4.1" />
+    <PackageReference Include="AspNet.Security.OAuth.Line" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.LinkedIn" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.Naver" Version="9.4.1" />
+    <PackageReference Include="AspNet.Security.OAuth.Reddit" Version="9.4.1" />
     <PackageReference Include="AspNet.Security.OAuth.Twitter" Version="9.4.1" />
     <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="Dapper" Version="2.1.100" />
@@ -23,6 +27,7 @@
     <PackageReference Include="MaxMind.GeoIP2" Version="6.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Facebook" Version="9.0.23" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="9.0.23" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.MicrosoftAccount" Version="9.0.23" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="9.0.23" />
     <PackageReference Include="Npgsql" Version="9.0.4" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
