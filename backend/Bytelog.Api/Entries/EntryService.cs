@@ -18,7 +18,8 @@ public sealed record Viewer(long? UserId, bool IsAdmin)
 /// An entry is judged together with its ancestors: a reply inside a private entry the viewer cannot
 /// see is invisible, and one inside an unlisted entry is not listed.
 /// </summary>
-public sealed class EntryService(EntryRepository entries, Translation.TranslationRepository translations)
+public sealed class EntryService(EntryRepository entries, Translation.TranslationRepository translations,
+    Extensions.ExtensionStore extensions)
 {
     public const int ExcerptLength = 300;
     public const string Kdf = "PBKDF2-SHA256";
@@ -150,10 +151,13 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
             .Select(b => new BacklinkDto(b.PublicId, b.RootPublicId, b.Title ?? b.RootTitle))
             .ToList();
 
-        EntryDto Map(EntryRow e) => ToDto(e, parts, targetAccess, viewer, translated);
+        var budget = Extensions.SchemaBudget.ForDocument();
+        Task<EntryDto> Map(EntryRow e) => MarkPluginsAsync(ToDto(e, parts, targetAccess, viewer, translated), budget);
+        var mapped = new List<EntryDto>();
+        foreach (var e in ancestors.Append(entry).Concat(replies)) mapped.Add(await Map(e));
         return new ThreadDto(
-            Map(entry), ancestors.Select(Map).ToList(), replies.Select(Map).ToList(), backlinks, access.InProtectedThread,
-            RepliesLocked: !open, AccessUnset: accessUnset);
+            mapped[ancestors.Count], mapped.Take(ancestors.Count).ToList(), mapped.Skip(ancestors.Count + 1).ToList(), backlinks,
+            access.InProtectedThread, RepliesLocked: !open, AccessUnset: accessUnset);
     }
 
     /// <summary>
@@ -208,8 +212,29 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         var dto = ToDto(e, parts, targetAccess, admin, Array.Empty<Translation.TranslationRow>().ToLookup(t => 0L), showDeleted: true)
             with { Deleted = true, CanEdit = false, CanDelete = false, DeletedBy = e.DeletedBy };
         if (hidden) dto = dto with { Title = null, Body = "", Files = [], References = [], Protection = null };
+        else dto = await MarkPluginsAsync(dto, Extensions.SchemaBudget.ForDocument());
         return new Admin.DeletedEntryDto(dto, info.AuthorEmail, info.DeletedAt, info.DeletedBy, info.ByName,
             Restorable: info.DeletedBy is not null, Hidden: hidden);
+    }
+
+    /// <summary>
+    /// A document body (and its translations) as read: plugin blocks whose data no longer fits the
+    /// installed plugin are marked stale (<see cref="Extensions.PluginDocMarker"/>). Protected bodies are
+    /// ciphertext the server cannot read; nothing without a plugin block costs anything.
+    /// </summary>
+    private async Task<EntryDto> MarkPluginsAsync(EntryDto d, Extensions.SchemaBudget budget)
+    {
+        if (d.Protection is not null || d.Deleted && d.Body.Length == 0) return d;
+        var body = d.Format == Docs.BodyFormats.Doc ? await Extensions.PluginDocMarker.MarkAsync(extensions, d.Body, budget) : d.Body;
+        var translations = d.Translations;
+        if (translations is { Count: > 0 } && translations.Any(t => t.Format == Docs.BodyFormats.Doc && Extensions.PluginDocMarker.MayHavePlugins(t.Body)))
+        {
+            var marked = new List<TranslationDto>();
+            foreach (var t in translations)
+                marked.Add(t.Format == Docs.BodyFormats.Doc ? t with { Body = await Extensions.PluginDocMarker.MarkAsync(extensions, t.Body, budget) } : t);
+            translations = marked;
+        }
+        return ReferenceEquals(body, d.Body) && ReferenceEquals(translations, d.Translations) ? d : d with { Body = body, Translations = translations };
     }
 
     private static EntryDto ToDto(
@@ -277,10 +302,16 @@ public sealed class EntryService(EntryRepository entries, Translation.Translatio
         var parts = await entries.GetPartsAsync(shown, includeReferences: false);
         var none = new Dictionary<long, ChainAccess>();
         var noTranslations = Array.Empty<Translation.TranslationRow>().ToLookup(t => 0L);
-        EntryDto Map(EntryRow e) => ToDto(e, parts, none, viewer, noTranslations);
-        var list = items.Select(i => i.Locked
-            ? new GuestbookItemDto(LockedDto(i.Root), [], Locked: true)
-            : new GuestbookItemDto(Map(i.Root), i.Replies.Select(Map).ToList())).ToList();
+        var budget = Extensions.SchemaBudget.ForDocument();
+        Task<EntryDto> Map(EntryRow e) => MarkPluginsAsync(ToDto(e, parts, none, viewer, noTranslations), budget);
+        var list = new List<GuestbookItemDto>();
+        foreach (var i in items)
+        {
+            if (i.Locked) { list.Add(new GuestbookItemDto(LockedDto(i.Root), [], Locked: true)); continue; }
+            var replies = new List<EntryDto>();
+            foreach (var r in i.Replies) replies.Add(await Map(r));
+            list.Add(new GuestbookItemDto(await Map(i.Root), replies));
+        }
         return new PageDto<GuestbookItemDto>(list, page, pageSize, total);
     }
 
