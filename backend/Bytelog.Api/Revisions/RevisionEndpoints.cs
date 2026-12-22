@@ -89,7 +89,7 @@ public static class RevisionEndpoints
     /// <summary>Makes an old revision current again, as a new revision. It is validated like any edit.</summary>
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Restore(
         string id, int revision, EntryRepository entries, RevisionRepository revisions, ClaimsPrincipal user, HttpContext ctx,
-        FileRepository files, Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings)
+        FileRepository files, Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings, Extensions.ExtensionStore extensions)
     {
         var e = await OwnEntryAsync(id, entries, user);
         if (e is null) return TypedResults.NotFound();
@@ -113,6 +113,8 @@ public static class RevisionEndpoints
             return TypedResults.ValidationProblem(errors);
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, e.AuthorId, e.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
+        if (await Extensions.PluginDocCheck.CheckAsync(extensions, draft) is { } pluginError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [pluginError] });
 
         // A scheduled post stays scheduled while the restored version is private too.
         if (draft.Visibility == Visibility.Private && e.PublishAt is { } at && at > DateTime.UtcNow) draft = draft with { PublishAt = at };

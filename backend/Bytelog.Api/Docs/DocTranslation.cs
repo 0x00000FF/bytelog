@@ -101,6 +101,9 @@ public static class DocTranslation
                     case "video" or "code":
                         AddCaption(p, block, BlockOf);
                         break;
+                    // A plugin block is the plugin's data: it stays as it is (its fallback text too).
+                    case "plugin":
+                        break;
                 }
                 blockIndex++;
             }

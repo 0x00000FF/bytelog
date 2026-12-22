@@ -22,6 +22,12 @@ public static class DocText
             if (type == "code") parts.Add(block["code"]?.GetValue<string>() ?? "");
             else if (type == "file") parts.Add(block["file"]?["name"]?.GetValue<string>() ?? "");
             else if (type == "math") parts.Add(block["tex"]?.GetValue<string>() ?? "");
+            else if (type == "plugin")
+            {
+                // A plugin block reads as its fallback text, one paragraph.
+                var t = Trim(block["fallback"] is JsonValue fv && fv.TryGetValue<string>(out var f) ? f : "");
+                if (t.Length > 0) parts.Add(t);
+            }
             else if (type == "link")
                 parts.Add(string.Join("\n", new[] { "title", "description", "url" }
                     .Select(k => block[k] is JsonValue v && v.TryGetValue<string>(out var x) ? x : "").Where(x => x.Length > 0)));
@@ -171,7 +177,8 @@ public static class DocText
     }
 
     /// <summary>
-    /// What a body is, as <c>docShape</c>: "text" when any paragraph, heading, list or quote has text;
+    /// What a body is, as <c>docShape</c>: "text" when any paragraph, heading, list or quote has text
+    /// (or a plugin's block has fallback text);
     /// otherwise "image" or "video" when that is the one block left (empty text blocks aside); else "empty".
     /// </summary>
     public static string Shape(JsonObject doc)
@@ -179,7 +186,10 @@ public static class DocText
         static bool Textual(JsonObject b) => b["type"]?.GetValue<string>() is "paragraph" or "heading" or "list" or "quote";
         static bool HasText(JsonObject b) => Inlines(b).Any(r => Trim(InlineText(r)).Length > 0);
         var blocks = Blocks(doc).ToList();
-        if (blocks.Any(b => Textual(b) && HasText(b))) return "text";
+        // A plugin's block with text counts as text (its fallback is what search and feeds show).
+        static bool PluginText(JsonObject b) => b["type"]?.GetValue<string>() == "plugin"
+            && b["fallback"] is JsonValue f && f.TryGetValue<string>(out var t) && t.Trim().Length > 0;
+        if (blocks.Any(b => (Textual(b) && HasText(b)) || PluginText(b))) return "text";
         var meaningful = blocks.Where(b => !Textual(b)).ToList();
         var only = meaningful.Count == 1 ? meaningful[0]["type"]?.GetValue<string>() : null;
         return only is "image" or "video" ? only : "empty";

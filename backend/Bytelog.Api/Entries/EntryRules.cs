@@ -79,7 +79,7 @@ public sealed record EntryDraft(
     IReadOnlyList<Guid> FileIds, IReadOnlyList<ReferenceDraft> References, ProtectionDraft? Protection,
     string? Lang = null, IReadOnlyList<string>? TranslateTo = null, string Format = Docs.BodyFormats.Text,
     string? BodyText = null, IReadOnlyList<Docs.DocFile>? DocFiles = null, IReadOnlyList<(Guid Id, string Path)>? DocPreviews = null,
-    string Kind = EntryKinds.Post)
+    string Kind = EntryKinds.Post, IReadOnlyList<Docs.DocPlugin>? DocPlugins = null)
 {
     public bool IsGuestbook => Kind == EntryKinds.Guestbook;
 
@@ -286,7 +286,7 @@ public static partial class EntryRules
         if (errors.Count > 0) return false;
         draft = new EntryDraft(vis, categorySlug, t.Length == 0 ? null : t, b, normTags, files, refs, prot, normLang, targets,
             isDoc ? Docs.BodyFormats.Doc : Docs.BodyFormats.Text, doc is null ? null : Docs.DocText.Searchable(doc.Root, doc.Text),
-            doc?.Files ?? [], doc?.PreviewImages ?? [], kind);
+            doc?.Files ?? [], doc?.PreviewImages ?? [], kind, doc?.Plugins ?? []);
         return true;
     }
 

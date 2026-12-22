@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Npgsql;
 using StackExchange.Redis;
 
+
 // Not installed yet: only the setup wizard runs, until it has installed the site (Setup/SetupHost.cs).
 site:
 if (!await Bytelog.Api.Setup.SetupHost.RunUntilInstalledAsync(args)) return;
@@ -206,8 +207,10 @@ Bytelog.Api.Docs.EntryThumbnailEndpoints.AddEntryThumbnails(builder.Services); /
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.AddCodeEmbeds(builder.Services, config); // code embeds: source files from git hosts
 Bytelog.Api.YouTube.YouTubeEndpoints.AddYouTube(builder.Services, config); // the editor's YouTube video search
 Bytelog.Api.Langpacks.LangpackEndpoints.AddLangpacks(builder.Services); // language packs: the admin's own UI languages
+Bytelog.Api.Extensions.ExtensionEndpoints.AddExtensions(builder.Services); // themes and editor plugins: the admin's packages
 
 var app = builder.Build();
+app.Logger.LogInformation("Regex match timeout: {Timeout}", new System.Text.RegularExpressions.Regex("x").MatchTimeout);
 
 if (config.GetValue("Database:MigrateOnStartup", true))
     await app.Services.GetRequiredService<DatabaseMigrator>().MigrateAsync();
@@ -252,6 +255,7 @@ Bytelog.Api.Docs.EntryThumbnailEndpoints.MapEntryThumbnails(app);
 Bytelog.Api.CodeEmbeds.CodeEmbedEndpoints.MapCodeEmbedEndpoints(app);
 Bytelog.Api.YouTube.YouTubeEndpoints.MapYouTubeEndpoints(app, adminApi);
 Bytelog.Api.Langpacks.LangpackEndpoints.MapLangpackEndpoints(app, adminApi);
+Bytelog.Api.Extensions.ExtensionEndpoints.MapExtensionEndpoints(app, adminApi);
 
 await app.RunAsync();
 // The install was removed: back to the setup wizard, in the same process, with nothing of the old site kept.

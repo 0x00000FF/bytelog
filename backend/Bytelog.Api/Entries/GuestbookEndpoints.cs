@@ -76,7 +76,8 @@ public static class GuestbookEndpoints
 
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         GuestbookEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx,
-        Settings.SiteSettingsService settings, OAuthCredentialStore credentials, Mail.EmailVerification verification, FileRepository files)
+        Settings.SiteSettingsService settings, OAuthCredentialStore credentials, Mail.EmailVerification verification, FileRepository files,
+        Extensions.ExtensionStore extensions)
     {
         if (!await IsOpenAsync(settings)) return Closed();
         if (!await verification.MayWriteAsync(user.Id()!.Value, user.IsAdmin()))
@@ -90,6 +91,8 @@ public static class GuestbookEndpoints
             return TypedResults.ValidationProblem(errors);
         if (FileError(await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft), draft) is { } fileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [fileError] });
+        if (await Extensions.PluginDocCheck.CheckAsync(extensions, draft) is { } pluginError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [pluginError] });
 
         var (status, publicId) = await repo.CreateAsync(user.Id()!.Value, null, draft, Http.RequestMeta.From(ctx));
         return status == EntryWriteStatus.Ok

@@ -25,6 +25,10 @@ public static class BodyFormats
 /// <param name="Image">Shown as an image (an image block, a video's poster): the upload must be a raster image.</param>
 public sealed record DocFile(Guid Id, string Sha256, long Size, string Path, bool Image = false);
 
+/// <summary>A plugin block of a document: which plugin and block, and its data (as validated).</summary>
+/// <param name="Path">Where in the document it is, for error messages.</param>
+public sealed record DocPlugin(string Plugin, string Block, JsonObject Data, string Path);
+
 /// <summary>A validated, normalized document.</summary>
 /// <param name="Json">The canonical JSON: unknown fields dropped, strings normalized, one row (and one reference) per line.</param>
 /// <param name="Text">Its plain text (<see cref="DocText"/>).</param>
@@ -32,8 +36,9 @@ public sealed record DocFile(Guid Id, string Sha256, long Size, string Path, boo
 /// <param name="BlockCount">Blocks in all rows.</param>
 /// <param name="Shape">"text", "image", "video" or "empty" (<see cref="DocText.Shape"/>).</param>
 /// <param name="PreviewImages">Link-preview image ids it shows (video posters of embeds), to check they exist.</param>
+/// <param name="Plugins">Its plugin blocks, for <see cref="Extensions.PluginDocCheck"/>.</param>
 public sealed record ValidDoc(JsonObject Root, string Json, string Text, IReadOnlyList<DocFile> Files, int BlockCount, string Shape,
-    IReadOnlyList<(Guid Id, string Path)> PreviewImages)
+    IReadOnlyList<(Guid Id, string Path)> PreviewImages, IReadOnlyList<DocPlugin>? Plugins = null)
 {
     /// <summary>The post's thumbnail block (<see cref="DocText.ThumbnailBlock"/>), or null.</summary>
     public JsonObject? Thumbnail => DocText.ThumbnailBlock(Root);
@@ -103,7 +108,7 @@ public static partial class DocRules
             var root = Doc(node, state);
             var json = Canonical(root);
             if (Encoding.UTF8.GetByteCount(json) > MaxDocJsonBytes) throw new Invalid($"doc.too_large|{MaxDocJsonBytes / (1024 * 1024)}");
-            doc = new ValidDoc(root, json, DocText.Of(root), state.Files, state.Blocks, DocText.Shape(root), state.Previews);
+            doc = new ValidDoc(root, json, DocText.Of(root), state.Files, state.Blocks, DocText.Shape(root), state.Previews, state.Plugins);
             return true;
         }
         catch (Invalid e)
@@ -124,6 +129,7 @@ public static partial class DocRules
         public HashSet<string> RefIds = new(StringComparer.Ordinal);
         public readonly List<DocFile> Files = [];
         public readonly List<(Guid, string)> Previews = [];
+        public readonly List<DocPlugin> Plugins = [];
         /// <summary>Blocks that may be the thumbnail: images, and videos with a poster.</summary>
         public readonly HashSet<string> ThumbnailIds = new(StringComparer.Ordinal);
         public int Blocks;
@@ -406,10 +412,50 @@ public static partial class DocRules
                 if (o["archive"] is { } a) b["archive"] = Archive(a, path + ".archive");
                 break;
             }
+            case "plugin":
+                Plugin(o, b, path, s);
+                break;
             default:
                 throw Fail("doc.block_type", path + ".type");
         }
         return b;
+    }
+
+    public const int MaxPluginDataBytes = 64 * 1024;
+    public const int MaxPluginDataDepth = 16;
+    public const int MaxPluginFallbackLength = 2000;
+    public const int MaxPluginBlockVersion = 1000;
+
+    /// <summary>
+    /// A block an editor plugin draws. Whether the plugin is installed and the data fits its schema is
+    /// not known here (<see cref="Extensions.PluginDocCheck"/>); the data is kept exactly as sent.
+    /// </summary>
+    private static void Plugin(JsonObject o, JsonObject b, string path, State s)
+    {
+        if (o["plugin"] is not JsonValue pv || !pv.TryGetValue<string>(out var plugin) || !Extensions.ExtensionManifestReader.IsId(plugin))
+            throw Fail("doc.plugin", path + ".plugin");
+        if (o["block"] is not JsonValue bv || !bv.TryGetValue<string>(out var block) || !Extensions.ExtensionManifestReader.IsBlockName(block))
+            throw Fail("doc.plugin", path + ".block");
+        if (o["v"] is not JsonValue vv || !vv.TryGetValue<JsonElement>(out var ve) || ve.ValueKind != JsonValueKind.Number
+            || !ve.TryGetInt32(out var version) || version is < 1 or > MaxPluginBlockVersion)
+            throw Fail("doc.plugin", path + ".v");
+        if (o["data"] is not JsonObject dataIn || Extensions.ExtensionManifestReader.Depth(dataIn) > MaxPluginDataDepth
+            || Encoding.UTF8.GetByteCount(dataIn.ToJsonString(Compact)) > MaxPluginDataBytes)
+            throw Fail("doc.plugin", path + ".data");
+        var fallback = "";
+        if (o["fallback"] is { } fb)
+        {
+            if (fb is not JsonValue fv || !fv.TryGetValue<string>(out var text)) throw Fail("doc.plugin", path + ".fallback");
+            fallback = Text.PlainText.Normalize(text).Trim();
+            if (Length(fallback) > MaxPluginFallbackLength) throw Fail("doc.plugin", path + ".fallback");
+        }
+        var data = (JsonObject)dataIn.DeepClone();
+        b["plugin"] = plugin;
+        b["block"] = block;
+        b["v"] = version;
+        b["data"] = data;
+        b["fallback"] = fallback;
+        s.Plugins.Add(new DocPlugin(plugin, block, (JsonObject)data.DeepClone(), path));
     }
 
     public const int MaxTableColumns = 26 * 2;

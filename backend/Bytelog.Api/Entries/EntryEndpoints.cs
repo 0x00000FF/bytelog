@@ -122,7 +122,7 @@ public static class EntryEndpoints
     private static async Task<Results<Created<CreatedDto>, ValidationProblem, ProblemHttpResult>> Create(
         CreateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, IOptions<BlogOptions> blog, HttpContext ctx,
         Settings.SiteSettingsService settings, Auth.OAuthCredentialStore credentials, Mail.EmailVerification verification,
-        EntryService svc, AccessProofLimiter limiter, FileRepository files, Docs.EntryThumbnails thumbs)
+        EntryService svc, AccessProofLimiter limiter, FileRepository files, Docs.EntryThumbnails thumbs, Extensions.ExtensionStore extensions)
     {
         var isRoot = string.IsNullOrWhiteSpace(req.ParentId);
         if (!await verification.MayWriteAsync(user.Id()!.Value, user.IsAdmin()))
@@ -146,6 +146,8 @@ public static class EntryEndpoints
         draft = draft with { PublishAt = publishAt };
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, user.Id()!.Value, null, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
+        if (await Extensions.PluginDocCheck.CheckAsync(extensions, draft) is { } pluginError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [pluginError] });
         if (!isRoot && await CheckReplyAccessAsync(req.ParentId!.Trim(), svc, user, ctx, limiter) is { } denied) return denied;
 
         var (status, publicId) = await repo.CreateAsync(user.Id()!.Value, isRoot ? null : req.ParentId!.Trim(), draft,
@@ -158,7 +160,7 @@ public static class EntryEndpoints
 
     private static async Task<Results<NoContent, NotFound, ValidationProblem, ProblemHttpResult>> Update(
         string id, UpdateEntryRequest req, EntryRepository repo, ClaimsPrincipal user, HttpContext ctx, FileRepository files,
-        Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings)
+        Docs.EntryThumbnails thumbs, Settings.SiteSettingsService settings, Extensions.ExtensionStore extensions)
     {
         var existing = PublicId.IsValid(id) ? await repo.GetAsync(id) : null;
         if (existing is null || existing.IsDeleted) return TypedResults.NotFound();
@@ -178,6 +180,8 @@ public static class EntryEndpoints
         draft = draft with { PublishAt = publishAt };
         if (GuestbookEndpoints.FileError(await Docs.DocFileCheck.CheckAsync(files, existing.AuthorId, existing.Id, draft), draft) is { } docFileError)
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [docFileError] });
+        if (await Extensions.PluginDocCheck.CheckAsync(extensions, draft) is { } pluginError)
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [pluginError] });
 
         var rewrites = new List<ReplyRewrite>();
         var replies = req.Replies ?? [];
